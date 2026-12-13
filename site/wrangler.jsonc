@@ -1,3 +1,4 @@
+// Cloudflare builds and publishes this folder when a change to site/ merges to main.
 // The landing page (#245): its own Worker on ruta.jains.es; jains.es/ruta* and /ayurcalm* redirect there.
 {
   "name": "ruta-site",
