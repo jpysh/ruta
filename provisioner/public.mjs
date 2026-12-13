@@ -54,7 +54,7 @@ ${env.TURNSTILE_SITEKEY ? `<div class="cf-turnstile" data-sitekey="${env.TURNSTI
 <p style="text-align:center;font-size:.9rem;margin:.6rem 0 0">30 days free · no card · ₹999 a month after</p>
 <a href="https://ruta-demo.${DOMAIN}" style="display:block;text-align:center;margin-top:1.2rem;padding:.8rem;border:1px solid #3d6b50;border-radius:.6rem;text-decoration:none;font-weight:600">Look first: open the demo</a>
 ${mail ? `<h2 style="font-size:1rem;margin-top:2rem">Already have a centre?</h2><form method="post" action="/again"><label for="a">Your email</label><input id="a" name="email" type="email" required autocomplete="email"><button>Email me a sign-in link</button></form>` : ''}
-<p style="font-size:.85rem;margin-top:2rem">Your data is yours, and the code is open (<a href="https://github.com/jpysh/ruta">AGPL-3.0</a>). By starting a trial you accept the <a href="https://ruta.${DOMAIN}/pilot">pilot notice</a>. Questions: <a href="https://wa.me/420777558262">WhatsApp</a> · <a href="mailto:helloayursen@gmail.com">helloayursen@gmail.com</a> · <a href="https://ruta.${DOMAIN}">ruta.${DOMAIN}</a></p>`);
+<p style="font-size:.85rem;margin-top:2rem">Your data is yours, and the code is open (<a href="https://github.com/jpysh/ruta">AGPL-3.0</a>). By starting a trial you accept the <a href="https://ruta.${DOMAIN}/pilot">pilot notice</a>. Questions: <a href="https://wa.me/420777558262">WhatsApp</a> · <a href="mailto:digitalmayasen@gmail.com">digitalmayasen@gmail.com</a> · <a href="https://ruta.${DOMAIN}">ruta.${DOMAIN}</a></p>`);
 
 const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 async function wake(req, res, c) {
@@ -104,7 +104,7 @@ export const server = http.createServer(async (req, res) => {
       const no = refuse(st.signups, st.centres, { ip, email: to }, Date.now());
       if (no === 'waitlist') {
         await ask({ do: 'waitlist', centre, email: to });
-        return send(res, 200, page(`<h1>You're on the list</h1><p>All our trial places are full right now. We will email ${esc(to)} as soon as one opens.</p>`));
+        return send(res, 200, page(`<h1>You're on the list</h1><p>All our trial places are full right now. ${st.email ? `We will email ${esc(to)} as soon as one opens.` : 'WhatsApp +420 777 558 262 and we will tell you as soon as one opens.'}</p>`));
       }
       if (no) return send(res, 429, form(no, '', st.email));
       const ref = /^[a-z0-9-]{1,40}$/.test(f.get('ref') || '') ? f.get('ref') : undefined;

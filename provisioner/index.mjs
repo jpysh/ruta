@@ -50,7 +50,7 @@ async function email(to, subject, text) {
 // Every notice goes to the log and, once CF_EMAIL_TOKEN is set, to ALERT_EMAIL, critical lines only (alerts are email only, never Telegram).
 async function notify(text) {
   console.log(`[notify] ${text}`);
-  if (/^(ALERT|Provisioning FAILED)/.test(text)) await email(env.ALERT_EMAIL || 'helloayursen@gmail.com', text.split('\n')[0].slice(0, 80), text).catch(() => {});
+  if (/^(ALERT|Provisioning FAILED)/.test(text)) await email(env.ALERT_EMAIL || 'digitalmayasen@gmail.com', text.split('\n')[0].slice(0, 80), text).catch(() => {});
 }
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 function signinLink(slug, to) {
