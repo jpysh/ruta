@@ -58,6 +58,7 @@ console.log('provisioner lifecycle ok');
   await new Promise((ok) => server.listen(0, ok));
   const base = `http://localhost:${server.address().port}`;
   assert.match(await fetch(base).then((r) => r.text()), /Already have a centre\?/, 'the manager tells the box email is set up');
+  assert.equal((await fetch(base, { method: 'HEAD' })).status, 200, 'uptime monitors ask with HEAD');
   const r = await fetch(`${base}/signup`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ centre: 'Om', email: 'a@b.co' }) });
   assert.equal(r.status, 303);
   assert.match(r.headers.get('location'), /^\/go\?k=/);

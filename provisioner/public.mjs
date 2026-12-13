@@ -80,7 +80,7 @@ export const server = http.createServer(async (req, res) => {
     const own = (req.headers.host || '').match(new RegExp(`^([a-z0-9-]+)\\.${DOMAIN.replaceAll('.', '\\.')}$`));
     const c = own && st.centres.find((x) => x.slug === own[1]);
     if (c) return wake(req, res, c);
-    if (req.method === 'GET' && url.pathname === '/') return send(res, 200, form('', url.searchParams.get('ref'), st.email));
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/') return send(res, 200, form('', url.searchParams.get('ref'), st.email));
     // A hosted centre's "Report a problem or an idea" (#818): kept for the morning, and told at once.
     if (req.method === 'POST' && url.pathname === '/feedback' && env.FEEDBACK_KEY && req.headers['x-feedback-key'] === env.FEEDBACK_KEY) {
       const f = await new Promise((ok) => { let b = ''; req.on('data', (d) => { if ((b += d).length > 8192) req.destroy(); }); req.on('end', () => { try { ok(JSON.parse(b)); } catch { ok({}); } }); });
