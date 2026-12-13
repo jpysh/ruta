@@ -252,6 +252,8 @@ export async function update(now = false) {
     if (sha === db.update?.deployed || sha === db.update?.failed_sha) return;
     const short = sha.slice(0, 7);
     // The tests write far more than a centre's limits allow, so they run on their own fresh copy, never on the demo.
+    // A release that succeeds exits before the `finally` below, so the last one's copy is still here.
+    await git('worktree', 'remove', '-f', gate).catch(() => {});
     await run('git', ['-C', ROOT, 'worktree', 'add', '-f', '--detach', gate, sha]);
     // A bare worktree has no packages, and the browser walk in qa needs Playwright (#924).
     await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: gate, maxBuffer: 1 << 26 });
@@ -347,7 +349,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   // The public box is rebuilt from this checkout whenever the manager starts, so the nightly rollout's restart refreshes it (#1091).
   console.log('manager started');
   // The first watch waits for the build: run during it, it saw no box, started a second one and raised a false alarm.
-  const built = compose('up', '-d', '--build', 'signup').catch((e) => notify(`ALERT: the sign-up page did not start: ${String(e.message).split('\n')[0]}`));
+  const built = compose('up', '-d', '--build', 'tunnel', 'signup').catch((e) => notify(`ALERT: the sign-up page did not start: ${String(e.message).split('\n')[0]}`));
   setInterval(() => inbox().catch(console.error), 500);
   // Hourly; the morning goes out on the first run in the 7 o'clock hour of the Mac's own clock (#818), and the tidy at 03:00 in India.
   let sent = '';
