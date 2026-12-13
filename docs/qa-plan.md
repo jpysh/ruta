@@ -45,7 +45,7 @@ tests, releases, backups or hosting. How each test runs is in `testing.md`.
 
 - Ceiling on the Mac: 25 centres, or 70% memory or disk. Past it, move to a paid
   server. The Monday report gives the numbers.
-- Centre admins report by WhatsApp or helloayursen@gmail.com. The maintainer
+- Centre admins report by WhatsApp or digitalmayasen@gmail.com. The maintainer
   forwards it; Claude opens an issue, fixes it with a regression test, and it ships
   on Wednesday, or the same day if a centre cannot work.
 - Launch gate: the full nightly browser set green once just before the first paying
