@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { next, nudge, nudgeEmail, activated, deletesAt, refuse, slugFor, linkOpen, took, rollout, releaseHour } from './lifecycle.mjs';
 const H = 3_600_000, D = 24 * H, t0 = Date.parse('2026-10-01T00:00:00Z');
 
-// Level 1 idle 72 h -> paused; paused 14 days -> deleted. No warnings: nothing is emailed.
-const idle = { created: t0 };
+// Unused: paused at 72 h, deleted 7 days after signing up. Unknown state: never deleted.
+const empty = { started_at: null };
+const idle = { created: t0, trial: empty };
 assert.equal(next(idle, t0 + 71 * H), null);
 assert.equal(next(idle, t0 + 72 * H).do, 'pause');
-const paused = { created: t0 - 30 * D, paused_at: t0 + 72 * H }; // signed up long ago: the 30-day floor (#920) is checked below
-assert.equal(next(paused, paused.paused_at + 14 * D - 1), null);
-assert.equal(deletesAt(paused), paused.paused_at + 14 * D);
-assert.equal(next(paused, paused.paused_at + 14 * D).do, 'delete');
-// Switched back on: the 72 h start again from the restore.
-assert.equal(next({ created: t0 + 20 * D }, t0 + 20 * D + 71 * H), null);
+assert.equal(next({ ...idle, paused_at: t0 + 72 * H }, t0 + 7 * D - 1), null);
+assert.equal(next({ ...idle, paused_at: t0 + 72 * H }, t0 + 7 * D).do, 'delete');
+assert.equal(next({ created: t0 + 6 * D, signed_up: t0, trial: empty }, t0 + 7 * D).do, 'delete', 'switching back on does not extend it');
+assert.equal(next({ created: t0, paused_at: t0 + 72 * H }, t0 + 400 * D), null, 'unknown state is kept');
+assert.equal(next({ ...idle, sheet_at: t0, paused_at: t0 + 72 * H }, t0 + 7 * D), null, 'a printed sheet counts as data');
 // Real trial: never paused; read-only at the end is the app's; deleted 60 days after.
 const ends = t0 + 30 * D, real = { created: t0, trial: { started_at: new Date(t0).toISOString(), ends_at: new Date(ends).toISOString() } };
 assert.equal(next(real, t0 + 5 * D), null);
@@ -151,10 +151,9 @@ assert.deepEqual(all, ['demo', 'babaji']);
 const mid = await rollout([{ slug: 'demo' }, { slug: 'babaji' }, { slug: 't1' }], async (x) => { if (x.slug === 'babaji') throw new Error('did not come up'); });
 assert.deepEqual(mid.touched.map((x) => x.slug), ['demo', 'babaji']);
 
-// Nothing is deleted within 30 days of signing up (#920), even a centre paused on day 3.
-assert.equal(deletesAt({ created: t0, signed_up: t0, paused_at: t0 + 3 * D }), t0 + 30 * D);
-assert.equal(next({ created: t0 + 10 * D, signed_up: t0, paused_at: t0 + 13 * D }, t0 + 29 * D), null, 'switched back on resets created, not the sign-up');
-assert.equal(deletesAt({ created: t0, paused_at: t0 + 20 * D }), t0 + 34 * D);
+// A centre with data is never deleted within 30 days of signing up (#920).
+const kept = { created: t0, signed_up: t0, paused_at: t0 + 3 * D, trial: { started_at: new Date(t0).toISOString() } };
+assert.equal(deletesAt(kept), t0 + 30 * D);
 // The nightly tidy stops only this repo's throwaway stacks left up a day (#920).
 {
   const { stale } = await import('./index.mjs');

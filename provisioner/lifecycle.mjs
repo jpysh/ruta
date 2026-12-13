@@ -10,8 +10,13 @@ const H = 3_600_000, D = 24 * H;
  */
 export function next(c, now) {
   if (c.trial?.plan) return null; // a paying centre is never paused or deleted (#250)
+  // No answer from the centre yet: we cannot know it is empty, so it is never deleted, only paused.
+  if (!c.trial) return !c.paused_at && now >= c.created + 72 * H ? { do: 'pause' } : null;
+  if (unused(c)) {
+    if (now >= deletesAt(c)) return { do: 'delete', why: 'no data of its own in 7 days' };
+    return !c.paused_at && now >= c.created + 72 * H ? { do: 'pause' } : null;
+  }
   if (c.paused_at) return now >= deletesAt(c) ? { do: 'delete', why: 'paused 14 days' } : null;
-  if (!c.trial?.started_at) return now >= c.created + 72 * H ? { do: 'pause' } : null;
   return now >= deletesAt(c) ? { do: 'delete', why: 'trial ended 60 days ago' } : null;
 }
 
@@ -45,8 +50,11 @@ export function nudgeEmail(key, c, domain) {
 /** Activated (#1301): its own sheet printed on 3 different days within the trial's first 7. */
 export const activated = (c) => c.trial?.started_at && (c.sheets || []).filter((t) => t - Date.parse(c.trial.started_at) < 7 * D).length >= 3;
 
-/** When a paused centre, or an ended trial, is deleted: never within 30 days of signing up (#920). */
-export const deletesAt = (c) => Math.max((c.signed_up ?? c.created) + 30 * D, c.paused_at ? c.paused_at + 14 * D : Date.parse(c.trial.ends_at) + 60 * D);
+/** Never added a resident or printed a sheet. An unknown trial state is not "unused". */
+const unused = (c) => Boolean(c.trial) && !c.trial.started_at && !c.sheet_at;
+
+/** An unused centre goes 7 days after signing up. Anything with data: never within 30 days (#920). */
+export const deletesAt = (c) => unused(c) ? (c.signed_up ?? c.created) + 7 * D : Math.max((c.signed_up ?? c.created) + 30 * D, c.paused_at ? c.paused_at + 14 * D : Date.parse(c.trial.ends_at) + 60 * D);
 
 /** Sign-up limits: 3 per address a day, one live centre per email, 20 a day, 10 live. */
 export function refuse(signups, centres, { ip, email }, now) {

@@ -115,7 +115,7 @@ async function timings(c) {
 // ---- lifecycle, hourly ----
 export async function tick(now = Date.now()) {
   for (const c of [...db.centres]) {
-    if (!c.paused_at) c.trial = await fetch(`http://localhost:${c.port}/api/public/support`).then((r) => r.json()).then((d) => d.trial, () => c.trial);
+    if (!c.paused_at) c.trial = await fetch(`http://localhost:${c.port}/api/public/support`).then((r) => r.json()).then((d) => d.trial ?? c.trial, () => c.trial);
     if (!c.paused_at) await timings(c);
     const say = nudge(c, now);
     if (say && env.CF_EMAIL_TOKEN) {
