@@ -100,7 +100,7 @@ gunzip -c backups/ayurcalm-YYYYMMDD-HHMM.sql.gz | docker compose exec -T db psql
 ## 4. Updates
 
 ```bash
-cd ~/ayurcalm && git pull && docker compose up -d --build
+cd ~/ayurcalm && git fetch --tags && git checkout "$(git tag -l 'v*' --sort=-v:refname | head -1)" && docker compose up -d --build
 ```
 
 Your data stays; take a backup download first.

@@ -23,7 +23,7 @@ tests, releases, backups or hosting. How each test runs is in `testing.md`.
   Findings go to `~/ruta-data/MORNING.md`. A red finding stops Wednesday's release.
   The task's prompt is `hosting/tuesday-walk.md`; a green walk writes the version to
   `~/ruta-data/release-ok`, and only that version is released. No approval, no release that week.
-  Before tagging `vX.Y.Z`, set `"version": "X.Y.Z"` in both `package.json` files
+  The walk numbers each new version, so before tagging `vX.Y.Z`, set `"version": "X.Y.Z"` in both `package.json` files
   (lockfiles inside `node:24-slim`) and merge that first; `scripts/check-version.mjs`
   fails CI on main once a tag is newer than the files (#1352).
 - **Wednesday 20:00 IST:** every centre updates together (Babaji is treated like any
@@ -32,6 +32,8 @@ tests, releases, backups or hosting. How each test runs is in `testing.md`.
   first line says so. Evening treatments end by 18:00, so the maintainer can check
   the same night and there is time before 07:00.
 - **Thursday before 07:00:** Claude confirms every centre is healthy.
+- **Thursday:** a scheduled task publishes the version the centres run as a GitHub release. Self-hosted
+  installs update to the newest release, not to `main`.
 
 ## Data
 
