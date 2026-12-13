@@ -13,6 +13,8 @@ test('a save refused by an expired sign-in is sent again after signing back in',
     await page.evaluate((id) => {
       localStorage.setItem('authToken', 'expired');
       void fetch(`/api/rooms/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'E2E Expired Room saved', amenities: [] }) });
+      // An error report refused in the same moment must not replace the kept save.
+      void fetch('/api/client-errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'E2E report' }) });
     }, room.id);
     await expect(page.getByText('Signed out. Sign in again to save.')).toBeVisible();
     await page.getByLabel('Email').fill('admin@example.com');

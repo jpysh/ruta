@@ -54,7 +54,8 @@ if (typeof window !== "undefined") {
         const kept = JSON.parse(sessionStorage.getItem("signedOut") || "null");
         const user = localStorage.getItem("authUser") ?? kept?.user;
         const back = location.pathname + location.search;
-        if (method !== "GET" && typeof init.body === "string") sessionStorage.setItem("signedOut", JSON.stringify({ url, method, body: init.body, user, back }));
+        // The app's own error report is a write too, and must not take the place of the person's save.
+        if (method !== "GET" && typeof init.body === "string" && !url.includes("/api/client-errors")) sessionStorage.setItem("signedOut", JSON.stringify({ url, method, body: init.body, user, back }));
         else if (!kept) sessionStorage.setItem("signedOut", JSON.stringify({ user, back }));
       } catch { /* private mode: plain sign-in */ }
       localStorage.removeItem("authToken");
