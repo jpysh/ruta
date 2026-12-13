@@ -25,11 +25,12 @@ FEEDBACK_KEY=$(sed -n 's/^FEEDBACK_KEY=//p' "$DATA/provisioner.env" 2>/dev/null 
 export BACKUP_DIR="$dir/backups" BEHIND_CLOUDFLARE=true HOSTED=true
 if [ "$slug" = demo ]; then export DEMO_MODE=true DEMO_RESET_MINUTES=60; fi
 case $cmd in
-  up)   APP_PORT=${3:?port} docker compose -p "ruta-$slug" up -d --build ;;
+  up)   rm -f "$DATA/.deleted/$slug"; APP_PORT=${3:?port} docker compose -p "ruta-$slug" up -d --build ;;
   down)   docker compose -p "ruta-$slug" down ;;
   stop)   docker compose -p "ruta-$slug" stop ;;
   start)  docker compose -p "ruta-$slug" start ;;
-  delete) docker compose -p "ruta-$slug" down -v && rm -rf "$dir" ;;
+  # The mark tells offsite.sh to remove this centre's off-site copies too (#1394).
+  delete) docker compose -p "ruta-$slug" down -v && rm -rf "$dir" && mkdir -p "$DATA/.deleted" && : > "$DATA/.deleted/$slug" ;;
   reset-password) docker compose -p "ruta-$slug" exec -T app npx tsx server/src/scripts/resetPassword.ts "${ADMIN_EMAIL:?no ADMIN_EMAIL in $dir/env}" ;;
   backup) f="$dir/backups/ayurcalm-$(date -u +%Y%m%d-%H%M).sql.gz"; docker compose -p "ruta-$slug" exec -T db pg_dump -U ayurcalm ayurcalm > "$f.sql" && gzip -c "$f.sql" > "$f" && rm "$f.sql" ;;
   paid)   docker compose -p "ruta-$slug" exec -T app npx tsx server/src/scripts/markPaid.ts "$3" "${4:-}" ;;
