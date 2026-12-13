@@ -46,3 +46,7 @@ docs/design/uat/*/lines.json
 # folders in docs/design/uat/ are the record that is kept.
 docs/design/walk/
 docs/design/shots/
+
+# Local settings and Cloudflare cache: never commit.
+.env
+.wrangler/
