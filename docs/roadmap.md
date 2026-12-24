@@ -8,8 +8,9 @@ finishes a line. Last reviewed 24 Dec 2026.
 ## Now
 | Work | Where |
 |---|---|
-| Fixes from the simulated admin: afternoon moves, start tomorrow, a guest unwell, Undo in the Log | #1328 and pull requests |
-| Classes on guest and therapist links | #1452 |
+| Everyday faults: ID numbers, letterhead, shorter therapist sheets | line 1 below |
+| A simulated day as therapist, doctor and guest | an audit note, then its fixes |
+| Spa pack and the centre's own words | line 3 below |
 | Starter packs, naturopathy first | #1453, [decision](design/decisions/2026-12-24-centre-kinds.md) |
 
 ## Next, in order
