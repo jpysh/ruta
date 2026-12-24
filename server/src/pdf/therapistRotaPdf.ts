@@ -83,6 +83,11 @@ export const buildRota = (input: {
     const s = toMinutes(a.start_time);
     return !!a.room_id && offOnDay(timeOff, 'room', a.room_id, day).some((b) => overlaps(b.s, b.e, s, s + (a.duration_minutes || 0)));
   };
+  // A partner who is off is said on the line of the one who is in, or two rows of one sheet disagree.
+  const partnerOff = (id: string, a: { start_time: string; duration_minutes: number }) => {
+    const s = toMinutes(a.start_time);
+    return hoursOn(input.staff.find((x) => x.id === id)?.weekly_schedule, day) === null || offOnDay(timeOff, 'staff', id, day).some((b) => overlaps(b.s, b.e, s, s + (a.duration_minutes || 0)));
+  };
   const roomName = (a: { room_id: string | null; start_time: string; duration_minutes: number }) =>
     a.room_id ? `${roomById[a.room_id] || a.room_id}${roomOut(a) ? ' (out)' : ''}` : '';
 
@@ -164,7 +169,7 @@ export const buildRota = (input: {
       const inSlot = (t: string) => toMinutes(t) >= slot.start && toMinutes(t) < slot.end;
       const lines: RotaLine[] = [
         ...mine.filter((a) => inSlot(a.start_time)).flatMap((a) => {
-          const partners = teamOf(a).filter((id) => id !== s.id).map((id) => staffName.get(id) || id);
+          const partners = teamOf(a).filter((id) => id !== s.id).map((id) => `${staffName.get(id) || id}${partnerOff(id, a) ? ' (OFF: needs someone)' : ''}`);
           return [
             {
               t: a.start_time,
