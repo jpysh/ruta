@@ -171,7 +171,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
   }
   if (kind === 'patients' && sub) {
     const who = named(id) || 'A patient';
-    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': `Next week booked for ${who}` };
+    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': (w.path || '').endsWith('/undo') ? `${who}'s booked plan undone` : typeof b.days === 'number' && b.days > 7 ? `${b.days >= 28 ? 'Up to 28' : b.days} days booked for ${who}` : `Next week booked for ${who}` };
     const [, , , , , tail] = (w.path || '').split('/');
     if (sub === 'stays' && tail === 'form-c') return `${who}'s Form C marked ${b.filed === false ? 'not filed' : 'filed'}`;
     if (sub === 'stays' && !tail) {
