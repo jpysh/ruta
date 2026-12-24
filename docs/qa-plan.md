@@ -38,9 +38,9 @@ tests, releases, backups or hosting. How each test runs is in `testing.md`.
 ## Data
 
 - Each centre is backed up every hour (48 kept, two days) and copied to R2 at :30,
-  encrypted; one weekly copy kept 8 weeks. At most about an hour of data lost.
+  encrypted, once set up (`offsite-backup.md`); one weekly copy kept 4 weeks. At most about an hour of data lost.
 - If the Mac fails, centres are restored onto the Oracle VM (set up before launch, idle until then) with `hosting/failover.sh`, aim 1 to 2 hours.
-  A restore drill monthly, its time recorded. Alarm when a centre has no backup
+  A restore drill monthly (`hosting/restore-check.sh <centre>`), its time recorded. Alarm when a centre has no backup
   for 2 hours.
 
 ## Limits and bugs
