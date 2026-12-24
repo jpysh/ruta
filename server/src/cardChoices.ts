@@ -248,9 +248,17 @@ function assign(ctx: Ctx, day: Date, t: number, therapy: Ctx['therapies'][number
   // Their own therapist is the first choice everywhere, never the only one (#1043).
   const lead = preferred?.staff_id ?? ctx.patients.find((x) => x.id === patientId)?.preferred_staff_id ?? undefined;
   const leads = preferred?.only ? staff.filter((s) => s.id === lead) : first(staff, lead);
-  for (const s of leads) for (const room of first(rooms, preferred?.room_id)) {
-    if (!works(s.weekly_schedule, day, t, therapy.duration_minutes) || !works(room.weekly_schedule, day, t, therapy.duration_minutes)) continue;
-    const c: Candidate = { scheduled_date: day, start_time: hm(t), duration_minutes: therapy.duration_minutes, staff_id: s.id, co_staff_ids: [], room_id: room.id, patient_id: patientId, therapy_id: therapy.id };
+  // What the guard refuses comes from the patient, the room or the team, each apart from the others. Asked one at a time it is
+  // the same answer without trying every therapist in every room, which took a 28 day plan over ten seconds (#1428).
+  const bare: Candidate = { scheduled_date: day, start_time: hm(t), duration_minutes: therapy.duration_minutes, staff_id: null, co_staff_ids: [], room_id: null, patient_id: patientId, therapy_id: therapy.id };
+  if (findConflict(bare, ctx)) return null;
+  const room = first(rooms, preferred?.room_id).find((r) => works(r.weekly_schedule, day, t, therapy.duration_minutes) && !findConflict({ ...bare, room_id: r.id }, ctx));
+  if (!room) return null;
+  for (const s of leads) {
+    if (!works(s.weekly_schedule, day, t, therapy.duration_minutes)) continue;
+    const c: Candidate = { ...bare, staff_id: s.id };
+    const alone = findConflict(c, ctx);
+    if (alone && alone.reason !== 'STAFF_SHORT') continue;
     // A therapy given by two or more: add each further therapist the guard has nothing against but the head count.
     const co: string[] = [];
     for (const o of staff) {
@@ -559,6 +567,8 @@ export type WeekPlan = {
   days_left: number;
   /** Days inside the plan with no treatments at all: the centre closed, a rest day, the patient away. */
   days_off: NamedDay[];
+  /** They saw a doctor in the week before, so weekly reviews can follow. */
+  consulted: boolean;
   /** Therapies the doctor ruled out for this patient. */
   not_for: { therapy_id: string; why?: string }[];
 };
@@ -661,7 +671,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   }
   const consult = [...past].reverse().find((a) => a.Therapy?.is_consultation);
   type Pref = { staff_id: string | null; room_id: string | null };
-  type Building = WeekLine & { _pref: Pref; _dates: string[] };
+  type Building = WeekLine & { _pref: Pref; _dates: string[]; /** Placed by a count, so a day can give way to another. */ _moves?: boolean };
   const lines: Building[] = [...byTherapy.entries()]
     .filter(([id]) => !opts.only || opts.only.includes(id))
     .map(([id, e]) => {
@@ -683,6 +693,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     else if (t.once_per_course) l._dates = open.length ? [open[Math.min(prep, open.length - 1)]] : [];
     else if (t.before_purification) l._dates = open.filter((d) => !purgeISO || d < purgeISO).slice(0, n);
     else {
+      l._moves = true;
       l._dates = open.length ? spread(n, load).map((i) => open[i]) : [];
       // Asked for on more days than are open: the closed ones are named, never dropped in silence.
       if (n > open.length) l.skipped = all.flatMap((d) => (days.get(d)!.off ? [{ date: d, why: days.get(d)!.off! }] : []));
@@ -693,27 +704,30 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const reviews: Review[] = [];
   const reviewsMissing: WeekPlan['reviews_missing'] = [];
   const reviewDates = opts.review !== false && consult ? [7, 14, 21, 28].filter((n) => n <= length).map((n) => shift(reviewISO, n)) : [];
+  const opens = toM(settings?.opening_time || '09:00');
+  const close = toM(settings?.closing_time || '18:00');
+  const sessionOn = (date: string, a: Suggestion): WeekSession => ({ date, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id });
+  const place = (d: string, therapyId: string, at: string, pref: Pref) => {
+    const ctx = days.get(d)!;
+    const day = ctx.day;
+    const therapy = therapies.find((x) => x.id === therapyId)!;
+    const t0 = toM(at);
+    // The usual time first, then outward a quarter hour at a time.
+    for (let k = 0; k <= (close - opens) / 15; k++) for (const t of k ? [t0 + 15 * k, t0 - 15 * k] : [t0]) {
+      if (t < opens || t + therapy.duration_minutes > close) continue;
+      const a = assign(ctx, day, t, therapy, patientId, { staff_id: pref.staff_id || undefined, room_id: pref.room_id || undefined });
+      if (!a) continue;
+      ctx.appointments.push({ id: `new-${ctx.appointments.length}`, patient_id: patientId, therapy_id: therapy.id, scheduled_date: day, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, status: 'confirmed' } as (typeof ctx.appointments)[number]);
+      return a;
+    }
+    return null;
+  };
   // Day by day, each placement added to the day before the next is tried, so two lines never take the same minute.
   for (const [d, ctx] of days) {
     const day = ctx.day;
-    const opens = toM(settings?.opening_time || '09:00');
-    const close = toM(settings?.closing_time || '18:00');
-    const place = (therapyId: string, at: string, pref: Pref) => {
-      const therapy = therapies.find((x) => x.id === therapyId)!;
-      const t0 = toM(at);
-      // The usual time first, then outward a quarter hour at a time.
-      for (let k = 0; k <= (close - opens) / 15; k++) for (const t of k ? [t0 + 15 * k, t0 - 15 * k] : [t0]) {
-        if (t < opens || t + therapy.duration_minutes > close) continue;
-        const a = assign(ctx, day, t, therapy, patientId, { staff_id: pref.staff_id || undefined, room_id: pref.room_id || undefined });
-        if (!a) continue;
-        ctx.appointments.push({ id: `new-${ctx.appointments.length}`, patient_id: patientId, therapy_id: therapy.id, scheduled_date: day, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, status: 'confirmed' } as (typeof ctx.appointments)[number]);
-        return a;
-      }
-      return null;
-    };
     if (reviewDates.includes(d) && !ctx.appointments.some((a) => a.patient_id === patientId && a.therapy_id === consult!.therapy_id)) {
       const shut = centreClosed(settings, base.timeOff, day);
-      const a = shut ? null : place(consult!.therapy_id, consult!.start_time, consult!);
+      const a = shut ? null : place(d, consult!.therapy_id, consult!.start_time, consult!);
       if (a) reviews.push({ date: d, therapy_id: a.therapy_id, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, staff_name: a.staff_name });
       else reviewsMissing.push({ date: d, therapy_id: consult!.therapy_id, why: shut ? `The centre is ${shut}` : 'No doctor is free that day' });
     }
@@ -723,19 +737,30 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
       if (ctx.appointments.some((a) => a.patient_id === patientId && a.therapy_id === l.therapy_id)) continue;
       // A closed or rest day is skipped and named, never a reason to switch the whole line off (#1070).
       if (ctx.off) { l.skipped.push({ date: d, why: ctx.off }); continue; }
-      const a = place(l.therapy_id, l.start_time, l._pref);
-      if (a) l.sessions.push({ date: d, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id });
+      const a = place(d, l.therapy_id, l.start_time, l._pref);
+      if (a) l.sessions.push(sessionOn(d, a));
       else {
         const ruledOut = limits?.not_for?.find((n) => n.therapy_id === l.therapy_id);
         l.missing.push({ date: d, why: ruledOut ? `Not for this patient${ruledOut.why ? `: ${ruledOut.why}` : ''}` : fewIn(ctx, day, therapies.find((x) => x.id === l.therapy_id)!, patient)?.replace(/\.$/, '') ?? 'No therapist or room is free that day' });
       }
     }
   }
+  // A count is a number of days, not which ones: a day with no free time gives way to another, the emptiest and then the nearest, never a fourth in a day (#1428).
+  const mine = (d: string) => days.get(d)!.appointments.filter((a) => a.patient_id === patientId && !therapies.find((t) => t.id === a.therapy_id)?.is_consultation);
+  const apart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
+  for (const l of lines.filter((x) => x._moves)) l.missing = l.missing.filter((m) => {
+    const others = open.filter((d) => mine(d).length <= 2 && !mine(d).some((a) => a.therapy_id === l.therapy_id)).sort((a, b) => mine(a).length - mine(b).length || apart(a, m.date) - apart(b, m.date));
+    for (const d of others) {
+      const a = place(d, l.therapy_id, l.start_time, l._pref);
+      if (a) { l.sessions.push(sessionOn(d, a)); l.sessions.sort((x, y) => x.date.localeCompare(y.date)); return false; }
+    }
+    return true;
+  });
   return {
     from: first, to, brief: patient.doctor_plan ?? null,
     review: reviews.find((r) => r.date === reviewDates[0]) ?? null, review_missing: reviewsMissing.find((r) => r.date === reviewDates[0])?.why, reviews, reviews_missing: reviewsMissing,
     days_left: Math.max(0, Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1),
-    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [],
-    lines: lines.map(({ _pref, _dates, ...l }) => ({ ...l, start_time: l.sessions[0]?.start_time || l.start_time, staff_name: l.sessions[0] ? nameOfStaff(l.sessions[0].staff_id, l.sessions[0].co_staff_ids) : nameOfStaff(_pref.staff_id || '', []) })),
+    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], consulted: !!consult,
+    lines: lines.map(({ _pref, _dates, _moves, ...l }) => ({ ...l, start_time: l.sessions[0]?.start_time || l.start_time, staff_name: l.sessions[0] ? nameOfStaff(l.sessions[0].staff_id, l.sessions[0].co_staff_ids) : nameOfStaff(_pref.staff_id || '', []) })),
   };
 }

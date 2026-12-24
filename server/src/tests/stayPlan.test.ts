@@ -126,6 +126,12 @@ async function main() {
     assert.equal(rest.count, 11);
     await undo(rest.ids);
 
+    // Eleven of the twelve open days: the one with no therapist gives way to the one left over.
+    const moved = await call('POST', `/patients/${long}/next-week`, { ...body, lines: [line(shiro, 11)] });
+    assert.deepEqual(await of(long, shiro.id), upTo(14).filter((d) => ![4, 6, 9].map(day).includes(d)));
+    await undo(moved.ids);
+    await prisma.timeOff.deleteMany({ where: { description: `${TAG} Leave` } });
+
     // A purification is once, after its preparation, and never spread (#365, #375).
     const pure = await guest('Pure', 20);
     const course = await call('POST', `/patients/${pure}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(vire, 14), line(sneha, 3)] });
