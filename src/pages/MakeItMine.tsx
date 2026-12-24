@@ -100,7 +100,7 @@ export default function MakeItMine() {
 
   // Which steps ask what follows the two facts the kind starts with, never its name.
   const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
-  const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
+  const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...(treats ? therapists : []).map((p) => ({ ...p, doctor: false }))];
   const teamOk = !!centre.trim() && (!seen || doctors.length > 0) && (!treats || therapists.length > 0) && team.every((p) => p.gender);
   // Pasted therapies (#1308): a name the example already has is ticked, never made twice.
   const pasted = names(otherText, []).map((p) => p.name);
@@ -119,9 +119,9 @@ export default function MakeItMine() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           centre_name: centre.trim(), kind, classes, team, opening_time: opens, closing_time: closes,
-          rooms: rooms.filter((r) => r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
+          rooms: rooms.filter((r) => treats && r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
           consult_room: opd.trim() || undefined,
-          therapy_ids: kept.map((t) => t.id), new_therapies: fresh,
+          therapy_ids: treats ? kept.map((t) => t.id) : [], new_therapies: treats ? fresh : [],
         }),
       });
       if (!res.ok) { toast.error((await res.json().catch(() => ({})))?.error || "Your centre was not saved. Try again."); return; }
@@ -158,7 +158,7 @@ export default function MakeItMine() {
       {back ? <Btn kind="quiet" disabled={busy} onClick={() => setStep(back)}>Back</Btn> : <Btn kind="quiet" disabled={busy} onClick={() => navigate("/admin/schedule")}>Not now</Btn>}
     </div>
   );
-  const TITLES = ["", "Who works here?", "Your rooms and therapies", "Who arrives tomorrow?"];
+  const TITLES = ["", treats || seen ? "Who works here?" : "Your centre", treats ? "Your rooms and therapies" : "Your day", "Who arrives tomorrow?"];
 
   return (
     <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; the rest is in Settings.`}>
@@ -177,17 +177,19 @@ export default function MakeItMine() {
               onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
             <WhoIs people={doctors} set={setDoctors} />
           </> : null}
+          {treats ? <>
           <Area label="Therapists" rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
             note="Each name below gets its own Woman or Man choice."
             onChange={(e) => { setTherapistsText(e.target.value); setTherapists(names(e.target.value, therapists)); }} />
           <WhoIs people={therapists} set={setTherapists} />
+          </> : null}
           {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : seen && !doctors.length ? "Add at least one doctor." : treats && !therapists.length ? "Add at least one therapist." : "Choose Woman or Man for each person.")}
         </form>
       )}
 
       {step === 2 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(3); }}>
-          <Group label="Treatment rooms" note="Rename them as your centre calls them; untick any you do not have.">
+          {treats ? <Group label="Treatment rooms" note="Rename them as your centre calls them; untick any you do not have.">
             {rooms.map((r, i) => (
               <div key={r.id} className="grid grid-cols-[auto_1fr] items-center gap-3">
                 <Tick label="" on={r.on} set={(on) => setRooms((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />
@@ -195,19 +197,21 @@ export default function MakeItMine() {
                   onChange={(e) => { const name = e.target.value; setRooms((all) => all.map((x, j) => (j === i ? { ...x, name } : x))); }} />
               </div>
             ))}
-          </Group>
+          </Group> : null}
           {seen ? <Group label="Consultation room" note="Where the doctor sees residents. Rename it as your centre calls it.">
             <input aria-label="Consultation room" className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
           </Group> : null}
+          {treats ? <>
           <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length}. Tick what you give; lengths and prices are in Settings.`}>
             {therapies.map((t, i) => <Tick key={t.id} label={t.name} on={t.on} set={(on) => setTherapies((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />)}
           </Group>
           <Area label="Other therapies you give" rows={4} value={otherText} placeholder={"One per line, or paste a list"} onChange={(e) => setOtherText(e.target.value)}
             note={fresh.length ? `Adds ${fresh.join(", ")}: an hour each, in any room. Change either in Therapies.` : "Copied from WhatsApp or a spreadsheet."} />
+          </> : null}
           {offered.length ? <Group label="Classes and meals you run (optional)" note="Tick what your day has. The hours and who leads them are in Classes and events.">
             {offered.map((c) => <Tick key={c.name} label={`${c.name}, ${c.start} to ${c.end}`} on={classes.includes(c.name)} set={(on) => setClasses((all) => (on ? [...all, c.name] : all.filter((n) => n !== c.name)))} />)}
           </Group> : null}
-          {foot(kitOk, "Continue", 1, seen ? "Name the consultation room, and keep at least one treatment room and one therapy." : "Keep at least one treatment room and one therapy.")}
+          {foot(kitOk, "Continue", 1, !treats ? "Name the consultation room." : seen ? "Name the consultation room, and keep at least one treatment room and one therapy." : "Keep at least one treatment room and one therapy.")}
         </form>
       )}
 
