@@ -3,10 +3,11 @@
  * opened from a URL with no sign-in. Everything recorded here lands on the
  * treatment as a record for the patient's log; nothing here changes the plan.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
+import { keepDraft, readDraft } from "@/lib/draft";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
 import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
 import { checkReading, notDoneYet } from "../../server/src/readings";
@@ -108,10 +109,21 @@ export default function LinkView() {
   const undoVisit = async (r: RoundRow) => { if (await visit(r, { seen: false })) setSeeing(null); };
   const seen = async (r: RoundRow) => { if (await visit(r, { seen: true })) { setSeeing(null); toastUndo(`${r.name}: seen, no change`, () => undoVisit(r)); } };
   const planChanged = !!seeing && plan.trim() !== (seeing.plan || "").trim();
+  // A half-written plan outlives a closed sheet and a reload, on this phone only, until it is sent.
+  const draftOf = (r: { patient_id: string }) => `${token}:plan:${r.patient_id}`;
+  useEffect(() => {
+    if (seeing) keepDraft(`${token}:plan:${seeing.patient_id}`, planChanged ? { plan, was: seeing.plan, newer } : null);
+  }, [token, seeing, plan, planChanged, newer]);
+  const openReview = (r: RoundRow) => {
+    const d = readDraft<{ plan: string; was: string | null; newer: boolean }>(draftOf(r));
+    // Someone may have written a plan since: said before the doctor saves over it, as when it happens with the sheet open.
+    setSeeing(r); setPlan(d?.plan ?? (r.plan || "")); setNewer(!!d && (d.newer || (d.was || "") !== (r.plan || ""))); setPicked("");
+  };
+  const notSent = (open: () => void) => toast("Not sent yet. What you typed is kept on this phone.", { duration: 8000, action: { label: "Open", onClick: open } });
   const saveVisit = async () => {
     setBusy(true);
     if (!planChanged) await seen(seeing!);
-    else if (await visit(seeing!, { plan, was: seeing!.plan })) { setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
+    else if (await visit(seeing!, { plan, was: seeing!.plan })) { keepDraft(draftOf(seeing!), null); setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
     setBusy(false);
   };
   useEffect(() => {
@@ -156,6 +168,13 @@ export default function LinkView() {
     if (!res?.ok) { toast.error("Not sent. Check the connection and try again."); return; }
     toast.success("Thank you."); load();
   };
+  // Only what differs from what the centre holds, so an old draft never puts back a detail changed since.
+  const detailsDraft = `${token}:details`;
+  const typeDetail = (next: Details) => {
+    const typed = Object.entries(next).filter(([k, v]) => (v ?? "") !== (day?.details?.[k as keyof Details] ?? ""));
+    setMine(next); keepDraft(detailsDraft, typed.length ? Object.fromEntries(typed) : null);
+  };
+  const openDetails = () => setMine({ ...day!.details!, ...readDraft<Partial<Details>>(detailsDraft) });
   const saveDetails = async () => {
     setBusy(true);
     const body = Object.fromEntries(asked(mine!).map(([k]) => [k, mine![k] ?? ""]));
@@ -166,7 +185,7 @@ export default function LinkView() {
       toast.error(bad ? `Not saved. Check "${bad}" and try again.` : "Not saved. Check the connection and try again.");
       return;
     }
-    toast.success("Thank you. The centre has your details."); setMine(null); load();
+    keepDraft(detailsDraft, null); toast.success("Thank you. The centre has your details."); setMine(null); load();
   };
   const [kind, setKind] = useState("");
   // Only what is true: it shows on a screen, and nobody's phone rings (#1474).
@@ -214,7 +233,12 @@ export default function LinkView() {
       trailing={settled(r) || theirs(r) || sick(r) ? "›" : undefined}
       action={settled(r) || theirs(r) || sick(r) ? undefined : <Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>} />
   );
-  const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(roundRow)}</ListGroup> : null);
+  const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(draftRow)}</ListGroup> : null);
+  // The same row with a plan typed and not sent: it says so, and opens on those words instead of offering "no change".
+  const draftRow = (r: RoundRow) => {
+    const row = roundRow(r);
+    return readDraft(draftOf(r)) ? cloneElement(row, { onClick: () => openReview(r), action: undefined, trailing: "›", facts: <>{row.props.facts}<span className="block font-semibold text-notice">Your plan is not sent yet</span></> }) : row;
+  };
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
@@ -315,7 +339,7 @@ export default function LinkView() {
       ) : null}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
-        return <div className="mt-3"><ListGroup><Row title="Your details" facts={filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={() => setMine({ ...day.details! })} /></ListGroup></div>;
+        return <div className="mt-3"><ListGroup><Row title="Your details" facts={readDraft(detailsDraft) ? <span className="font-semibold text-notice">Not sent yet. Open and save.</span> : filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={openDetails} /></ListGroup></div>;
       })() : null}
       {day.feedback ? (
         <ListGroup title={day.feedback.visit ? "How was your visit?" : "How was your stay?"}>
@@ -328,8 +352,8 @@ export default function LinkView() {
           )}
         </ListGroup>
       ) : null}
-      <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) setMine(null); }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
-        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} value={mine[k] ?? ""} onChange={(e) => setMine({ ...mine, [k]: e.target.value })} />) : null}
+      <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) { setMine(null); if (readDraft(detailsDraft)) notSent(openDetails); } }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
+        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} value={mine[k] ?? ""} onChange={(e) => typeDetail({ ...mine, [k]: e.target.value })} />) : null}
       </BottomSheet>
       {day.meals?.length ? <ListGroup title="Meals">{day.meals.map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null}
 
@@ -341,7 +365,7 @@ export default function LinkView() {
         </section>
       ) : null}
 
-      <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) setSeeing(null); }} title={seeing ? `Review · ${seeing.name}` : "Review"}
+      <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) { const r = seeing!; setSeeing(null); if (planChanged) notSent(() => openReview(r)); } }} title={seeing ? `Review · ${seeing.name}` : "Review"}
         note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
           {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
