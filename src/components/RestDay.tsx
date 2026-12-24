@@ -41,7 +41,7 @@ export function RestDay({ patientId, name, today, until, rest, onChanged }: { pa
     setOpen(false);
     onChanged();
   };
-  const them = keep.length ? `the other ${off.length}` : "them";
+  const them = keep.length ? off.length === 1 ? "the other" : `the other ${off.length}` : "them";
   const ready = !busy && !!items && !(keep.length && !off.length);
   return (
     <>
@@ -56,7 +56,7 @@ export function RestDay({ patientId, name, today, until, rest, onChanged }: { pa
           {items === null ? <Loading rows={2} /> : items === false ? <ErrorLine text="Their day could not be read." retry={() => setAgain((n) => n + 1)} />
             : items.length ? items.map((i) => (
               <Tick key={i.id} on={keep.includes(i.id)} set={(v) => setKeep(v ? [...keep, i.id] : keep.filter((x) => x !== i.id))}
-                label={<>{i.start_time} {i.therapy_name}<span className={`block ${noteText}`}>{keep.includes(i.id) ? "Stays" : i.later ? `Can go to ${dayText(i.later)}` : "No other day free: it would be cancelled"}</span></>} />
+                label={<>{i.start_time} {i.therapy_name}<span className={`block ${noteText}`}>{keep.includes(i.id) ? "Stays" : i.later ? `Can go to ${dayText(i.later)}${i.later === until.slice(0, 10) ? ", the day they leave" : ""}` : "No other day free: it would be cancelled"}</span></>} />
             )) : <p className={noteText}>Nothing left to take off that day.</p>}
         </div>
       </BottomSheet>
