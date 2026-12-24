@@ -4,9 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import { ayurveda } from '../kinds/ayurveda.js';
+import { fasting } from '../kinds/fasting.js';
 import { naturopathy } from '../kinds/naturopathy.js';
 
-for (const [id, k] of Object.entries({ ayurveda, naturopathy })) {
+for (const [id, k] of Object.entries({ ayurveda, naturopathy, fasting })) {
   const names = k.therapies.map((t) => t.name);
   for (const list of [names, k.diets.map((d) => d.name), k.packages.map((p) => p[0]), k.rooms.map((r) => r.name)]) assert.equal(new Set(list).size, list.length, `${id}: a name is there twice`);
   assert.equal(k.therapies.filter((t) => t.consultation).length, 1, `${id}: one consultation`);
@@ -20,7 +21,13 @@ for (const [id, k] of Object.entries({ ayurveda, naturopathy })) {
   for (const c of k.classes) assert.ok(c.start < c.end, `${id}: ${c.name}`);
 }
 // Its rooms can give everything on its list. (Ayurveda's example leaves some to the admin, as it always has.)
-for (const t of naturopathy.therapies.filter((t) => !t.consultation)) assert.ok(naturopathy.rooms.some((r) => t.amenities.every((a) => r.amenities.includes(a))), `no room for ${t.name}`);
+for (const k of [naturopathy, fasting]) for (const t of k.therapies.filter((t) => !t.consultation)) assert.ok(k.rooms.some((r) => t.amenities.every((a) => r.amenities.includes(a))), `no room for ${t.name}`);
 // What only the doctor sets is in no starter, and is never ticked for a diet.
 assert.ok(naturopathy.starters.every((s) => !/eliminative/i.test(s.diet ?? '') && s.lines.every(([n]) => !/enema|colon/i.test(n))), 'a starter holds what only the doctor sets');
+// A fast is the doctor's: no starter course or package names one or holds a diet, only building up has days, and both the
+// plans before it go on until someone dates the next.
+assert.ok(fasting.starters.every((s) => !s.diet && !/fast/i.test(s.name) && s.lines.every(([n]) => !/enema|colon/i.test(n))), 'a fasting starter holds what only the doctor sets');
+assert.ok(fasting.packages.every(([n]) => !/fast/i.test(n)), 'a package sells days of fasting');
+assert.deepEqual(fasting.diets.filter((d) => d.steps).map((d) => d.name), ['Building up after a fast']);
+assert.deepEqual([ayurveda, naturopathy, fasting].map((k) => k.facts.morning_check), [false, false, true]);
 console.log('PASS kinds');

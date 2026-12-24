@@ -2,10 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@prisma/client';
 import { EXAMPLE } from '../catalogueSeed.js';
 import { ayurveda } from './ayurveda.js';
+import { fasting } from './fasting.js';
 import { naturopathy } from './naturopathy.js';
 import type { Kind, StarterDiet } from './kind.js';
 
-export const KINDS = { ayurveda, naturopathy } satisfies Record<string, Kind>;
+export const KINDS = { ayurveda, naturopathy, fasting } satisfies Record<string, Kind>;
 export type KindId = keyof typeof KINDS;
 export const KIND_IDS = Object.keys(KINDS) as [KindId, ...KindId[]];
 /** The example centre every install opens on. */
