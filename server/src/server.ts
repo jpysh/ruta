@@ -19,7 +19,7 @@ import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
 import { centreClock, eventClashes, gives, outsideHours, type EventRow } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
-import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
+import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
 import { historyOf } from './history.js';
 import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
@@ -2086,33 +2086,43 @@ app.get('/appointments/therapies', async (req: Request, res: Response) => {
 
 // Story 14 (#354): next week, proposed from this week. Book all books every line or none, so the week is never half planned.
 app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
-  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(req.query);
-  const plan = await planNextWeek(String(req.params.id), q.date, prisma);
+  // `days`: 7, or up to 28 for the whole stay (#1428); never past the day before leaving.
+  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7) }).parse(req.query);
+  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days });
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
   res.json(plan);
 });
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    lines: z.array(z.object({ from_therapy_id: z.string().uuid(), therapy_id: z.string().uuid(), sessions: z.number().int().min(1).max(14).optional() })).max(12),
+    lines: z.array(z.object({ from_therapy_id: z.string().uuid(), therapy_id: z.string().uuid(), sessions: z.number().int().min(1).max(LONGEST_PLAN).optional() })).max(12),
     review: z.boolean().default(true),
+    days: z.number().int().min(1).max(LONGEST_PLAN).default(7),
+    // The days the admin was shown as having no free time and said to book without (#1428). Any other gap still refuses everything.
+    leave_out: z.array(z.object({ therapy_id: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).max(400).default([]),
   }).parse(req.body);
   const id = String(req.params.id);
   const sessions = Object.fromEntries(b.lines.filter((l) => l.sessions).map((l) => [l.from_therapy_id, l.sessions!]));
-  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions });
+  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days });
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
   const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   // One line, never a day-by-day list (#1022): the team's reason when that is the cause, else one entry per therapy.
-  const short = plan.lines.filter((l) => l.missing.length);
+  const known = (therapy_id: string, date: string) => b.leave_out.some((x) => x.therapy_id === therapy_id && x.date === date);
+  const gaps = [
+    ...plan.lines.flatMap((l) => l.missing.map((m) => ({ ...m, therapy_id: l.therapy_id, name: l.therapy_name }))),
+    ...plan.reviews_missing.map((m) => ({ ...m, name: 'Review' })),
+  ];
+  const short = plan.lines.map((l) => ({ ...l, missing: l.missing.filter((m) => !known(l.therapy_id, m.date)) })).filter((l) => l.missing.length);
   let team: string | undefined;
   for (const l of short) if (!team) team = await whyNoTime(b.date, { patient_id: id, therapy_id: l.therapy_id }, prisma);
   if (team) { res.status(409).json({ message: `Nothing was booked: ${team}`, plan }); return; }
   const missing = short.map((l) => l.missing.length === 1 ? `${l.therapy_name} on ${day(l.missing[0].date)}` : `${l.therapy_name} on ${l.missing.length} days`);
-  if (b.review && plan.review_missing) missing.push('the next review');
-  if (missing.length) { res.status(409).json({ message: `Nothing was booked: no free time for ${missing.join(', ')}. Untick or swap it and try again.`, plan }); return; }
+  const unreviewed = plan.reviews_missing.filter((m) => !known(m.therapy_id, m.date));
+  if (unreviewed.length) missing.push(unreviewed.length === 1 && unreviewed[0].date === plan.reviews_missing[0].date && plan.review_missing ? 'the next review' : `the review on ${unreviewed.map((m) => day(m.date)).join(' and ')}`);
+  if (missing.length) { res.status(409).json({ message: `Nothing was booked: no free time for ${missing.join(', ')}. Untick or swap it and try again.`, plan, missing: gaps, others: plan.lines.reduce((n, l) => n + l.sessions.length, 0) + plan.reviews.length }); return; }
   const rows = [
     ...plan.lines.flatMap((l) => l.sessions.map((s, i) => ({ ...s, therapy_id: l.therapy_id, session_number: i + 1, total_sessions: l.sessions.length }))),
-    ...(plan.review ? [{ ...plan.review, session_number: 1, total_sessions: 1 }] : []),
+    ...plan.reviews.map((x) => ({ ...x, session_number: 1, total_sessions: 1 })),
   ];
   // ponytail: planned then written without a lock; a booking made in between is caught by nothing. Add a row lock if two admins ever book at once.
   const made = await prisma.$transaction(rows.map(({ date, staff_name: _n, ...r }: typeof rows[number] & { staff_name?: string }) => prisma.appointment.create({
