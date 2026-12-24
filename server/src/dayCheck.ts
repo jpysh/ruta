@@ -29,6 +29,7 @@
 import { PrismaClient } from '@prisma/client';
 import { DEFAULT_MAX_PER_DAY, findConflict, loadDay, type Action, type Candidate, type DayContext } from './appointmentGuard.js';
 import { planDay, offClosedDay, type Move, type Pin } from './replan.js';
+import { loadEvents } from './programme.js';
 import { centreClock, closureOn, coversRequiredEvent, eventHitsDay, startedBefore, toMinutes, type Clock, type RequiredEventRow } from './availability.js';
 import { inWords } from './words.js';
 
@@ -191,7 +192,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
   const cutoff = startedBefore(now, day);
   const [stays, events] = await Promise.all([
     prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } } }),
-    prisma.programEvent.findMany(),
+    loadEvents(prisma, day, day),
   ]);
 
   const nameOfPatient = (id: string | null) => ctx.patients.find((p) => p.id === id)?.name || 'Unknown';
@@ -288,7 +289,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
     // resident no way to be there.
     const s = toMinutes(a.start_time);
     const e = s + a.duration_minutes;
-    const clash = coversRequiredEvent(events as unknown as RequiredEventRow[], day, s, e, stays.find((x) => x.patient_id === a.patient_id)?.group_name);
+    const clash = coversRequiredEvent(events as unknown as RequiredEventRow[], day, s, e, stays.find((x) => x.patient_id === a.patient_id)?.group_name, a.patient_id);
     if (clash) {
       raw.push({
         ...common,

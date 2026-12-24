@@ -1,5 +1,6 @@
 import { PrismaClient, Appointment, Staff, TherapyRoom } from '@prisma/client';
 import { z } from 'zod';
+import { loadEvents } from './programme.js';
 import { gives, offOnDay, roomEventBusy, staffEventBusy, eventBlocking, teamOf, mayTreatOn, centreClosed, centreClock, type EventRow } from './availability.js';
 import { HAPPENING } from './appointmentGuard.js';
 import { inWords } from './words.js';
@@ -97,7 +98,7 @@ export async function autoSchedule(raw: unknown, prisma: PrismaClient) {
 
   // The whole table: a centre's programme is a handful of rows, and which of
   // them run on a given day is decided in memory a day at a time.
-  const programEvents = (await withTimeout(prisma.programEvent.findMany(), maxMs, 'EVENTS')) as unknown as EventRow[];
+  const programEvents = (await withTimeout(loadEvents(prisma, new Date(input.start_date)), maxMs, 'EVENTS')) as EventRow[];
 
   const candidateStaff = await withTimeout(prisma.staff.findMany({ where: { is_active: true } }), maxMs, 'STAFF');
   const staffFiltered = candidateStaff.filter((s) => {

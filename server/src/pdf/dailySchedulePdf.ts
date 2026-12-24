@@ -1,5 +1,6 @@
 declare module 'pdfkit';
 import { roomOn } from '../guestRooms.js';
+import { loadProgramme } from '../programme.js';
 import { eventHitsDay, teamOf, offOnDay, overlaps } from '../availability.js';
 import PDFDocument from 'pdfkit';
 import { loadDietsForDay, mealLabel, mealOrder } from '../dietResolution.js';
@@ -68,14 +69,14 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   const centreName = settings?.centre_name || process.env.CENTRE_NAME || 'Wellness Centre';
 
-  const [rooms, patients, therapies, staff, appts, allEvents, diets, staysToday, timeOff] = await Promise.all([
+  const [rooms, patients, therapies, staff, appts, { events: allEvents, dayOf }, diets, staysToday, timeOff] = await Promise.all([
     prisma.therapyRoom.findMany(),
     prisma.patient.findMany(),
     prisma.therapy.findMany(),
     prisma.staff.findMany(),
     // A cancelled treatment is not on paper (#161); a no-show still is, marked (#94).
     prisma.appointment.findMany({ where: { scheduled_date: day, status: { not: 'cancelled' } } }),
-    prisma.programEvent.findMany(),
+    loadProgramme(prisma, day, day),
     loadDietsForDay(day, prisma),
     prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { GuestRoom: { select: { name: true } }, EarlierRooms: { include: { GuestRoom: { select: { name: true } } } } } }),
     prisma.timeOff.findMany({ where: { entity_type: { in: ['staff', 'room'] } } }),
@@ -330,7 +331,9 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
       // Moved mid-stay (#1164): a day before the move prints the room they slept in then.
       const room = stay && (roomOn(stay, day.getTime()) === stay.guest_room_id ? stay.GuestRoom?.name : stay.EarlierRooms.find((e) => e.guest_room_id === roomOn(stay, day.getTime()))?.GuestRoom.name);
       // A group's name with the room (#1196): therapists see who came together and share the programme.
-      const under = [room, stay?.group_name].filter(Boolean).join(' · ');
+      // Where they are in a programme by day of stay, so whoever leads it knows who is new.
+      const nth = dayOf(id, day);
+      const under = [room, stay?.group_name, nth && `Day ${nth.n} of ${nth.of}`].filter(Boolean).join(' · ');
       items.push({ kind: 'row', name: `${patientById[id] || id}${under ? `\n${under}` : ''}`, cells, group });
     }
   }

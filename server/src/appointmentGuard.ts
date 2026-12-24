@@ -7,6 +7,7 @@
  * that check, on the server, where it cannot be skipped.
  */
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { loadEvents } from './programme.js';
 import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, roomEventBusy, staffEventBusy, teamOf, toMinutes, type EventRow, NO_TREATMENTS } from './availability.js';
 import { inWords } from './words.js';
 
@@ -41,7 +42,7 @@ export async function loadDay(day: Date, prisma: PrismaClient) {
   const [appointments, timeOff, events, staff, rooms, settings, patients, therapies] = await Promise.all([
     prisma.appointment.findMany({ where: { scheduled_date: day, ...HAPPENING } }),
     prisma.timeOff.findMany(),
-    prisma.programEvent.findMany() as unknown as Promise<EventRow[]>,
+    loadEvents(prisma, day, day) as Promise<EventRow[]>,
     prisma.staff.findMany(),
     prisma.therapyRoom.findMany(),
     prisma.settings.findUnique({ where: { id: 'singleton' } }),

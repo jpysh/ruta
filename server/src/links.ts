@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { activeEventsOnDay, centreClock, eventAppliesToStaff, hoursOn, offOnDay, overlaps, teamOf, toMinutes } from './availability.js';
 import { loadDay, staffDay, type TreatmentLimits } from './appointmentGuard.js';
+import { loadProgramme } from './programme.js';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { lastReadings } from './residentDay.js';
 import { checkDay, dayName } from './dayCheck.js';
@@ -232,14 +233,21 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   }
   // The centre's round as it touches them (#1452): what a therapist runs, what a guest in house may go to. The printed sheet's rules.
   const roomNames = new Map((await prisma.therapyRoom.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
-  const classes = activeEventsOnDay(await prisma.programEvent.findMany(), day).filter((e) => {
+  const round = await loadProgramme(prisma, day, day);
+  const theirs = activeEventsOnDay(round.events, day).filter((e) => {
     if (who.kind !== 'patient') return !off && eventAppliesToStaff(e, who.id);
     const row = e as typeof e & { patients_scope: string | null; patient_ids: string[]; group_name: string | null };
     if (row.patients_scope === 'custom') return row.patient_ids.includes(who.id);
     if (row.patients_scope === 'group') return !!stayToday?.group_name && row.group_name === stayToday.group_name;
     return !!stayToday && row.patients_scope !== 'none';
-  }).sort((a, b) => a.start_time.localeCompare(b.start_time))
-    .map((e) => ({ name: e.activity_name, start_time: e.start_time, end_time: e.end_time, room: e.room_id ? roomNames.get(e.room_id) ?? null : null }));
+  });
+  // A guest's class by day of stay stands in for a daily one it overlaps; a meal stays a meal.
+  const isMeal = (e: { activity_name: string }) => mealOrder.some((m) => mealLabel[m].toLowerCase() === e.activity_name.trim().toLowerCase());
+  const at = (e: { start_time: string; end_time: string }) => [toMinutes(e.start_time), toMinutes(e.end_time)] as const;
+  const stay_day = who.kind === 'patient' ? round.dayOf(who.id, day) : null;
+  const classes = theirs.filter((e) => who.kind !== 'patient' || e.from_day || isMeal(e) || !theirs.some((o) => o.from_day && overlaps(...at(e), ...at(o))))
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))
+    .map((e) => ({ ...(e.from_day && who.kind !== 'patient' ? { guests: (e as typeof e & { patient_ids: string[] }).patient_ids.length } : {}), name: e.activity_name, start_time: e.start_time, end_time: e.end_time, room: e.room_id ? roomNames.get(e.room_id) ?? null : null }));
   // On the leaving day, and for a week after, the guest is asked how the stay was, once (#509).
   const ended = who.kind === 'patient' ? await prisma.patientStay.findFirst({ where: { patient_id: who.id, start_date: { lte: new Date(`${today}T00:00:00.000Z`) }, end_date: { lte: new Date(`${today}T00:00:00.000Z`), gte: new Date(Date.parse(`${today}T00:00:00.000Z`) - 7 * 86400000) } }, orderBy: { end_date: 'desc' } }) : null;
   // A patient fills their own details before arriving (#489): what the card's More details holds.
@@ -260,7 +268,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).
-    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes,
+    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes, stay_day,
     feedback: ended ? { given: (ended.feedback as { rating: string; note: string } | null) ?? null, visit: !ended.on_site } : null,
     items: appts.map((a) => {
       const record = (a.record || {}) as Record;

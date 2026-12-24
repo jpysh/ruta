@@ -15,16 +15,23 @@ import { inWords } from '@/lib/words';
 const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 type Form = {
   id?: string; activity_name: string; start_time: string; end_time: string;
-  days: "daily" | "weekdays" | "once"; weekdays: string[]; date: string;
+  days: "daily" | "weekdays" | "once" | "stay"; weekdays: string[]; date: string;
+  /** Days of the stay: 1 is arrival, -1 the last day. */
+  from_day: number; to_day: number;
   /** The last day of a class that repeats; empty, it keeps going. */
   until: string;
   staff_ids: string[]; room_id: string; is_optional: boolean;
   /** What the form does not show (who among residents, amenities), kept as it was. */
   raw?: ApiProgramEvent & { patients_scope?: string | null; patient_ids?: string[] };
 };
-const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", until: "", staff_ids: [], room_id: "", is_optional: false });
+const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", from_day: 1, to_day: 1, until: "", staff_ids: [], room_id: "", is_optional: false });
 
+const STAY_DAYS = [...Array.from({ length: 30 }, (_, i) => i + 1), -2, -1];
+const stayDay = (n: number) => (n === 1 ? "Day 1, arrival" : n === -1 ? "Last day" : n === -2 ? "Last but one" : n < 0 ? `${-n - 1} days before the last` : `Day ${n}`);
+/** Where a day of the stay falls, for order: the ones counted from the end come after. */
+const place = (n: number) => (n > 0 ? n : 1000 + n);
 const daysOf = (ev: ApiProgramEvent) => {
+  if (ev.from_day) return ev.to_day && ev.to_day !== ev.from_day ? `${ev.from_day === 1 ? "Day 1" : stayDay(ev.from_day)} to ${stayDay(ev.to_day).replace(/^Last/, "the last")}` : stayDay(ev.from_day);
   const d = ev.weekdays || [];
   if (ev.recurrence !== "weekly" || d.length === 0) {
     const on = ev.date || ev.start_date;
@@ -39,7 +46,8 @@ const formOf = (ev: ApiProgramEvent): Form => {
   const x = ev as ApiProgramEvent & { staff_ids?: string[]; is_optional?: boolean };
   return {
     id: String(ev.id), activity_name: ev.activity_name, start_time: ev.start_time || "", end_time: ev.end_time || "",
-    days: !weekly ? "once" : d.length === 7 ? "daily" : "weekdays", weekdays: weekly ? d : [],
+    from_day: ev.from_day || 1, to_day: ev.to_day || ev.from_day || 1,
+    days: ev.from_day ? "stay" : !weekly ? "once" : d.length === 7 ? "daily" : "weekdays", weekdays: weekly ? d : [],
     date: String(ev.date || ev.start_date || "").slice(0, 10), until: weekly ? String(ev.end_date || "").slice(0, 10) : "",
     staff_ids: x.staff_ids?.length ? x.staff_ids : ev.staff_id ? [String(ev.staff_id)] : [],
     room_id: ev.room_id ? String(ev.room_id) : "", is_optional: !!x.is_optional, raw: ev,
@@ -61,13 +69,16 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
     if (!form.start_time || !form.end_time || form.end_time <= form.start_time) { toast.error("The end must be after the start"); return; }
     if (form.days === "once" && !form.date) { toast.error("Choose the day"); return; }
     if (form.days === "weekdays" && !form.weekdays.length) { toast.error("Choose at least one day"); return; }
+    if (form.days === "stay" && place(form.to_day) < place(form.from_day)) { toast.error("The last day must come after the first"); return; }
     const weekdays = form.days === "daily" ? [...WEEK] : form.days === "weekdays" ? form.weekdays : [];
     const payload = {
       activity_name: form.activity_name.trim(), start_time: form.start_time, end_time: form.end_time,
       recurrence: weekdays.length ? "weekly" : null, weekdays,
+      from_day: form.days === "stay" ? form.from_day : null, to_day: form.days === "stay" ? form.to_day : null,
       // A period the sheet does not show (weekly between two dates, or a run of days) is kept.
       ...(() => {
         const r = form.raw, day = (d?: string | Date | null) => (d ? String(d).slice(0, 10) : null);
+        if (form.days === "stay") return { date: null, start_date: null, end_date: null };
         if (weekdays.length) return { date: null, start_date: day(r?.start_date), end_date: form.until || null };
         if (r?.end_date && !r.date && day(r.start_date) === form.date) return { date: null, start_date: form.date, end_date: day(r.end_date) };
         return { date: form.date, start_date: null, end_date: null };
@@ -93,7 +104,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
     setForm(null);
   };
 
-  // The daily round first, by time of day, then one-off events by their day (#137).
+  // The daily round first, by time of day, then classes by day of stay in their own list, then one-off events by their day (#137).
   const once = (x: ApiProgramEvent) => (x.recurrence === "weekly" && (x.weekdays || []).length ? "" : String(x.date || x.start_date || ""));
   const ql = q.trim().toLowerCase();
   const rows = [...events].filter((x) => !ql || x.activity_name.toLowerCase().includes(ql)).sort((a, b) => once(a).localeCompare(once(b)) || (a.start_time || "").localeCompare(b.start_time || "") || a.activity_name.localeCompare(b.activity_name));
@@ -103,16 +114,21 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
   };
   const roomName = (id?: string | null) => roomsList.find((r) => String(r.id) === String(id))?.name;
 
+  const line = (ev: ApiProgramEvent) => (
+    <Row key={ev.id} title={ev.activity_name} trailing={`${ev.start_time}–${ev.end_time}`}
+      facts={[daysOf(ev), who(ev), roomName(ev.room_id), (ev as ApiProgramEvent & { is_optional?: boolean }).is_optional ? "optional" : null].filter(Boolean).join(" · ")} onClick={() => setForm(formOf(ev))} />
+  );
+  const byStay = rows.filter((ev) => ev.from_day).sort((a, b) => place(a.from_day!) - place(b.from_day!) || a.start_time.localeCompare(b.start_time));
+  const byDate = rows.filter((ev) => !ev.from_day);
+
   const tab = (
     <div>
       <PageHead title="Classes and events" note={plural(events.length, "event")} />
       {rows.length === 0 ? <Empty text={ql ? "No event matches." : "No classes or events yet. Tap + to add one."} /> : (
-        <ListGroup>
-          {rows.map((ev) => (
-            <Row key={ev.id} title={ev.activity_name} trailing={`${ev.start_time}–${ev.end_time}`}
-              facts={[daysOf(ev), who(ev), roomName(ev.room_id), (ev as ApiProgramEvent & { is_optional?: boolean }).is_optional ? "optional" : null].filter(Boolean).join(" · ")} onClick={() => setForm(formOf(ev))} />
-          ))}
-        </ListGroup>
+        <>
+          {byDate.length ? <ListGroup>{byDate.map(line)}</ListGroup> : null}
+          {byStay.length ? <div className={byDate.length ? "mt-3" : ""}><ListGroup title="By day of stay">{byStay.map(line)}</ListGroup></div> : null}
+        </>
       )}
     </div>
   );
@@ -129,11 +145,22 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
           <TimeList label="To" times={times} after={form.start_time} value={form.end_time} onChange={(t) => set({ end_time: t })} />
         </div>
         <Group label="Days">
-          <Seg options={[["daily", "Every day"], ["weekdays", "Some days"], ["once", "One day"]]} value={form.days} onChange={(d) => set({ days: d })} />
+          <Seg options={[["daily", "Every day"], ["weekdays", "Some days"], ["once", "One day"], ["stay", "By day of stay"]]} value={form.days} onChange={(d) => set({ days: d })} />
         </Group>
         {form.days === "weekdays" ? <div className="mt-2"><Days value={form.weekdays} onChange={(v) => set({ weekdays: v })} /></div> : null}
-        {form.days !== "once" ? <div className="mt-2"><Seg options={[["on", "Keeps going"], ["until", "Until a day"]]} value={form.until ? "until" : "on"} onChange={(v) => set({ until: v === "on" ? "" : form.until || new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10) })} /></div> : null}
-        {form.days !== "once" && form.until ? <DateRow label="Last day" value={form.until} onChange={(d) => set({ until: d })} /> : null}
+        {form.days === "stay" ? <>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <Dropdown label="First day" value={form.from_day} onChange={(e) => { const n = Number(e.target.value); set({ from_day: n, ...(form.to_day === form.from_day || place(form.to_day) < place(n) ? { to_day: n } : {}) }); }}>
+              {STAY_DAYS.map((n) => <option key={n} value={n}>{stayDay(n)}</option>)}
+            </Dropdown>
+            <Dropdown label="Last day" value={form.to_day} onChange={(e) => set({ to_day: Number(e.target.value) })}>
+              {STAY_DAYS.filter((n) => place(n) >= place(form.from_day)).map((n) => <option key={n} value={n}>{stayDay(n)}</option>)}
+            </Dropdown>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">{inWords("Counted from each patient's arrival, or from the group's when they came together.")}</p>
+        </> : null}
+        {form.days === "daily" || form.days === "weekdays" ? <div className="mt-2"><Seg options={[["on", "Keeps going"], ["until", "Until a day"]]} value={form.until ? "until" : "on"} onChange={(v) => set({ until: v === "on" ? "" : form.until || new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10) })} /></div> : null}
+        {(form.days === "daily" || form.days === "weekdays") && form.until ? <DateRow label="Last day" value={form.until} onChange={(d) => set({ until: d })} /> : null}
         {form.days === "once" ? <DateRow label="On" value={form.date} onChange={(d) => set({ date: d })} /> : null}
         <Dropdown label="Run by (optional)" value={form.staff_ids[0] || ""} onChange={(e) => set({ staff_ids: e.target.value ? [e.target.value, ...form.staff_ids.slice(1).filter((x) => x !== e.target.value)] : [] })}>
           <option value="">No staff</option>

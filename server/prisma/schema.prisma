@@ -401,6 +401,9 @@ model ProgramEvent {
   group_name         String?
   staff_scope        String?
   staff_ids          String[]
+  /// First and last day of the stay it runs on, instead of dates: 1 is arrival, -1 the last day, -2 the day before. programme.ts turns them into dates.
+  from_day           Int?
+  to_day             Int?
 }
 
 model AuditLog {

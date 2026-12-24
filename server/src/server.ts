@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaClient, Prisma, type ProgramEvent } from '@prisma/client';
+import { loadEvents, loadProgramme } from './programme.js';
 import { z } from 'zod';
 import { autoSchedule } from './scheduler.js';
 import { generateDailySchedulePdf } from './pdf/dailySchedulePdf.js';
@@ -1790,7 +1791,7 @@ app.get('/program-events', async (req: Request, res: Response) => {
     return;
   }
   const d = new Date(date);
-  const all = await prisma.programEvent.findMany();
+  const all = await loadEvents(prisma, d, d);
   const items = all.filter((e) => {
     const s = e.start_time || '';
     const inHours = s >= '07:00' && s <= '19:00';
@@ -1807,8 +1808,11 @@ app.get('/program-events', async (req: Request, res: Response) => {
 async function eventClashRefusal(next: EventRow, before: EventRow | null): Promise<{ error: string; clashes: unknown[] } | null> {
   // The centre's day, not the machine's (#732): in UTC a Sydney morning is still yesterday.
   const appts = await prisma.appointment.findMany({ where: { scheduled_date: await fromToday(), ...HAPPENING } });
-  const old = new Set(before ? eventClashes(before, appts).map((a) => a.id) : []);
-  const clashes = eventClashes(next, appts).filter((a) => !old.has(a.id));
+  const from = (await fromToday()).gte;
+  // A class by day of stay runs on many days, one for each stay or group it meets.
+  const hits = async (e: EventRow) => (await loadProgramme(prisma, from, undefined, [e as ProgramEvent])).events.flatMap((x) => eventClashes(x, appts));
+  const old = new Set(before ? (await hits(before)).map((a) => a.id) : []);
+  const clashes = [...new Map((await hits(next)).filter((a) => !old.has(a.id)).map((a) => [a.id, a])).values()];
   if (clashes.length === 0) return null;
   const [staff, patients, therapies] = await Promise.all([prisma.staff.findMany(), prisma.patient.findMany(), prisma.therapy.findMany()]);
   const name = (list: { id: string; name: string }[], id: string | null) => list.find((x) => x.id === id)?.name || '';
@@ -1822,6 +1826,11 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
+
+/** 1 is arrival, -1 the last day. Two days counted from the same end must be in order. */
+const stayDay = z.number().int().min(-60).max(60).refine((n) => n !== 0).nullable().optional();
+const daysInOrder = (b: { from_day?: number | null; to_day?: number | null }) =>
+  (b.from_day == null) === (b.to_day == null) && (!b.from_day || !b.to_day || Math.sign(b.from_day) !== Math.sign(b.to_day) || b.from_day <= b.to_day);
 
 app.post('/program-events', async (req: Request, res: Response) => {
   const schema = z.object({
@@ -1843,7 +1852,8 @@ app.post('/program-events', async (req: Request, res: Response) => {
     staff_scope: z.enum(['all','none','custom']).optional().nullable(),
     staff_ids: z.array(z.string()).optional(),
     is_optional: z.boolean().optional(),
-  });
+    from_day: stayDay, to_day: stayDay,
+  }).refine(daysInOrder, 'The first day must come before the last');
   const body = schema.parse(req.body);
   const refusal = await eventClashRefusal({
     date: body.date ? new Date(body.date) : null,
@@ -1852,7 +1862,8 @@ app.post('/program-events', async (req: Request, res: Response) => {
     start_time: body.start_time, end_time: body.end_time, activity_name: body.activity_name,
     recurrence: body.recurrence || null, weekdays: body.weekdays || [],
     staff_id: body.staff_id || null, staff_scope: body.staff_scope || null, staff_ids: body.staff_ids || [], room_id: body.room_id || null,
-  }, null);
+    from_day: body.from_day ?? null, to_day: body.to_day ?? null, patients_scope: body.patients_scope || null, patient_ids: body.patient_ids || [], group_name: null,
+  } as EventRow, null);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.create({ data: {
     date: body.date ? new Date(body.date) : null,
@@ -1873,6 +1884,8 @@ app.post('/program-events', async (req: Request, res: Response) => {
     staff_scope: body.staff_scope || null,
     staff_ids: body.staff_ids || [],
     is_optional: body.is_optional ?? false,
+    from_day: body.from_day ?? null,
+    to_day: body.to_day ?? null,
   } });
   res.status(201).json(data);
 });
@@ -1898,7 +1911,8 @@ app.put('/program-events/:id', async (req: Request, res: Response) => {
     staff_scope: z.enum(['all','none','custom']).optional().nullable(),
     staff_ids: z.array(z.string()).optional(),
     is_optional: z.boolean().optional(),
-  });
+    from_day: stayDay, to_day: stayDay,
+  }).refine(daysInOrder, 'The first day must come before the last');
   const body = schema.parse(req.body);
   const before = await prisma.programEvent.findUnique({ where: { id } });
   if (!before) { res.status(404).json({ error: 'Event not found' }); return; }
@@ -1917,7 +1931,9 @@ app.put('/program-events/:id', async (req: Request, res: Response) => {
     staff_scope: pick(body.staff_scope, before.staff_scope),
     staff_ids: pick(body.staff_ids, before.staff_ids),
     room_id: pick(body.room_id, before.room_id) || null,
-  }, before);
+    from_day: pick(body.from_day, before.from_day), to_day: pick(body.to_day, before.to_day),
+    patients_scope: pick(body.patients_scope, before.patients_scope), patient_ids: pick(body.patient_ids, before.patient_ids), group_name: before.group_name,
+  } as EventRow, before);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.update({ where: { id }, data: {
     date: body.date === undefined ? undefined : (body.date ? new Date(body.date) : null),
@@ -1938,6 +1954,8 @@ app.put('/program-events/:id', async (req: Request, res: Response) => {
     staff_scope: body.staff_scope === undefined ? undefined : (body.staff_scope || null),
     staff_ids: body.staff_ids,
     is_optional: body.is_optional,
+    from_day: body.from_day,
+    to_day: body.to_day,
   } });
   res.json(data);
 });
