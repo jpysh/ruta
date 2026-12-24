@@ -13,12 +13,12 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { staffWeek } from './staffWeek.js';
 import { linkLapsed, newLinkToken, whoToTell } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
-import { moveOffClosedDays, replanRoomDay, replanStaffDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
+import { moveOffClosedDays, replanRoomDay, replanStaffDay, restPatientDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
 import { randomUUID } from 'node:crypto';
 import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
-import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow } from './availability.js';
+import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow, NO_TREATMENTS } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
@@ -1210,6 +1210,8 @@ const timeoffSchema = z.object({
   plan: z.boolean().optional(),
   /** A centre closure only: move that day's treatments to the next open day (#933). */
   move: z.boolean().optional(),
+  /** A guest resting a day (#1328): `move` or `cancel` that day's treatments. */
+  cancel: z.boolean().optional(),
 });
 
 const getTimeOffHandler = async (req: Request, res: Response) => {
@@ -1234,7 +1236,7 @@ const getTimeOffHandler = async (req: Request, res: Response) => {
 const createTimeOffHandler = async (req: Request, res: Response) => {
   try {
     // A part-day leave that ends where it starts covers nothing yet looks saved (#571).
-    const { plan, move, ...body } = timeoffSchema.refine((b) => !b.start_time || !b.end_time || b.start_time < b.end_time, 'The leave must end after it starts.').parse(req.body);
+    const { plan, move, cancel, ...body } = timeoffSchema.refine((b) => !b.start_time || !b.end_time || b.start_time < b.end_time, 'The leave must end after it starts.').parse(req.body);
     const data: any = { ...body };
     if (body.date) data.date = new Date(body.date);
     if (body.start_date) data.start_date = new Date(body.start_date);
@@ -1272,7 +1274,13 @@ const createTimeOffHandler = async (req: Request, res: Response) => {
       const first = (h.start_date ?? h.date)!.toISOString().slice(0, 10);
       moved = await moveOffClosedDays(first, (h.end_date ?? h.date)!.toISOString().slice(0, 10), prisma, { timeOffId: h.id });
     }
-    res.status(201).json({ ...h, replan, moved });
+    let rested = null;
+    if (h.entity_type === 'patient' && h.entity_id && !h.start_time && h.description === NO_TREATMENTS && h.date) {
+      const clock = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata');
+      const today = h.date.toISOString().slice(0, 10) === clock.date;
+      rested = await restPatientDay(h.entity_id, h.date, prisma, { timeOffId: h.id, cancel: cancel === true, from: today ? clock.time : undefined });
+    }
+    res.status(201).json({ ...h, replan, moved, rested });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : 'TimeOff creation failed' });
   }
@@ -1299,7 +1307,7 @@ const deleteTimeOffHandler = async (req: Request, res: Response) => {
 const updateTimeOffHandler = async (req: Request, res: Response) => {
   const id = req.params.id;
   try {
-    const { plan: _plan, move: _move, ...body } = timeoffSchema.partial().parse(req.body);
+    const { plan: _plan, move: _move, cancel: _cancel, ...body } = timeoffSchema.partial().parse(req.body);
     const data: any = { ...body };
     if (body.date) data.date = new Date(body.date);
     if (body.start_date) data.start_date = new Date(body.start_date);
@@ -2185,7 +2193,7 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     ...diet.writes,
     ...(line ? [prisma.patient.update({ where: { id }, data: { doctor_plan: brief } })] : []),
     // What it takes to put everything back, kept here so Undo is one call however long the plan.
-    prisma.auditLog.create({ data: { id: undo_id, admin_id: req.user?.email || 'admin', action: 'stay_plan', entity_type: 'patient', entity_id: id, old_value: JSON.parse(JSON.stringify({ ids, date: plan.from, diet: dieted ? diet.previous : null, brief: line ? { was, now: brief } : null })), new_value: Prisma.JsonNull } }),
+    prisma.auditLog.create({ data: { id: undo_id, admin_id: req.user?.email || 'admin', action: 'stay_plan', entity_type: 'patient', entity_id: id, old_value: JSON.parse(JSON.stringify({ ids, date: plan.from, to: plan.to, diet: dieted ? diet.previous : null, brief: line ? { was, now: brief } : null })), new_value: Prisma.JsonNull } }),
   ]);
   res.status(201).json({ ids, count: ids.length, undo_id, diet: dieted ? template!.name : null, diet_kept: !!template && diet.purification });
 });

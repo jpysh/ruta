@@ -68,6 +68,8 @@ export default function MakeItMine() {
 
   useEffect(() => {
     fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => {
+      // An old link to this page opens the app: setup is for the example only.
+      if (s?.demo_data === false) { navigate("/admin/schedule", { replace: true }); return; }
       // The example's own name is not the centre's; a trial's sign-up already gave the real one.
       if (s?.centre_name && s.centre_name !== "Himalaya Ayurveda Retreat") setCentre(s.centre_name);
       if (s?.timezone) setTz(s.timezone);
@@ -82,7 +84,7 @@ export default function MakeItMine() {
       setRooms((Array.isArray(rl) ? rl : []).filter((r) => r.is_active !== false && !isOpd(r)).map((r) => ({ id: r.id, name: r.name, on: true })));
       setTherapies(list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
     }).catch(() => {});
-  }, []);
+  }, [navigate]);
 
   const team = [...doctors.map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
   const teamOk = !!centre.trim() && doctors.length > 0 && therapists.length > 0 && team.every((p) => p.gender);

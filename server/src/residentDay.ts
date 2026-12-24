@@ -6,7 +6,7 @@
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
-import { awayLabel, centreClock, startedBefore, toMinutes } from './availability.js';
+import { awayLabel, centreClock, startedBefore, toMinutes, NO_TREATMENTS } from './availability.js';
 import { dischargeOf } from './discharge.js';
 import { formCDue, isForeign } from './attention.js';
 
@@ -116,6 +116,8 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
     feedback: told ? { rating: told.rating, note: told.note } : null,
     readings,
     away: awayLabel(await prisma.timeOff.findMany({ where: { entity_type: 'patient', entity_id: patientId } }), patientId, day),
+    // Days off treatments from here on (#1328); deleting the row is the undo.
+    rest: (await prisma.timeOff.findMany({ where: { entity_type: 'patient', entity_id: patientId, description: NO_TREATMENTS, date: { gte: day } }, select: { id: true, date: true }, orderBy: { date: 'asc' } })).map((r) => ({ id: r.id, date: r.date!.toISOString().slice(0, 10) })),
     id: patient.id,
     name: patient.name,
     archived: !!patient.archived_at,

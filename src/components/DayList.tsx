@@ -58,7 +58,9 @@ type Props = {
   /** The day check's problems on a treatment, shown on its row. */
   flags?: Record<string, { text: string; blocking: boolean; info?: boolean }>;
   /** First names of the guests whose stay starts or ends on this day (#583); past: the day is behind us. */
-  comings?: { in: string[]; out: string[]; past: boolean };
+  comings?: { in: string[]; out: { id: string; name: string }[]; past: boolean };
+  /** Opens a leaving guest's card from their name. */
+  openPatient?: (id: string) => void;
   /** The centre is shut this day (#940): the server says so, and nothing else is shown. */
   closed?: { name: string | null; time_off_id: string | null; booked: number; movable: number } | null;
   onEditClosed?: () => void;
@@ -68,7 +70,8 @@ type Props = {
 /** Up to three first names, then how many more. */
 const namesOf = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.join(", "));
 
-export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed }: Props) {
+export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed, openPatient }: Props) {
+  const [allOut, setAllOut] = useState(false);
   const [pickView, setPickView] = useState(false);
   const example = useExample();
   // At 200% text the count and "By time" take two lines (#1160): the hour headers stick under it whatever its height.
@@ -262,7 +265,12 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
       {comings && (comings.in.length || comings.out.length) ? (
         <div className="px-1 pb-2 text-sm text-muted-foreground">
           {comings.in.length ? <p>{comings.past ? "Arrived" : "Arriving"} · {namesOf(comings.in)}</p> : null}
-          {comings.out.length ? <p>{comings.past ? "Left" : "Leaving"} · {namesOf(comings.out)}</p> : null}
+          {comings.out.length ? (
+            <p className="flex flex-wrap items-center gap-x-1">{comings.past ? "Left" : "Leaving"} ·
+              {(allOut ? comings.out : comings.out.slice(0, 3)).map((g) => <button key={g.id} type="button" className="min-h-11 px-1 font-semibold text-primary" onClick={() => openPatient?.(g.id)}>{g.name}</button>)}
+              {comings.out.length > 3 && !allOut ? <button type="button" className="min-h-11 px-1 text-primary" onClick={() => setAllOut(true)}>and {comings.out.length - 3} more</button> : null}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {rows.length ? body : !loaded ? (navigator.onLine ? <Loading rows={4} /> : <Empty text="No signal, so this day is not loaded. It shows when the connection is back." />) : <div className="p-3 text-center text-sm text-muted-foreground">{q ? `Nothing matches "${query}" on this day.` : comings && (comings.in.length || comings.out.length) ? "No treatments on this day." : "Nothing booked on this day."}</div>}

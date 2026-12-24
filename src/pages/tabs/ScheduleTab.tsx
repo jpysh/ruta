@@ -127,7 +127,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   const firstName = (n: string) => { const [f, ...rest] = n.replace(/^Dr\.? /, "").split(" "); const last = rest.at(-1); return last ? `${f} ${last[0]}.` : f; };
   const comings = {
     in: patients.filter((p: { stays?: { start_date: string }[] }) => (p.stays ?? []).some((s) => s.start_date.slice(0, 10) === dayKeyMemo)).map((p: { name: string }) => firstName(p.name)),
-    out: patients.filter((p: { stays?: { end_date: string }[] }) => (p.stays ?? []).some((s) => s.end_date.slice(0, 10) === dayKeyMemo)).map((p: { name: string }) => firstName(p.name)),
+    out: patients.filter((p: { stays?: { end_date: string }[] }) => (p.stays ?? []).some((s) => s.end_date.slice(0, 10) === dayKeyMemo)).map((p: { id: string; name: string }) => ({ id: String(p.id), name: firstName(p.name) })),
     past: dayKeyMemo < ymdInTZ(new Date()),
   };
   const now = nowInTZ(ADMIN_TZ);
@@ -210,6 +210,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       roomCount={roomsList.filter((r: { is_active?: boolean }) => r.is_active !== false).length}
       flags={flagsFor(problems || [], history)}
       comings={comings}
+      openPatient={openResident}
       closed={closed}
       onEditClosed={openClosedDays}
       onMoveClosed={moveClosed}
