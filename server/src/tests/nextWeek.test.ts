@@ -145,6 +145,11 @@ async function main() {
     const lateOne = await due('Late', '23:00');
     assert.equal(lateOne.from, day(1)); assert.match(lateOne.starts_why, /nothing fits after the consultation/);
 
+    // With no consultation to start from, a first plan read the evening before they arrive is that stay's, from the day they come.
+    const coming = await call('POST', '/patients', { name: `${TAG} Coming`, gender: 'female', stay: { start_date: day(21), end_date: day(30) } });
+    const eve = await call('GET', `/patients/${coming.id}/next-week?date=${day(20)}`);
+    assert.equal(eve.from, day(21)); assert.equal(eve.to, day(27));
+
     console.log('Plan next week: this week repeats a week on at its times, a swap changes one line, and Book all books every line and the review or nothing; a once-a-course therapy and the Snehapana before it are left out, and a second one is asked about.');
   } finally {
     await tidy(prisma).catch(() => {});

@@ -816,7 +816,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
         ) : null}
         {starting && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples. Change the days below and save them as your own.</p> : null}
         {treatments ? (
-          <ListGroup title="Prescription">
+          <ListGroup title={plan.doctors.length ? "Prescription" : "Diet"}>
             {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
             {plan.diet.purification ? <TextRow label="Diet">Their purification diet stays as it is.</TextRow>
               : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.diet.from || plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}

@@ -664,7 +664,8 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const patient = await prisma.patient.findUnique({ where: { id: patientId } });
   if (!patient) return null;
   const length = Math.min(opts.days ?? 7, LONGEST_PLAN);
-  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: review }, end_date: { gte: review } } });
+  // Read from the day before arriving, for a centre with no consultation to start from, the plan is that stay's.
+  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: new Date(`${shift(reviewISO, 1)}T00:00:00.000Z`) }, end_date: { gte: review } }, orderBy: { start_date: 'asc' } });
   // The leaving day is left empty: patients go in the morning, and the card already marks it.
   const last = stay ? shift(isoOf(stay.end_date), -1) : reviewISO;
   let to = shift(reviewISO, length) < last ? shift(reviewISO, length) : last;
