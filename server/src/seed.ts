@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { therapyLibrary } from './therapyLibrary.js';
+import { amenitiesSet, ayurveda, usualNotes } from './kinds/ayurveda.js';
 import 'dotenv/config';
-import { ensureStarterDietTemplates, usualNotes } from './dietTemplateSeed.js';
+import { ensureStarterDietTemplates } from './dietTemplateSeed.js';
 import { ensureStarterCatalogues } from './catalogueSeed.js';
 import { expandRoomNames } from './guestRooms.js';
 import { PrismaClient } from '@prisma/client';
@@ -14,14 +14,6 @@ import { readFileSync } from 'node:fs';
 import { saveDischarge } from './discharge.js';
 
 const prisma = new PrismaClient();
-
-const ayurvedaRoomNames = [
-  'Dhanvantari', 'Nasatya', 'Dasra', 'Shiva', 'Vishnu', 'Lakshmi', 'Parvati', 'Ganesha',
-  'Hanuman', 'Saraswati', 'Surya', 'Chandra', 'Agni', 'Vayu', 'Indra', 'Varuna', 'Kubera', 'Yama', 'Brahma', 'Narada'
-];
-
-const amenitiesSet = ['massage_table','shower','steam','herbal_oil','shirodhara_stand','dhara_stand','rice_boluses','herbal_paste'];
-
 
 // The demo data is a fixture, not a lottery: everyone who clones this repo gets
 // the same centre, and the scheduling invariant test can assert on it. Seeded
@@ -115,7 +107,7 @@ async function main() {
 
   // The library is the demo's treatment list (#219): the same one a new centre
   // imports from, so the demo shows what a centre gets.
-  const allTherapies = await Promise.all(therapyLibrary.map((t) => prisma.therapy.create({ data: {
+  const allTherapies = await Promise.all(ayurveda.therapies.map((t) => prisma.therapy.create({ data: {
     name: t.name, description: t.description, duration_minutes: t.minutes, staff_required: t.staff,
     required_amenities: t.amenities, products: t.products, requires_gender_match: t.gender, is_consultation: Boolean(t.consultation), once_per_course: Boolean(t.once), before_purification: Boolean(t.before),
     // What the link asks at each (#219): a doctor takes more readings than a therapist.
@@ -133,10 +125,8 @@ async function main() {
   const week = (start: string, end: string, off: string[] = []) => Object.fromEntries(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, off.includes(d) ? null : { start, end }]));
   const shiftOf = (idx: number, n: number) => idx === n - 1 ? week('09:00', '20:00') : idx % 3 === 2 ? week('09:00', '18:00', idx === 2 ? ['wednesday'] : []) : idx % 3 === 0 ? week('07:00', '15:00') : week('13:00', '20:00');
 
-  // Every other room is fully equipped; with only the first four amenities
-  // everywhere, dhara, kizhi and lepam therapies could never be booked.
-  const rooms = await Promise.all(ayurvedaRoomNames.slice(0, SIZE.rooms).map((rn, idx) => prisma.therapyRoom.create({
-    data: { name: rn, amenities: idx % 2 ? amenitiesSet : amenitiesSet.slice(0, 4), weekly_schedule: scheduleStd, is_active: true },
+  const rooms = await Promise.all(ayurveda.rooms.slice(0, SIZE.rooms).map((r) => prisma.therapyRoom.create({
+    data: { ...r, weekly_schedule: scheduleStd, is_active: true },
   })));
 
   // Therapists, not physicians. The 'Dr.' the seed used to carry was wrong for
@@ -207,17 +197,11 @@ async function main() {
     ...over,
   } as any });
 
-  await event({ start_time: '07:00', end_time: '08:00', activity_name: 'Morning Yoga', is_optional: true, staff_scope: 'custom', staff_ids: [yogaStaff.id], staff_id: yogaStaff.id });
-  await event({ start_time: '08:30', end_time: '09:00', activity_name: 'Morning Prayer Meditation', is_optional: true, staff_scope: 'custom', staff_ids: [prayerStaff.id], staff_id: prayerStaff.id });
-  await event({ start_time: '08:00', end_time: '08:45', activity_name: 'Breakfast', notes: 'Diet per plan' });
-  await event({ start_time: '12:30', end_time: '13:30', activity_name: 'Lunch' });
-  await event({ start_time: '16:30', end_time: '17:00', activity_name: 'Snacks', is_optional: true });
-  await event({ start_time: '17:00', end_time: '18:00', activity_name: 'Evening Yoga', is_optional: true, staff_scope: 'custom', staff_ids: [eveningYoga.id], staff_id: eveningYoga.id });
-  await event({ start_time: '18:00', end_time: '19:00', activity_name: 'Evening Prayer Meditation', is_optional: true, staff_scope: 'custom', staff_ids: [eveningPrayer.id], staff_id: eveningPrayer.id });
-  await event({ start_time: '19:30', end_time: '20:15', activity_name: 'Dinner' });
-  // Mondays the havan runs over the morning prayer, and replaces it: where two
-  // events overlap, the more specific one is the one that happens.
-  await event({ weekdays: ['monday'], start_time: '08:30', end_time: '09:30', activity_name: 'Temple Havan Ritual', staff_scope: 'custom', staff_ids: [prayerStaff.id], staff_id: prayerStaff.id });
+  const leads: Record<string, string> = { 'Morning Yoga': yogaStaff.id, 'Morning Prayer Meditation': prayerStaff.id, 'Evening Yoga': eveningYoga.id, 'Evening Prayer Meditation': eveningPrayer.id, 'Temple Havan Ritual': prayerStaff.id };
+  for (const c of ayurveda.classes) {
+    const by = leads[c.name];
+    await event({ start_time: c.start, end_time: c.end, activity_name: c.name, is_optional: !!c.optional, notes: c.notes ?? '', weekdays: c.days ?? weekdays, ...(by ? { staff_scope: 'custom', staff_ids: [by], staff_id: by } : {}) });
+  }
 
   // Seeded before the treatments so the treatments can go round them: a
   // therapist running Evening Yoga is not also giving a Spinal Basti at 17:30.
