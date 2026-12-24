@@ -60,7 +60,7 @@ export function RulesSheet({ open, onOpenChange, section, attention, reload }: {
   const on = rules.filter((r) => r.on).length;
 
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="What needs you" note={`${on} of ${rules.length} on. Each one that is on adds to the number on the Menu button, except those marked for your information.`}
+    <BottomSheet open={open} onOpenChange={onOpenChange} title="What needs you" note={`${on} of ${rules.length} on. Each one that is on adds to the Menu number, except those marked for your information.`}
       foot={Object.keys(changed).length ? <Btn kind="quiet" onClick={() => put(rules.map((r) => ({ ...r, on: r.default_on, hours: r.default_hours })))}>Reset to the defaults</Btn> : undefined}>
       <div ref={body}>
         {(["Day", "Patients", "Team"] as const).map((s) => (

@@ -11,6 +11,13 @@ export type AttentionItem = {
   /** action "move" (#695): a free room for the nights left, applied only when tapped. */
   move?: { patient_id: string; stay_id: string; room_id: string; room_name: string; from_room_id: string };
 };
+/** Three or more guests with no room are one job, done on one screen, so they are one row and count once (#1418). */
+export const noRoomGrouped = (items: AttentionItem[]) => items.filter((i) => i.rule === "no_room" && i.kind === "action").length >= 3;
+/** The Menu number's share for patients and staff: one a patient (#370), with those only waiting for a room counted together. */
+export const needCount = (items: AttentionItem[]) => {
+  const one = noRoomGrouped(items);
+  return new Set(items.filter((i) => i.kind === "action").map((i) => (one && i.rule === "no_room" ? "no_room" : i.patient_id ?? i.id))).size;
+};
 export type Attention = { rules: Rule[]; items: AttentionItem[] };
 
 /** What needs the admin beyond the day's own problems (#288): the rules, the day's counts and the patient and team items. */

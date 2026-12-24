@@ -14,7 +14,7 @@ import { AccommodationEditor, PackagesEditor } from "@/components/Catalogues";
 import { BackupsSheet, HelpSheet, PrintedSheet, ago, type Backups } from "@/components/SettingsMore";
 import { ChangeEmailCard, ChangePasswordCard, UsersSection } from "@/components/UsersSection";
 import PageHead from "@/components/PageHead";
-import type { Attention } from "@/lib/attention";
+import { needCount, type Attention } from "@/lib/attention";
 import { pair,
   Area, BottomSheet, ChecklistBar, Days, Dropdown, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
 
@@ -180,7 +180,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
   const rules = attention.rules;
   // What the Menu says: one row a patient (#370), so five patients with three things each are five, not fifteen (#526).
-  const raised = new Set(attention.items.filter((i) => i.kind === "action").map((i) => i.patient_id ?? i.id)).size + (rules.find((r) => r.id === "day")?.count ?? 0);
+  const raised = needCount(attention.items) + (rules.find((r) => r.id === "day")?.count ?? 0);
   const rulesFact = rules.length ? `${rules.filter((r) => r.on).length} of ${rules.length} on · ${raised ? `the Menu number shows ${raised} today` : "nothing on the Menu number today"}` : "What shows on the Menu number";
   const hoursFact = `${daysText(settings.working_days)} · ${settings.opening_time}–${settings.closing_time}`;
   const SETUP: { key: string; sheet: () => void; title: string; now: string }[] = [
