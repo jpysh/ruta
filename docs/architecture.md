@@ -22,7 +22,8 @@ server/                 Express + Prisma + Zod, serves ../dist in production
   src/seed.ts           Demo and test dataset (120 patients, 4 months of
                         appointments, residents with diet plans). Settings →
                         Reset demo data rebuilds it from today
-  src/dietTemplateSeed.ts  The starting diet plans, seeded by name
+  src/kinds/               A file per kind of centre: its therapies, rooms, diets, packages, starter courses and classes
+  src/dietTemplateSeed.ts  Seeds the starting diet plans by name
   src/availability.ts      When a therapist is not free — events, absences, the
                         more-specific-event rule. Pure, and tested
   src/appointmentGuard.ts  Whether one appointment may sit where it is put
