@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { activeEventsOnDay, eventAppliesToStaff, eventBlocking, eventClashes, staffEventBusy, type EventRow } from '../availability.js';
+import { activeEventsOnDay, coversRequiredEvent, eventHitsDay, roomEventBusy, eventAppliesToStaff, eventBlocking, eventClashes, staffEventBusy, type EventRow } from '../availability.js';
 
 const monday = new Date('2026-09-14T00:00:00.000Z');
 const wednesday = new Date('2026-09-16T00:00:00.000Z');
@@ -68,6 +68,20 @@ const event = (over: Partial<EventRow>): EventRow => ({
   assert.deepEqual(eventClashes(yoga, [at('16:30'), at('18:00'), at('17:00', { scheduled_date: wednesday })]).map((a) => a.id), ['16:30'],
     'overlapping Monday treatment clashes; one starting as yoga ends, or on a Wednesday, does not');
   assert.equal(eventClashes(yoga, [at('17:00', { co_staff_ids: [] })]).length, 0, 'someone else\'s treatment is not a clash');
+}
+
+// A class runs on its own weekday and inside its own dates, and takes its room (#1452).
+{
+  const on = (d: string) => new Date(`2030-04-${d}T00:00:00.000Z`); // the 1st is a Monday
+  const yoga = event({ weekdays: ['monday'], start_date: on('01'), end_date: on('14'), room_id: 'hall' });
+  assert.deepEqual(['01', '02', '08', '15'].map((d) => eventHitsDay(yoga, on(d))), [true, false, true, false]);
+  const required = { ...yoga, patients_scope: 'all', is_optional: false };
+  assert.ok(coversRequiredEvent([required], on('01'), 400, 500));
+  assert.ok(!coversRequiredEvent([required], on('02'), 400, 500), 'a Monday class asks nothing of a Tuesday');
+  assert.deepEqual(roomEventBusy([yoga], 'hall', on('01')), [{ s: 420, e: 480, label: 'Yoga' }]);
+  assert.equal(roomEventBusy([yoga], 'hut', on('01')).length, 0);
+  const a = { staff_id: 's9', scheduled_date: on('08'), start_time: '07:30', duration_minutes: 60 };
+  assert.equal(eventClashes(yoga, [{ ...a, room_id: 'hall' }, { ...a, room_id: 'hut' }]).length, 1, 'the hall is taken, the hut is not');
 }
 
 console.log('availability tests passed');

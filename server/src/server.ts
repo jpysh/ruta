@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
-import { centreClock, eventClashes, gives, outsideHours, type EventRow } from './availability.js';
+import { centreClock, eventClashes, eventHitsDay, gives, outsideHours, type EventRow } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
 import { historyOf } from './history.js';
@@ -1700,23 +1700,18 @@ app.get('/program-events', async (req: Request, res: Response) => {
     res.json(all);
     return;
   }
-  const d = new Date(date);
-  const dayKey = ymdInTZ(d);
-  const weekday = weekdayNameInTZ(d) as 'sunday'|'monday'|'tuesday'|'wednesday'|'thursday'|'friday'|'saturday';
+  const d = new Date(date.slice(0, 10));
   const all = await prisma.programEvent.findMany();
   const items = all.filter((e) => {
-    const isExact = e.date ? ymdInTZ(new Date(e.date)) === dayKey : false;
-    const inRange = e.start_date || e.end_date ? (!e.start_date || ymdInTZ(new Date(e.start_date)) <= dayKey) && (!e.end_date || ymdInTZ(new Date(e.end_date)) >= dayKey) : false;
-    const weekly = e.recurrence === 'weekly' && Array.isArray(e.weekdays) && e.weekdays.includes(weekday);
     const s = e.start_time || '';
     const inHours = s >= '07:00' && s <= '19:00';
-    return inHours && (isExact || inRange || weekly);
+    return inHours && eventHitsDay(e, d);
   }).sort((a, b) => (a.start_time < b.start_time ? -1 : a.start_time > b.start_time ? 1 : 0));
   res.json(items);
 });
 
 /**
- * Refuses an event that would put a therapist in two places at once. Only
+ * Refuses an event that would put a therapist in two places at once, or two things in one room. Only
  * clashes the save would add count, so editing the name or notes of an event
  * never fails over something that was already there.
  */
@@ -1734,7 +1729,7 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
   const shown = lines.slice(0, 5).join('; ');
   const more = lines.length > 5 ? `; and ${lines.length - 5} more` : '';
   return {
-    error: `This would double-book a therapist: ${shown}${more}. Move those treatments first, or change the therapist or time.`,
+    error: `This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`,
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
@@ -1767,7 +1762,7 @@ app.post('/program-events', async (req: Request, res: Response) => {
     end_date: body.end_date ? new Date(body.end_date) : null,
     start_time: body.start_time, end_time: body.end_time, activity_name: body.activity_name,
     recurrence: body.recurrence || null, weekdays: body.weekdays || [],
-    staff_id: body.staff_id || null, staff_scope: body.staff_scope || null, staff_ids: body.staff_ids || [],
+    staff_id: body.staff_id || null, staff_scope: body.staff_scope || null, staff_ids: body.staff_ids || [], room_id: body.room_id || null,
   }, null);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.create({ data: {
@@ -1832,6 +1827,7 @@ app.put('/program-events/:id', async (req: Request, res: Response) => {
     staff_id: pick(body.staff_id, before.staff_id) || null,
     staff_scope: pick(body.staff_scope, before.staff_scope),
     staff_ids: pick(body.staff_ids, before.staff_ids),
+    room_id: pick(body.room_id, before.room_id) || null,
   }, before);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.update({ where: { id }, data: {
@@ -2326,4 +2322,3 @@ const ymdInTZ = (date: Date) => {
   const d = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
-const weekdayNameInTZ = (date: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(date).toLowerCase();

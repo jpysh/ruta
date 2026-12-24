@@ -15,11 +15,13 @@ const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"
 type Form = {
   id?: string; activity_name: string; start_time: string; end_time: string;
   days: "daily" | "weekdays" | "once"; weekdays: string[]; date: string;
+  /** The last day of a class that repeats; empty, it keeps going. */
+  until: string;
   staff_ids: string[]; room_id: string; is_optional: boolean;
   /** What the form does not show (who among residents, amenities), kept as it was. */
   raw?: ApiProgramEvent & { patients_scope?: string | null; patient_ids?: string[] };
 };
-const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", staff_ids: [], room_id: "", is_optional: false });
+const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", until: "", staff_ids: [], room_id: "", is_optional: false });
 
 const daysOf = (ev: ApiProgramEvent) => {
   const d = ev.weekdays || [];
@@ -27,7 +29,7 @@ const daysOf = (ev: ApiProgramEvent) => {
     const on = ev.date || ev.start_date;
     return on ? dayText(on) : "Once";
   }
-  return d.length === 7 ? "Daily" : WEEK.filter((w) => d.includes(w)).map((w) => w[0].toUpperCase() + w.slice(1, 3)).join(", ");
+  return (d.length === 7 ? "Daily" : WEEK.filter((w) => d.includes(w)).map((w) => w[0].toUpperCase() + w.slice(1, 3)).join(", ")) + (ev.end_date ? `, until ${dayText(ev.end_date)}` : "");
 };
 
 const formOf = (ev: ApiProgramEvent): Form => {
@@ -37,7 +39,7 @@ const formOf = (ev: ApiProgramEvent): Form => {
   return {
     id: String(ev.id), activity_name: ev.activity_name, start_time: ev.start_time || "", end_time: ev.end_time || "",
     days: !weekly ? "once" : d.length === 7 ? "daily" : "weekdays", weekdays: weekly ? d : [],
-    date: String(ev.date || ev.start_date || "").slice(0, 10),
+    date: String(ev.date || ev.start_date || "").slice(0, 10), until: weekly ? String(ev.end_date || "").slice(0, 10) : "",
     staff_ids: x.staff_ids?.length ? x.staff_ids : ev.staff_id ? [String(ev.staff_id)] : [],
     room_id: ev.room_id ? String(ev.room_id) : "", is_optional: !!x.is_optional, raw: ev,
   };
@@ -65,7 +67,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
       // A period the sheet does not show (weekly between two dates, or a run of days) is kept.
       ...(() => {
         const r = form.raw, day = (d?: string | Date | null) => (d ? String(d).slice(0, 10) : null);
-        if (weekdays.length) return { date: null, start_date: day(r?.start_date), end_date: day(r?.end_date) };
+        if (weekdays.length) return { date: null, start_date: day(r?.start_date), end_date: form.until || null };
         if (r?.end_date && !r.date && day(r.start_date) === form.date) return { date: null, start_date: form.date, end_date: day(r.end_date) };
         return { date: form.date, start_date: null, end_date: null };
       })(),
@@ -129,6 +131,8 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
           <Seg options={[["daily", "Every day"], ["weekdays", "Some days"], ["once", "One day"]]} value={form.days} onChange={(d) => set({ days: d })} />
         </Group>
         {form.days === "weekdays" ? <div className="mt-2"><Days value={form.weekdays} onChange={(v) => set({ weekdays: v })} /></div> : null}
+        {form.days !== "once" ? <div className="mt-2"><Seg options={[["on", "Keeps going"], ["until", "Until a day"]]} value={form.until ? "until" : "on"} onChange={(v) => set({ until: v === "on" ? "" : form.until || new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10) })} /></div> : null}
+        {form.days !== "once" && form.until ? <DateRow label="Last day" value={form.until} onChange={(d) => set({ until: d })} /> : null}
         {form.days === "once" ? <DateRow label="On" value={form.date} onChange={(d) => set({ date: d })} /> : null}
         <Dropdown label="Run by (optional)" value={form.staff_ids[0] || ""} onChange={(e) => set({ staff_ids: e.target.value ? [e.target.value, ...form.staff_ids.slice(1).filter((x) => x !== e.target.value)] : [] })}>
           <option value="">No staff</option>
@@ -138,7 +142,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
           <option value="">No room (outdoors, the hall)</option>
           {roomsList.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </Dropdown>
-        <Group label="Patients" note="No treatment is booked across an event everyone attends.">
+        <Group label="Patients" note="A treatment that would miss all of it is flagged on the day.">
           <Seg options={[["all", "Everyone attends"], ["optional", "Optional"]]} value={form.is_optional ? "optional" : "all"} onChange={(v) => set({ is_optional: v === "optional" })} />
         </Group>
       </>) : null}
