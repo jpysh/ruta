@@ -38,7 +38,7 @@ Green stays. Colour means one thing each; never decorative.
 | Card | `--card` | #FFFFFF | lists, sheets |
 | Sage | `--secondary` | #E3ECE0 | pressed, selected, quiet fills |
 | Primary | `--primary` | #3D6B4F | the one main action, selected state, links |
-| Border | `--input` | #7A8E7F at 45% | field outlines (visible as a box) |
+| Border | `--input` | #7A8E7F | outlines of fields, chips and switches, at full strength: 3.5:1 on a card, 3.2:1 on the page (WCAG 1.4.11 asks 3:1) |
 | Line | `--line` | #E6ECE3 | hairlines between rows |
 | Alert | `--alert` | #A94A26 on #FBEAE3 | something must be fixed or chosen now |
 | Notice | `--notice` | #6E4A0E on #FBF0D9 | done for you, or worth a look |
