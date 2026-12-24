@@ -55,13 +55,22 @@ export default function LinkView() {
   const [round, setRound] = useState<RoundRow[] | null | false>(null);
   const [seeing, setSeeing] = useState<RoundRow | null>(null);
   const [plan, setPlan] = useState("");
+  const [newer, setNewer] = useState(false);
+  // Brought on screen once: a save that did nothing visible would be tapped again.
+  const newerNote = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (newer) newerNote.current?.scrollIntoView({ block: "center" }); }, [newer]);
   const [busy, setBusy] = useState(false);
   const loadRound = useCallback(() => { fetch(`${API_BASE}/public/link/${token}/round`).then((r) => (r.ok ? r.json() : false)).then(setRound).catch(() => setRound(false)); }, [token]);
   useEffect(() => { if (isDoctor) loadRound(); }, [isDoctor, loadRound]);
   // One visit, saved or taken back. The row changes where it stands: a list that jumped would put the next tap on the wrong patient.
-  const visit = async (r: RoundRow, body: { seen: boolean } | { plan: string }) => {
+  const visit = async (r: RoundRow, body: { seen: boolean } | { plan: string; was: string | null }) => {
     const res = await fetch(`${API_BASE}/public/link/${token}/round/${r.patient_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res?.ok) { toast.error(res?.status === 409 || res?.status === 404 ? (await res.json()).error : "Not saved. Check the connection and try again."); return false; }
+    if (!res?.ok) {
+      const no = await res?.json().catch(() => null);
+      // Someone wrote a newer plan: theirs is shown, what the doctor typed stays, and the next save is over the newer one knowingly.
+      if (res?.status === 409 && no && "plan" in no) { setSeeing((x) => x && { ...x, plan: no.plan }); setNewer(true); setRound((l) => l && l.map((x) => (x.patient_id === r.patient_id ? { ...x, plan: no.plan } : x))); return false; }
+      toast.error((res?.status === 409 || res?.status === 404) && no?.error ? no.error : "Not saved. Check the connection and try again."); return false;
+    }
     const now = (await res.json()) as Pick<RoundRow, "plan" | "seen">;
     setRound((l) => l && l.map((x) => (x.patient_id === r.patient_id ? { ...x, plan: now.plan, seen: now.seen } : x)));
     return true;
@@ -72,7 +81,7 @@ export default function LinkView() {
   const saveVisit = async () => {
     setBusy(true);
     if (!planChanged) await seen(seeing!);
-    else if (await visit(seeing!, { plan })) { setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
+    else if (await visit(seeing!, { plan, was: seeing!.plan })) { setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
     setBusy(false);
   };
   useEffect(() => {
@@ -145,7 +154,7 @@ export default function LinkView() {
   const staff = day.who.kind !== "patient";
   const theirs = (r: RoundRow) => !!r.booked?.doctor && r.booked.doctor !== day.who.name;
   const roundRow = (r: RoundRow) => (
-    <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); }}
+    <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); }}
       facts={r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
         : `Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}
       trailing={r.seen || theirs(r) ? "›" : undefined}
@@ -277,6 +286,7 @@ export default function LinkView() {
               <TextRow label="Diet" faint={!seeing.facts.diet}>{seeing.facts.diet || "No plan chosen"}</TextRow>
             </ListGroup>
           ) : null}
+          {newer ? <div ref={newerNote} className="mt-3" role="alert"><Callout tone="notice" title="Not saved: the plan changed while you were writing">Now: {seeing.plan || "no plan"}<br />Yours is below. Add what you need from the newer plan, then save.</Callout></div> : null}
           <Area label="Plan for the coming week" note="The centre books the week from this." rows={5} value={plan} onChange={(e) => setPlan(e.target.value)} />
         </>) : null}
       </BottomSheet>

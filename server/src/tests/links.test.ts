@@ -165,7 +165,7 @@ try {
   assert.equal(again.facts.treatments, therapy.name, 'one treatment this week');
   assert.match(again.facts.readings[0], /^BP 124\/82 on \w{3} \d{1,2} \w{3}$/, 'the reading the therapist recorded');
   assert.equal(row.day, 11); assert.equal(row.booked, null); assert.equal(row.last.note, 'Start Abhyanga daily');
-  const put = (token: string, id: string) => fetch(`${API}/public/link/${token}/round/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: 'Shirodhara alternate days' }) });
+  const put = (token: string, id: string) => fetch(`${API}/public/link/${token}/round/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: 'Shirodhara alternate days', was: null }) });
   assert.equal((await put(d, guest.id)).status, 200);
   assert.equal((await prisma.patient.findUnique({ where: { id: guest.id } }))!.doctor_plan, 'Shirodhara alternate days', 'the plan is the patient\'s, as the card reads it');
   assert.equal((await put(t2, guest.id)).status, 403, 'only a doctor writes the plan');
@@ -202,11 +202,18 @@ try {
   assert.deepEqual([told.length, told[0]?.by, told[0]?.action, told[0]?.what], [1, doctor.name, 'week', `${doctor.name} changed the plan: “Shirodhara alternate days”`]);
   const logged = ((await (await call('/log', undefined, admin)).json()).entries as { text: string; who: string }[]).find((e) => e.text === `${doctor.name} changed ${guest.name}'s plan on the round`);
   assert.equal(logged?.who, 'the doctor', 'the Log says who changed the plan');
-  assert.equal((await see(d, guest.id, { plan: 'Kati Vasti for 5 days' })).status, 200);
+  assert.equal((await see(d, guest.id, { plan: 'Kati Vasti for 5 days', was: 'Shirodhara alternate days' })).status, 200);
   assert.equal((await see(d, guest.id, { seen: false })).status, 200);
   assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: guest.id } })).doctor_plan, 'Shirodhara alternate days', 'Undo restores the plan before it');
   await prisma.patient.update({ where: { id: guest.id }, data: { doctor_plan: 'Changed at the desk' } });
   assert.equal((await see(d, guest.id, { seen: false })).status, 409, 'never over what the desk wrote since');
+  // The desk or another doctor wrote since the round was opened: refused, the newer plan returned, nothing written.
+  const visitsKept = () => prisma.auditLog.count({ where: { action: 'round', entity_id: guest.id } });
+  const kept = await visitsKept();
+  const late = await see(d, guest.id, { plan: 'Typed on an old screen', was: 'Shirodhara alternate days' });
+  assert.deepEqual([late.status, (await late.json()).plan], [409, 'Changed at the desk'], 'a save from an old screen is refused, with the newer plan');
+  assert.deepEqual([(await prisma.patient.findUniqueOrThrow({ where: { id: guest.id } })).doctor_plan, await visitsKept()], ['Changed at the desk', kept], 'and changes nothing');
+  assert.equal((await see(d, guest.id, { plan: 'No start named' })).status, 400, 'the text it started from is always sent');
   assert.equal((await needs()).length, 1, 'still waiting for the admin');
   extra.push((await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } })).id);
   assert.equal((await needs()).length, 0, 'a treatment booked since clears it');

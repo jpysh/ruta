@@ -54,6 +54,18 @@ try {
   await shot(p, '4-changed-reopened');
   const l = await page(true); await open(l); await shot(l, '5-round-200');
   await l.getByRole('button', { name: /^Seen, no change: / }).first().scrollIntoViewIfNeeded(); await shot(l, '6-round-200-rows');
+  // The desk writes while the doctor's sheet is open: the typed text stays, the newer plan shows, and a second save goes through.
+  await p.getByRole('button', { name: 'Close', exact: true }).last().tap(); await p.waitForTimeout(500);
+  const late = (await round()).find((r) => !r.seen && !(r.booked && r.booked.doctor !== doctor.name));
+  await p.getByRole('region', { name: 'Round' }).getByRole('button', { name: new RegExp(`^${late.name}`) }).tap();
+  await p.getByLabel('Plan for the coming week').fill('Add Nasya for 3 days.');
+  await fetch(`${APP}/api/patients/${late.patient_id}`, { method: 'PUT', headers: auth, body: JSON.stringify({ doctor_plan: 'Booked plan: Detox week. Prescribed by Dr Lakshmi Menon.' }) });
+  await p.getByRole('button', { name: 'Save the plan' }).tap(); await p.waitForTimeout(700);
+  const note = await p.getByText(/the plan changed while you were writing/).boundingBox(); if (note.y < 150 || note.y > 650) throw new Error('the notice is off the screen');
+  await shot(p, '10-newer-plan');
+  console.log('typed text kept:', await p.getByLabel('Plan for the coming week').inputValue(), '| stored:', (await round()).find((r) => r.patient_id === late.patient_id).plan);
+  await p.getByRole('button', { name: 'Save the plan' }).tap(); await p.waitForTimeout(600);
+  console.log('second save stored:', (await round()).find((r) => r.patient_id === late.patient_id).plan);
   // The admin's side: one row, then the week to book from the doctor's words.
   const a = await page(); await a.goto(`${APP}/`); await a.waitForTimeout(2500);
   await a.getByRole('button', { name: 'Menu', exact: true }).tap(); await a.waitForTimeout(700);

@@ -14,3 +14,5 @@
   not clear it. The rule is in Settings, What needs you, and can be switched off.
 - **Nothing is booked by itself.** The admin books.
 - **Undo never overwrites the desk.** If the plan was edited since, it says so and changes nothing.
+- **A save never overwrites a newer plan.** The screen sends the text it started from. If the desk or another doctor wrote
+  since, nothing is saved, the newer plan is shown and what the doctor typed stays on screen.

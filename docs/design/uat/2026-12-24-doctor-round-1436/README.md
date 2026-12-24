@@ -10,3 +10,4 @@
 | 5, 6 200% text | Pass: nothing cut on the round; the button goes under the name |
 | 7, 8 The admin's one row, then each | Pass: the two changed plans stay together, first |
 | 9 Book from the row | Pass: Plan next week opens with the doctor's words |
+| 10 The desk writes while the doctor types | Pass: not saved, the newer plan shown, the typed text kept; a second save goes through |

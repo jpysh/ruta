@@ -378,11 +378,11 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   const turn = (r: (typeof round)[number]) => (r.due ? 0 : r.booked ? 1 : 2);
   res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id) })).sort((a, b) => turn(a) - turn(b) || (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
 });
-/** One visit: `seen: true` is "no change", `plan` is the plan as the doctor leaves it, `seen: false` takes back their own last one today. */
+/** One visit: `seen: true` is "no change", `plan` is the plan as the doctor leaves it and `was` the text they started from, `seen: false` takes back their own last one today. */
 linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) => {
   const who = await doctorOf(req, res);
   if (!who) return;
-  const body = z.union([z.object({ plan: z.string().trim().max(4000) }).strict(), z.object({ seen: z.boolean() }).strict()]).parse(req.body);
+  const body = z.union([z.object({ plan: z.string().trim().max(4000), was: z.string().nullable() }).strict(), z.object({ seen: z.boolean() }).strict()]).parse(req.body);
   const { zone, todayISO, today } = await centreNow();
   // Only a patient in house: the link is not a way into every record.
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: String(req.params.patientId), ...inHouse(today) }, include: { Patient: true } });
@@ -390,26 +390,32 @@ linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) =
   const id = stay.patient_id;
   const now = stay.Patient.doctor_plan;
   const visits = await visitsOn(todayISO, [id]);
+  // Writes only over the text it was told about: the desk or another doctor may have written since (#1436).
+  const writePlan = async (tx: Prisma.TransactionClient, from: string | null, to: string | null) => (await tx.patient.updateMany({ where: { id, doctor_plan: from }, data: { doctor_plan: to } })).count === 1;
   if ('seen' in body && !body.seen) {
     const last = visits.find((v) => v.staff_id === who.id);
     if (!last) { res.status(404).json({ error: 'Nothing of yours to undo today.' }); return; }
-    if (last.changed && (last.plan ?? null) !== now) { res.status(409).json({ error: 'The plan was changed again since. Open it and write what you want.' }); return; }
-    // A tap sent twice on a poor signal is one visit, so one Undo takes back both.
-    const back = last.changed ? [last.id] : visits.filter((v) => v.staff_id === who.id && !v.changed).map((v) => v.id);
-    await prisma.$transaction([
-      prisma.auditLog.updateMany({ where: { id: { in: back } }, data: { action: 'round_undone' } }),
-      ...(last.changed ? [prisma.patient.update({ where: { id }, data: { doctor_plan: last.was } })] : []),
-    ]);
+    const undone = await prisma.$transaction(async (tx) => {
+      if (last.changed && !(await writePlan(tx, last.plan ?? null, last.was))) return false;
+      // A tap sent twice on a poor signal is one visit, so one Undo takes back both.
+      const back = last.changed ? [last.id] : visits.filter((v) => v.staff_id === who.id && !v.changed).map((v) => v.id);
+      await tx.auditLog.updateMany({ where: { id: { in: back } }, data: { action: 'round_undone' } });
+      return true;
+    });
+    if (!undone) { res.status(409).json({ error: 'The plan was changed again since. Open it and write what you want.' }); return; }
   } else {
     const plan = 'plan' in body ? body.plan || null : now;
     const changed = plan !== now;
     // Seen already today and nothing new to say: the first visit stands.
     if (changed || !visits.length) {
       const entry: RoundEntry = { date: todayISO, staff_id: who.id, by: who.name, changed, ...(changed ? { plan } : {}) };
-      await prisma.$transaction([
-        prisma.auditLog.create({ data: { admin_id: who.id, action: 'round', entity_type: 'patient', entity_id: id, ...(changed ? { old_value: { plan: now } } : {}), new_value: entry } }),
-        ...(changed ? [prisma.patient.update({ where: { id }, data: { doctor_plan: plan } })] : []),
-      ]);
+      const from = 'was' in body ? body.was : now;
+      const saved = await prisma.$transaction(async (tx) => {
+        if (changed && !(await writePlan(tx, from, plan))) return false;
+        await tx.auditLog.create({ data: { admin_id: who.id, action: 'round', entity_type: 'patient', entity_id: id, ...(changed ? { old_value: { plan: from } } : {}), new_value: entry } });
+        return true;
+      });
+      if (!saved) { res.status(409).json({ error: 'The plan changed while you were writing. Nothing was saved.', plan: (await prisma.patient.findUniqueOrThrow({ where: { id }, select: { doctor_plan: true } })).doctor_plan }); return; }
     }
   }
   const after = await prisma.patient.findUniqueOrThrow({ where: { id }, select: { doctor_plan: true } });
