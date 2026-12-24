@@ -131,18 +131,19 @@ export function resolveDiet(input: ResolveDietInput): ResolvedDiet {
  * patient. Precedence is per meal, so overriding breakfast leaves the rest of
  * the plan standing.
  */
-/** A guest whose plan's steps are done, or whose plans have all ended while they stay, eats the everyday plan (#1082). */
-export function movesToGeneralPlan(p: { holdsPlan: boolean; dayNumber: number; steps: number; hadPlan: boolean; staying: boolean }) {
-  return p.holdsPlan ? p.steps > 0 && p.dayNumber > p.steps : p.hadPlan && p.staying;
+/** A guest whose plan's steps are done, or whose plans have all ended while they stay, eats the everyday plan (#1082). Where no doctor sees guests, nobody is waiting to write one: they eat it from arrival. */
+export function movesToGeneralPlan(p: { holdsPlan: boolean; dayNumber: number; steps: number; hadPlan: boolean; staying: boolean; noDoctor?: boolean }) {
+  return p.holdsPlan ? p.steps > 0 && p.dayNumber > p.steps : (p.hadPlan || !!p.noDoctor) && p.staying;
 }
 
 export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
-  const [dietDay, dietSegments, endedBefore, staying, everyday] = await Promise.all([
+  const [dietDay, dietSegments, endedBefore, staying, everyday, settings] = await Promise.all([
     prisma.dietPlan.findMany({ where: { date: day } }),
     prisma.dietPlanSegment.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { Template: true } }),
     prisma.dietPlanSegment.findMany({ where: { end_date: { lt: day } }, select: { patient_id: true }, distinct: ['patient_id'] }),
     prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, select: { patient_id: true } }),
     prisma.dietTemplate.findFirst({ where: { purpose: 'everyday' }, orderBy: [{ is_active: 'desc' }, { name: 'asc' }] }),
+    prisma.settings.findUnique({ where: { id: 'singleton' }, select: { doctor_sees_guests: true } }),
   ]);
   const hadPlan = new Set(endedBefore.map((s) => s.patient_id));
   const isStaying = new Set(staying.map((s) => s.patient_id));
@@ -165,7 +166,7 @@ export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
     const held = segmentByPatient.get(patient.id);
     const dayNumber = held ? Math.round((day.getTime() - held.start_date.getTime()) / 86_400_000) + 1 : 0;
     const steps = stepsOf(held?.Template ?? null).length;
-    const finished = movesToGeneralPlan({ holdsPlan: !!held, dayNumber, steps, hadPlan: hadPlan.has(patient.id), staying: isStaying.has(patient.id) });
+    const finished = movesToGeneralPlan({ holdsPlan: !!held, dayNumber, steps, hadPlan: hadPlan.has(patient.id), staying: isStaying.has(patient.id), noDoctor: settings?.doctor_sees_guests === false });
     const seg = finished ? undefined : held;
     return resolveDiet({
       template: finished ? everyday : (seg?.Template ?? null),

@@ -159,6 +159,9 @@ const cases: [string, () => void][] = [
     assert.equal(movesToGeneralPlan({ holdsPlan: true, dayNumber: 2, steps: 2, hadPlan: false, staying: true }), false);
     assert.equal(movesToGeneralPlan({ holdsPlan: true, dayNumber: 9, steps: 0, hadPlan: false, staying: true }), false);
     assert.equal(movesToGeneralPlan({ holdsPlan: false, dayNumber: 0, steps: 0, hadPlan: true, staying: true }), true);
+    // No doctor sees guests (a spa): the everyday menu from arrival, never once they have gone.
+    assert.equal(movesToGeneralPlan({ holdsPlan: false, dayNumber: 0, steps: 0, hadPlan: false, staying: true, noDoctor: true }), true);
+    assert.equal(movesToGeneralPlan({ holdsPlan: false, dayNumber: 0, steps: 0, hadPlan: false, staying: false, noDoctor: true }), false);
     assert.equal(movesToGeneralPlan({ holdsPlan: false, dayNumber: 0, steps: 0, hadPlan: true, staying: false }), false);
     // Never on a plan: still flagged as having none.
     assert.equal(movesToGeneralPlan({ holdsPlan: false, dayNumber: 0, steps: 0, hadPlan: false, staying: true }), false);

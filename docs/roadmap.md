@@ -9,7 +9,6 @@ finishes a line. Last reviewed 24 Dec 2026.
 | Work | Where |
 |---|---|
 | Everyday faults: ID numbers, letterhead, shorter therapist sheets | line 1 below |
-| Spa pack and the centre's own words | line 3 below |
 | Starter packs, naturopathy first | #1453, [decision](design/decisions/2026-12-24-centre-kinds.md) |
 
 ## Next, in order
@@ -21,16 +20,14 @@ finishes a line. Last reviewed 24 Dec 2026.
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
 2. **A doctor's standard plan picked mid-stay** fills Plan next week, instead of the admin swapping therapies by hand.
-3. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
-   letterhead, first setup, discharge medicines and the shared link's title.
-4. **Prescription photo** kept with the stay, printed ones filled in for checking ([plan](design/audit/2026-12-24-prescriptions-plan.md), #1428).
-5. **Fasting:** diet by day of stay, and a morning check round ([decision](design/decisions/2026-12-24-fasting.md)).
-6. **Programmes:** one timetable by day number for yoga, surf, fitness, stress, sleep, group and silent retreats.
+3. **Prescription photo** kept with the stay, printed ones filled in for checking ([plan](design/audit/2026-12-24-prescriptions-plan.md), #1428).
+4. **Fasting:** diet by day of stay, and a morning check round ([decision](design/decisions/2026-12-24-fasting.md)).
+5. **Programmes:** one timetable by day number for yoga, surf, fitness, stress, sleep, group and silent retreats.
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
-7. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
+6. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
    button that follows the stage.
-8. **Lighter days** as well as pausing; treatments given against promised.
+7. **Lighter days** as well as pausing; treatments given against promised.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.
