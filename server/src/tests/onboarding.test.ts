@@ -15,6 +15,8 @@
  */
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { attentionFor } from '../attention.js';
+import { setKind } from '../kinds/index.js';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
@@ -169,6 +171,15 @@ async function main() {
       assert.deepEqual(diets.filter((d) => d.purpose === 'everyday').map((d) => d.id), [sattvic.id], 'one everyday plan: the one the centre made its own');
       assert.ok((await tx.package.findMany()).every((p) => p.name.startsWith('Nature cure')), 'an untouched Panchakarma package stayed');
       assert.equal((await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).centre_kind, 'naturopathy');
+      // The facts, not the kind, decide the reminders: no doctor, no review or discharge reminder until the admin turns one on.
+      const on = async () => (await attentionFor(tx as unknown as typeof prisma, '2030-01-16')).rules.filter((r) => r.on).map((r) => r.id);
+      assert.ok((await on()).includes('review_due') && (await on()).includes('leaves_today'));
+      await tx.settings.update({ where: { id: 'singleton' }, data: { doctor_sees_guests: false, attention_rules: { no_diet: { on: true } } } });
+      const quiet = await on();
+      assert.ok(!['review_due', 'leaves_today', 'round_plan', 'next_week', 'follow_up'].some((id) => quiet.includes(id)), 'a centre with no doctor is reminded of one');
+      assert.ok(quiet.includes('no_diet') && quiet.includes('form_c') && quiet.includes('day'), 'a reminder the admin turned on, or one that needs no doctor, went');
+      await setKind(tx, 'ayurveda');
+      assert.equal((await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).doctor_sees_guests, true, 'a new kind sets both facts');
       throw ROLLBACK;
     }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
     // One treatment room kept: the doctor still has an OPD room, and the treatment room is left as it was (#1147).

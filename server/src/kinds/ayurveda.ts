@@ -269,4 +269,4 @@ const classes: StarterClass[] = [
   { name: 'Temple Havan Ritual', start: '08:30', end: '09:30', days: ['monday'] },
 ];
 
-export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, rules: {} };
+export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, facts: { own_treatments: true, doctor_sees_guests: true } };

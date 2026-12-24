@@ -114,6 +114,7 @@ const AdminDashboard = () => {
         if (s?.setup_complete === false && !s.demo_data && localStorage.getItem("authRole") === "Admin") { navigate("/setup"); return; }
         setCurrency(s?.currency);
         setDemo(!!s?.demo_data);
+        setTreats(s?.own_treatments !== false);
         if (s?.opening_time && s?.closing_time) {
           setHoursLoaded(true);
           setCentreHours({ opening_time: s.opening_time, closing_time: s.closing_time, slot_minutes: s.slot_minutes ?? 30, timezone: s.timezone || "Asia/Kolkata" });
@@ -123,6 +124,7 @@ const AdminDashboard = () => {
   }, []);
   const [hoursLoaded, setHoursLoaded] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [treats, setTreats] = useState(true);
   const [activeTab, setActiveTab] = useState("schedule");
   const [showAttention, setShowAttention] = useState(false);
   const [addingRooms, setAddingRooms] = useState(false);
@@ -598,10 +600,12 @@ const AdminDashboard = () => {
             {/* A new centre's first steps, until it can book (#60): each row opens the screen that adds it. A doctor gives only consultations, so is not a therapist here (#1162). */}
             {/* The checklist is the screen until the centre can book (#972): no date bar over an empty day. It stays until the first treatment is booked, and the example centre has Make it mine instead. */}
             {(() => {
-              const basics = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", "Add your therapists", staff.filter((s) => s.role !== "doctor").length], ["patients", "Add your first patient", patients.length]] as const;
+              // Where guests have no treatments of their own (#1453), a patient is the only first step.
+              const steps = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", "Add your therapists", staff.filter((s) => s.role !== "doctor").length], ["patients", "Add your first patient", patients.length]] as const;
+              const basics = steps.filter(([tab]) => treats || tab === "patients");
               const ready = basics.every(([, , n]) => n > 0);
               const booked = Object.values(appointmentsByDate).some((l) => l.length > 0);
-              const show = loaded && !readOnly && !demo && !booked;
+              const show = loaded && !readOnly && !demo && !booked && (treats || !ready);
               const open = (tab: string, n: number) => { if (tab === "rooms") { go("rooms"); roomsScreen.openAdd(); } else if (tab === "staff") { go("team"); staffScreen.openAdd(); } else if (tab === "patients") { go("patients"); patientsScreen.openAdd(); } else { go(tab); if (tab === "therapies" && !n) therapiesScreen.openLibrary(); } };
               const next = basics.find(([, , n]) => n === 0)?.[0];
               return (<>

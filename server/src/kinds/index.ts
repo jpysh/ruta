@@ -24,8 +24,8 @@ const sameDiet = (row: Record<string, unknown>, d: StarterDiet) =>
  */
 export async function setKind(tx: Prisma.TransactionClient, id: KindId) {
   const settings = await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } });
-  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_kind: id } });
   if (settings.centre_kind === id) return;
+  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_kind: id, ...KINDS[id].facts } });
   const was = kindOf(settings.centre_kind), next = KINDS[id];
   const inCourses = new Set(((settings.starter_courses ?? []) as { diet_template_id?: string | null }[]).map((c) => c.diet_template_id));
   for (const row of await tx.dietTemplate.findMany({ where: { name: { in: was.diets.map((d) => d.name) }, Segments: { none: {} } } })) {
