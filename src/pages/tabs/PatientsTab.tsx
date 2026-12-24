@@ -14,6 +14,7 @@ import { GroupSheet, HoldSheet, fetchGroups, type Group as Booking } from "@/com
 import PageHead from "@/components/PageHead";
 import { Face, PhotoChoice, PhotoImg, shrinkPhoto, squarePhoto } from "@/components/PassportPhoto";
 import { chip, saveError, BirthField, birthOk, properNoun, Area, ChangeLine, TextRow, ChecklistBar, DateRow, datePair, Empty, Foot, Group, ListGroup, LineSelect, Loading, More, Picker, Row, Seg, Switch, Text, dayText, dayYear, noteText, money, Btn, LinkBtn, NightChips, refusalHelp } from "@/components/kit";
+import { RestDay } from "@/components/RestDay";
 import { AccommodationSheet, DietSheet, DischargeSheet, NextWeekSheet, PackageSheet, StaySheet, takenBy, type CardStay, type GuestRoomNight, type StayTarget } from "@/components/CardSheets";
 import { readPassport } from "@/lib/readPhoto";
 import { marked } from "@/components/SearchScreen";
@@ -42,6 +43,7 @@ const clock = (timeZone: string) => new Date().toLocaleTimeString('en-GB', { tim
 
 type InHouse = { id: string; name: string; Stays: { id: string; start_date: string; end_date: string; on_site?: boolean }[] };
 type ResidentDay = {
+  rest: { id: string; date: string }[];
   id: string; name: string;
   /** Removed with a record kept (#1362): read only, with Restore. */
   archived: boolean;
@@ -369,9 +371,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
               {d.treatments.length ? d.treatments.map((t) => (
                 <Row key={t.id} onClick={() => openTreatment(t)} title={<>{t.start_time} · {t.status === 'no_show' ? <s>{t.therapy_name}</s> : t.therapy_name}</>}
                   facts={t.staff_names.length ? `with ${t.staff_names.join(' & ')}` : 'No therapist yet'} trailing={t.room_name || undefined} />
-              )) : <Empty text={d.stay?.day === 1 ? "Arrives today: nothing booked yet." : "Rest day: nothing booked today."} />}
+              )) : <Empty text={d.rest.some((r) => r.date === today) ? "No treatments today." : d.stay?.day === 1 ? "Arrives today: nothing booked yet." : "Rest day: nothing booked today."} />}
             </ListGroup>
           ) : null}
+          {d.stay ? <RestDay patientId={d.id} name={d.name} today={today} until={d.stay.end_date} rest={d.rest} onChanged={load} /> : null}
           {/* Story 14 (#353): the week and the doctor come first; the change lines follow, then the arrival notes. */}
           {/* Story 14 (#350): the week the doctor planned. A day with nothing booked before the next review needs booking; after it, planning waits for the review. */}
           {/* Before arrival the week starts on the arrival day, so none of it is today (#1068). */}
@@ -379,7 +382,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             const review = d.next_consultation?.date;
             const days = d.week.slice(d.stay ? 1 : 0);
             // Empty days after the review are one row: planning them is the review's job.
-            const isLater = (w: typeof days[number]) => !!review && w.date > review && !w.treatments.length && w.date !== d.stay?.end_date;
+            const rested = (date: string) => d.rest.some((r) => r.date === date);
+            const isLater = (w: typeof days[number]) => !rested(w.date) && !!review && w.date > review && !w.treatments.length && w.date !== d.stay?.end_date;
             // Each run of them folds where it falls, so the days still read in order once some are booked (#370).
             const rows: (typeof days | typeof days[number])[] = [];
             for (const w of days) {
@@ -398,8 +402,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
                   const empty = !w.treatments.length;
                   return (
                     <Row key={w.date} title={dayText(w.date)} onClick={() => book({ id: d.id, name: d.name, date: w.date })}
-                      facts={empty ? (leaving ? 'Leaving day' : undefined) : w.treatments.map((t) => `${t.start_time} ${t.therapy_name}`).join(' · ')}
-                      flag={empty && !leaving ? 'Nothing booked' : undefined}
+                      facts={[...(rested(w.date) ? ['No treatments'] : empty && leaving ? ['Leaving day'] : []), ...w.treatments.map((t) => `${t.start_time} ${t.therapy_name}`)].join(' · ') || undefined}
+                      flag={empty && !leaving && !rested(w.date) ? 'Nothing booked' : undefined}
                       trailing={w.date === d.coming?.start_date ? 'Arrives' : w.date === review ? 'Review' : undefined} />
                   );
                 })())}

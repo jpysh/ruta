@@ -5,7 +5,7 @@
  * refuse. The browser only shows these.
  */
 import type { PrismaClient } from '@prisma/client';
-import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow } from './availability.js';
+import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
 import { HAPPENING, beforeConsultation, findConflict, loadDay, oncePerCourse, softWarnings, type Action, type Candidate, type Soft, type TreatmentLimits } from './appointmentGuard.js';
 
 export type Kind = 'time' | 'staff' | 'room' | 'therapy';
@@ -699,7 +699,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const shut = centreClosed(settings, base.timeOff, day);
     const rest = limits?.rest_days?.find((r) => r.date === d);
     const away = offOnDay(base.timeOff, 'patient', patientId, day).find((b) => b.whole);
-    const off = shut ? `The centre is ${shut}` : rest ? `A rest day${rest.why ? `: ${rest.why}` : ''}` : away ? `Away (${away.label})` : null;
+    const off = shut ? `The centre is ${shut}` : rest ? `A rest day${rest.why ? `: ${rest.why}` : ''}` : away?.label === NO_TREATMENTS ? NO_TREATMENTS : away ? `Away (${away.label})` : null;
     days.set(d, { ...base, day, appointments: booked.filter((a) => isoOf(a.scheduled_date) === d), off });
   }
   // A line per therapy, as last given; its days are this week's weekdays, week after week.
