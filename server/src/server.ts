@@ -21,7 +21,7 @@ import { printStreak } from './printStreak.js';
 import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow, NO_TREATMENTS } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
-import { BOOKED_PLAN, starterCourses } from './starters.js';
+import { BOOKED_PLAN, chosenPlan, starterCourses } from './starters.js';
 import { historyOf } from './history.js';
 import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
@@ -2132,21 +2132,24 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   // `days`: 7, or up to 28 for the whole stay (#1428); never past the day before leaving.
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7),
     // A first plan as ticked, `therapy:sessions` in the sheet's order, to show where Book all would put it (#1441).
-    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true') }).parse(req.query);
+    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true'),
+    // A standard plan in place of this week's therapies.
+    fresh: z.enum(['true', 'false']).default('false') }).parse(req.query);
   const start = q.start?.split(',').map((x) => x.split(':'));
-  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
+  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', fresh: q.fresh === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
   if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
   const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
-  const [doctors, seen, who, diet] = await Promise.all([
+  const [doctors, seen, who, diet, chosen] = await Promise.all([
     prisma.staff.findMany({ where: { role: 'doctor', is_active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.appointment.findFirst({ where: { patient_id: id, scheduled_date: { lte: new Date(`${q.date}T00:00:00.000Z`) }, ...HAPPENING, Therapy: { is_consultation: true } }, orderBy: { scheduled_date: 'desc' }, select: { staff_id: true } }),
     prisma.patient.findUnique({ where: { id }, select: { food_limits: true } }),
     planDiet(id, plan.from, today, null, prisma),
+    chosenPlan(id, plan.brief, today, prisma),
   ]);
-  const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
-  res.json({ ...plan, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
+  const prescriber_id = doctors.find((d) => d.id === chosen?.staff_id)?.id ?? doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
+  res.json({ ...plan, chosen, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
@@ -2160,10 +2163,12 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     diet_template_id: z.string().uuid().nullable().optional(),
     prescriber_id: z.string().uuid().nullable().optional(),
     name: z.string().trim().max(60).optional(),
+    // A standard plan in place of this week's therapies, not a repeat of them.
+    fresh: z.boolean().default(false),
   }).parse(req.body);
   const id = String(req.params.id);
   const sessions = Object.fromEntries(b.lines.filter((l) => l.sessions).map((l) => [l.from_therapy_id, l.sessions!]));
-  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days });
+  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days, fresh: b.fresh });
   if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   // One line, never a day-by-day list (#1022): the team's reason when that is the cause, else one entry per therapy.
