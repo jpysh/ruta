@@ -43,7 +43,7 @@ try {
   const booked = async () => { const c = {}; for (const a of await api('GET', `/appointments?patient_id=${made.id}`, null, token)) { const n = a.Therapy?.name ?? a.therapy_id; c[n] = (c[n] ?? 0) + 1; } return JSON.stringify(c); };
   console.log('booked:', await booked()); await toast.getByRole('button', { name: 'Undo' }).click(); await p.waitForTimeout(1500); console.log('after Undo:', await booked());
   for (const [n, f, says] of [['6-another-name', theirs, /The paper names Omar Haddad/], ['7-handwriting', scrawl, /could not be read/]]) {
-    await open.click(); await file.setInputFiles(f); const t = Date.now(); await sheet.getByText(says).waitFor(); console.log(n, (Date.now() - t) / 1000, 's'); await shot(n);
+    await open.click(); await file.setInputFiles(f); const t = Date.now(); await sheet.getByText(says).first().waitFor(); console.log(n, (Date.now() - t) / 1000, 's'); await shot(n);
     await p.keyboard.press('Escape'); await p.waitForTimeout(500);
   }
 } finally { await b.close(); await api('POST', `/patients/${made.id}/remove`, {}, token); }
