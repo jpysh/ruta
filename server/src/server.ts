@@ -21,7 +21,7 @@ import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
 import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow, NO_TREATMENTS } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
-import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
+import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, freeHours, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
 import { BOOKED_PLAN, chosenPlan, starterCourses } from './starters.js';
 import { historyOf } from './history.js';
 import { patientMatches } from './patientMatch.js';
@@ -2195,8 +2195,13 @@ app.get('/appointments/suggest', async (req: Request, res: Response) => {
 
 // The one booking sheet (#285 story 5): who to offer, and the free times, therapists and rooms for the one chosen.
 app.get('/appointments/who', async (req: Request, res: Response) => {
+  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), hour: z.string().regex(/^\d\d:00$/).optional() }).parse(req.query);
+  res.json(await bookingWho(q.date, prisma, q.hour));
+});
+// The day's free hours (story s11): how many guests with nothing that day could come in each.
+app.get('/appointments/free-hours', async (req: Request, res: Response) => {
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date);
-  res.json(await bookingWho(date, prisma));
+  res.json({ hours: (await freeHours(date, prisma)).map((h) => ({ hour: h.hour, count: h.patients.length })) });
 });
 app.get('/appointments/options', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), patient_id: z.string().uuid(), therapy_id: z.string().uuid(), staff_id: z.string().uuid().optional(), at: z.string().regex(/^\d\d:\d\d$/).optional(), now: z.string().regex(/^\d\d:\d\d$/).optional() }).parse(req.query);

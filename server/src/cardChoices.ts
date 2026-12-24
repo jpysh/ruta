@@ -5,7 +5,7 @@
  * refuse. The browser only shows these.
  */
 import type { PrismaClient } from '@prisma/client';
-import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
+import { centreClock, centreClosed, eventHitsDay, onOwnClass, type RequiredEventRow, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
 import { HAPPENING, beforeConsultation, findConflict, loadDay, oncePerCourse, softWarnings, type Action, type Candidate, type Soft, type TreatmentLimits } from './appointmentGuard.js';
 import { inWords } from './words.js';
 
@@ -373,7 +373,7 @@ export async function bookingOptions(dayISO: string, nowMinutes: number | null, 
   const early_consult = await beforeConsultation({ patient_id: patient.id, therapy_id: therapy.id, scheduled_date: day, start_time: at }, prisma);
   const warnings = [...softWarnings({ patient_id: patient.id, therapy_id: therapy.id }, ctx), ...(once ? [once] : []), ...(early_consult ? [early_consult] : [])];
   if (!times.length) return { times, staff: [], rooms: [], ...(await noTimeWhy(ctx, day, nowMinutes, therapy, patient, stay, prisma)), warnings, their_therapist_id: patient.preferred_staff_id, first_choice, sooner };
-  const chosen = times.find((x) => x.start_time === at) || times[0];
+  const chosen = times.find((x) => at && x.start_time >= at) || times[0];
   const base: Candidate = { scheduled_date: day, start_time: chosen.start_time, duration_minutes: chosen.duration_minutes, staff_id: chosen.staff_id, co_staff_ids: chosen.co_staff_ids, room_id: chosen.room_id, patient_id: patient.id, therapy_id: therapy.id };
   const t0 = toM(chosen.start_time);
   const staff: Option[] = ctx.staff.filter((s) => s.is_active && gives(s, therapy)).map((s) => {
@@ -512,7 +512,7 @@ export async function therapyFacts(dayISO: string, patientId: string, prisma: Pr
  * in house with nothing booked that day, those furthest behind first, and a few
  * that were just booked. Everyone in house comes too, for the search under them.
  */
-export async function bookingWho(dayISO: string, prisma: PrismaClient) {
+export async function bookingWho(dayISO: string, prisma: PrismaClient, hour?: string) {
   const day = new Date(`${dayISO}T00:00:00.000Z`);
   const stays = await prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { Patient: { select: { id: true, name: true } } } });
   const ids = stays.map((s) => s.patient_id);
@@ -542,10 +542,51 @@ export async function bookingWho(dayISO: string, prisma: PrismaClient) {
       booked_at: today.reduce((m, a) => Math.max(m, a.created_at.getTime()), 0),
     };
   });
-  const none = rows.filter((r) => !r.today).sort((a, b) => a.done - b.done || a.name.localeCompare(b.name)).slice(0, 5);
+  // From a free hour, everyone who can come then; from +, the few furthest behind.
+  const offered = hour ? (await freeHours(dayISO, prisma)).find((h) => h.hour === hour)?.patients ?? [] : withNothing(await loadDay(day, prisma), stays);
+  const none = rows.filter((r) => offered.includes(r.id)).sort((a, b) => a.done - b.done || a.name.localeCompare(b.name)).slice(0, hour ? undefined : 5);
   const recent = rows.filter((r) => r.today).sort((a, b) => b.booked_at - a.booked_at).slice(0, 3);
   const all = [...rows].sort((a, b) => a.name.localeCompare(b.name));
   return { none, recent, all };
+}
+
+type NothingStay = { patient_id: string; start_date: Date; end_date: Date; companion: boolean; group_name: string | null };
+/** In house with nothing that day, and expecting something: not leaving, resting, away all day, a companion or on a class. */
+function withNothing(ctx: Ctx, stays: NothingStay[]): string[] {
+  // Where guests have no treatments of their own, nobody is listed for having nothing booked.
+  if (ctx.settings?.own_treatments === false) return [];
+  const iso = ctx.day.toISOString().slice(0, 10);
+  const booked = new Set(ctx.appointments.map((a) => a.patient_id));
+  return stays.filter((s) => {
+    const guest = ctx.patients.find((p) => p.id === s.patient_id);
+    const leaving = s.end_date.getTime() === ctx.day.getTime() && s.start_date < s.end_date;
+    const resting = (guest?.treatment_limits as TreatmentLimits | null | undefined)?.rest_days?.some((r) => r.date === iso);
+    return guest && !guest.archived_at && !booked.has(s.patient_id) && !leaving && !s.companion && !resting
+      && !offOnDay(ctx.timeOff, 'patient', s.patient_id, ctx.day).some((o) => o.whole) && !onOwnClass(ctx.events as RequiredEventRow[], ctx.day, s);
+  }).map((s) => s.patient_id);
+}
+
+/**
+ * The hours of a day still to come in which a guest with nothing that day could start a treatment, and who (story s11).
+ * Free means the guard accepts one of the centre's own therapies then: guest, therapist and room together.
+ */
+export async function freeHours(dayISO: string, prisma: PrismaClient, at = new Date()): Promise<{ hour: string; patients: string[] }[]> {
+  const day = new Date(`${dayISO}T00:00:00.000Z`);
+  const ctx = await loadDay(day, prisma);
+  const clock = centreClock(ctx.settings?.timezone || 'Asia/Kolkata', at);
+  if (dayISO < clock.date || centreClosed(ctx.settings, ctx.timeOff, day)) return [];
+  const guests = withNothing(ctx, await prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } } }));
+  // Shortest first: what fits in a gap is found at once.
+  const therapies = ctx.therapies.filter((t) => t.is_active && !t.is_consultation).sort((a, b) => a.duration_minutes - b.duration_minutes);
+  const close = toM(ctx.settings?.closing_time || '18:00');
+  const from = Math.max(toM(ctx.settings?.opening_time || '09:00'), dayISO === clock.date ? toM(clock.time) : 0);
+  const out: { hour: string; patients: string[] }[] = [];
+  for (let h = Math.floor(from / 60) * 60; h < close; h += 60) {
+    const starts = [0, 15, 30, 45].map((m) => h + m).filter((t) => t >= from);
+    const patients = guests.filter((id) => starts.some((t) => therapies.some((x) => t + x.duration_minutes <= close && assign(ctx, day, t, x, id))));
+    if (patients.length) out.push({ hour: hm(h), patients });
+  }
+  return out;
 }
 
 /**

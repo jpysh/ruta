@@ -109,6 +109,10 @@ export const eventHitsDay = (e: Pick<EventRow, 'date' | 'start_date' | 'end_date
   return false;
 };
 
+/** On a group's programme, or named on a class, that day (#1452): they have something to do without a treatment. */
+export const onOwnClass = (events: RequiredEventRow[], day: Date, stay: { patient_id: string; group_name?: string | null }) =>
+  events.some((e) => !e.is_optional && eventHitsDay(e, day) && ((e.patients_scope === 'group' && !!stay.group_name && e.group_name === stay.group_name) || (e.patients_scope === 'custom' && !!e.patient_ids?.includes(stay.patient_id))));
+
 /**
  * Whether an event ties up a given therapist. `staff_scope` decides: "all" is
  * every therapist in the centre, "none" is nobody, anything else means the

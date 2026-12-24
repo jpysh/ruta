@@ -60,6 +60,9 @@ type Props = {
   roomCount?: number;
   /** The day check's problems on a treatment, shown on its row. */
   flags?: Record<string, { text: string; blocking: boolean; info?: boolean }>;
+  /** Hours still to come in which guests with nothing that day could be booked, as the server counts them. */
+  free?: { hour: string; count: number }[];
+  onFree?: (hour: string) => void;
   /** First names of the guests whose stay starts or ends on this day (#583); past: the day is behind us. */
   comings?: { in: string[]; out: { id: string; name: string }[]; past: boolean };
   /** Opens a leaving guest's card from their name. */
@@ -73,7 +76,7 @@ type Props = {
 /** Up to three first names, then how many more. */
 const namesOf = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.join(", "));
 
-export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, programme, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed, openPatient }: Props) {
+export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, programme, movedFrom = {}, roomCount, flags = {}, free = [], onFree, comings, closed, onEditClosed, onMoveClosed, openPatient }: Props) {
   const [allOut, setAllOut] = useState(false);
   const [pickView, setPickView] = useState(false);
   const example = useExample();
@@ -167,13 +170,14 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
 
   let body: React.ReactNode;
   if (view === "time") {
-    const hours = [...new Set(rows.map((r) => Math.floor(r.st / 60)))];
+    const hours = [...new Set([...rows.map((r) => Math.floor(r.st / 60)), ...(rows.length ? free.map((f) => toM(f.hour) / 60) : [])])].sort((a, b) => a - b);
     // The line sits between what has started and what has not. When nothing
     // starts in the current hour it goes before the next hour, not nowhere.
     const nowHour = Math.floor(NOW / 60);
     const lineBefore = isToday && !hours.includes(nowHour) ? hours.find((H) => H > nowHour) ?? null : undefined;
     body = hours.map((H) => {
       const g = rows.filter((r) => Math.floor(r.st / 60) === H);
+      const spare = free.find((f) => toM(f.hour) / 60 === H);
       const done = isToday && (H + 1) * 60 <= NOW && g.every(past);
       const nowH = isToday && H === Math.floor(NOW / 60);
       const items: React.ReactNode[] = [];
@@ -186,11 +190,12 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
       return (
         <section key={H}>
           {lineBefore === H ? <div className="mt-3 overflow-hidden rounded-xl">{nowLine}</div> : null}
-          <div id={nowH ? "nowhour" : undefined} className={sticky}>
+          <div id={nowH ? "nowhour" : undefined} className={`${sticky} flex-wrap`}>
             <b className={`text-base tabular-nums ${done ? "text-muted-foreground" : nowH ? "text-now" : ""}`}>{hm(H * 60)}</b>
-            <span className="text-sm text-muted-foreground">{g.length} starting{done ? " · done" : ""}</span>
+            {g.length ? <span className="text-sm text-muted-foreground">{g.length} starting{done ? " · done" : ""}</span> : null}
+            {spare ? <Btn kind="quiet" inline className="-my-2 ml-auto flex-none !text-sm" aria-label={inWords(`${plural(spare.count, "patient")} free at ${spare.hour}: book one`)} onClick={() => onFree?.(spare.hour)}>{inWords(plural(spare.count, "patient"))} free ›</Btn> : null}
           </div>
-          <div className={group}>{items}</div>
+          {items.length ? <div className={group}>{items}</div> : null}
         </section>
       );
     });
