@@ -9,7 +9,6 @@ finishes a line. Last reviewed 24 Dec 2026.
 | Work | Where |
 |---|---|
 | Everyday faults: ID numbers, letterhead, shorter therapist sheets | line 1 below |
-| A simulated day as therapist, doctor and guest | an audit note, then its fixes |
 | Spa pack and the centre's own words | line 3 below |
 | Starter packs, naturopathy first | #1453, [decision](design/decisions/2026-12-24-centre-kinds.md) |
 
