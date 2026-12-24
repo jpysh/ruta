@@ -216,7 +216,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
       <ListGroup title="Your centre">
         <Row title="Centre details" facts={settings.centre_name} trailing="›" onClick={() => show("centre")} />
-        <Row title="Letterhead" facts="On discharge summaries" trailing="›" onClick={() => show("letterhead")} />
+        <Row title="Summary header" facts="On discharge summaries" trailing="›" onClick={() => show("letterhead")} />
         <Row title="Opening hours and holidays" facts={hoursFact} trailing="›" onClick={() => show("hours")} />
         {openScreen ? <Row title="Therapies" facts="What the centre offers" trailing="›" onClick={() => openScreen("therapies")} /> : null}
         {openScreen ? <Row title="Classes and events" facts="The daily round" trailing="›" onClick={() => openScreen("events")} /> : null}
@@ -266,7 +266,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         </fieldset>
       </BottomSheet>
 
-      <BottomSheet open={sheet === "letterhead"} onOpenChange={(o) => { if (!o) putAway("letterhead"); }} title="Letterhead" note="Printed on each discharge summary, under the centre's name and logo."
+      <BottomSheet open={sheet === "letterhead"} onOpenChange={(o) => { if (!o) putAway("letterhead"); }} title="Summary header" note="Printed on each discharge summary, under the centre's name and logo."
         foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <p className={`mb-1 ${noteText}`}>A summary is numbered like {(lh.discharge_format || "DS/{YYYY}/{N}").replace("{YYYY}", String(new Date().getFullYear())).replace("{N}", "0014")}. All optional.</p>
