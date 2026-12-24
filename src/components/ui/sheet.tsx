@@ -34,6 +34,8 @@ const SheetContent = React.forwardRef<
         "fixed inset-x-0 bottom-0 z-50 gap-4 border-t bg-background p-6 shadow-lg transition ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=open]:duration-200 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className,
       )}
+      // Undo on the message above the sheet is not a tap outside it: it closed the patient's card (#1429).
+      onInteractOutside={(e) => { if ((e.target as Element | null)?.closest?.("[data-sonner-toast]")) e.preventDefault(); }}
       {...props}
     >
       {children}

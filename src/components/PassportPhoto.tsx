@@ -1,4 +1,4 @@
-/** The photo of a guest's passport or ID (#510): shrunk on the phone, read from beside Form C. */
+/** The photo of a guest's passport or ID (#510) and of their face (#1429): shrunk on the phone before it leaves. */
 import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/apiBase";
 import { Btn, Loading } from "@/components/kit";
@@ -26,19 +26,49 @@ export function PhotoChoice({ onPick, disabled, primary }: { onPick: (f: File) =
   );
 }
 
-/** The kept photo; `kept` changes when it is retaken, so the picture follows. */
-export function PhotoImg({ id, kept, small, quiet, onOpen }: { id: string; kept: string; small?: boolean; quiet?: boolean; onOpen?: () => void }) {
+/** The middle of a picture as a small square; an upright one is cut nearer its top, where the face is. */
+export async function squarePhoto(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height), to = Math.min(side, 640);
+  const c = document.createElement("canvas");
+  c.width = c.height = to;
+  c.getContext("2d")!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 3, side, side, 0, 0, to, to);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", 0.8));
+}
+
+/** A photo the server keeps, as an address an <img> can show; `null` while it loads or when there is none. */
+function useKept(path: string, kept: string | null) {
   const [src, setSrc] = useState<string | null>(null);
   const [none, setNone] = useState(false);
   useEffect(() => {
     let url = ""; let dead = false;
-    setNone(false);
-    fetch(`${API_BASE}/patients/${id}/passport-photo`).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (dead) return; if (b) { url = URL.createObjectURL(b); setSrc(url); } else setNone(true); }).catch(() => { if (!dead) setNone(true); });
+    setNone(false); setSrc(null);
+    if (!kept) return;
+    fetch(`${API_BASE}${path}`).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (dead) return; if (b) { url = URL.createObjectURL(b); setSrc(url); } else setNone(true); }).catch(() => { if (!dead) setNone(true); });
     return () => { dead = true; if (url) URL.revokeObjectURL(url); };
-  }, [id, kept]);
+  }, [path, kept]);
+  return { src, none };
+}
+
+/** The kept photo; `kept` changes when it is retaken, so the picture follows. */
+export function PhotoImg({ id, kept, small, quiet, onOpen }: { id: string; kept: string; small?: boolean; quiet?: boolean; onOpen?: () => void }) {
+  const { src, none } = useKept(`/patients/${id}/passport-photo`, kept);
   // Nobody kept one: nothing to show, and no spinner that never ends (#610).
   if (none) return null;
   if (!src) return quiet ? null : <Loading rows={2} />;
   const img = <img src={src} alt="Passport or ID" className={`w-full rounded-xl border ${small ? "max-h-40 object-contain" : ""}`} />;
   return <div className="mb-3">{onOpen ? <button type="button" className="block w-full" aria-label="Open the photo" onClick={onOpen}>{img}</button> : img}</div>;
+}
+
+const initials = (name: string) => { const w = name.trim().split(/\s+/); return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
+
+/** The patient's face, round, or their initials (#1429). A button when it opens something; `large` fills the sheet. */
+export function Face({ id, name, kept, large, onOpen }: { id: string; name: string; kept: string | null; large?: boolean; onOpen?: () => void }) {
+  const { src } = useKept(`/patients/${id}/face-photo`, kept);
+  if (large) return src ? <img src={src} alt={`Photo of ${name}`} className="mx-auto mb-3 aspect-square w-full max-w-xs rounded-xl border object-cover" /> : null;
+  return (
+    <button type="button" onClick={onOpen} aria-label={kept ? `Photo of ${name}` : `Add a photo of ${name}`} className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full border bg-muted font-semibold text-muted-foreground">
+      {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span aria-hidden>{initials(name)}</span>}
+    </button>
+  );
 }

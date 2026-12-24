@@ -112,6 +112,7 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
     preferred_staff_id: patient.preferred_staff_id ?? null,
     suggested_staff_id: patient.preferred_staff_id || !stay ? null : await mostBooked(patientId, stay.start_date, prisma),
     passport_photo: (await prisma.patientPhoto.findUnique({ where: { patient_id: patientId }, select: { updated_at: true } }))?.updated_at.toISOString() ?? null,
+    face_photo: (await prisma.patientFace.findUnique({ where: { patient_id: patientId }, select: { updated_at: true } }))?.updated_at.toISOString() ?? null,
     feedback: told ? { rating: told.rating, note: told.note } : null,
     readings,
     away: awayLabel(await prisma.timeOff.findMany({ where: { entity_type: 'patient', entity_id: patientId } }), patientId, day),
