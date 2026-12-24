@@ -3,10 +3,12 @@
 **What it is for:** everyone still gets their treatment when a therapist calls in sick or a room cannot be used, and you can put it back.
 
 **How (a therapist):**
-1. ☰ Menu → **Availability** → **Not available…**
-2. Choose the therapist and the days. The app shows how many treatments are affected.
-3. Look at **The plan**: who takes each treatment, and when.
-4. Tap **Accept the plan**. Or **Save, fix later** to record it now and decide later.
+1. ☰ Menu → **Availability**, then tap ＋.
+2. Tick the therapist and tap **Next**. Choose **From now**, **Part of a day** or **Some days**. The app says how many treatments are affected.
+3. Tap **Save and fix the day**. **The plan** shows who takes each treatment, and when.
+4. Tap **Accept the plan**. Or tap **Save, fix later** at step 3 to record it now and decide later.
+
+**Quicker, from the day:** tap one of their treatments → **Something wrong?** → **… is on leave**.
 
 **A room:** the same, choosing the room. The plan moves the treatments to another room.
 

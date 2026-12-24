@@ -4,9 +4,9 @@
 
 **Book:**
 1. Tap ＋ in the bar.
-2. The app offers the next free times and the patients most behind on their stay. Tap one.
-3. Check the therapy, therapist and room, and tap **Book**.
-4. Someone not listed? Type their name in the search at the bottom.
+2. Choose who it is for. Patients with no treatment that day come first; for anyone else, type their name in the search at the bottom.
+3. Choose the therapy. The app fills in the best free time, therapist and room; change any line.
+4. Tap **Book**.
 
 **Move:**
 1. Tap the treatment on the day.
