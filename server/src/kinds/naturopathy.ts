@@ -108,5 +108,5 @@ const classes: StarterClass[] = [
   { name: 'Health talk', start: '20:00', end: '20:30', optional: true },
 ];
 
-export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true }, words: AYURVEDA_WORDS,
+export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: false }, words: AYURVEDA_WORDS,
   examples: { ...PLAIN_EXAMPLES, therapy: 'Hip Bath', centre: 'Green Valley Nature Cure', qualification: 'BNYS', phones: '+91 90000 00000', website: 'yourcentre.in', email: 'care@yourcentre.in' } };

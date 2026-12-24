@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { centreClock } from './availability.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { loadDay, staffDay } from './appointmentGuard.js';
+import { checksOf, dueCheck } from './morningCheck.js';
 import { loadDietsForDay } from './dietResolution.js';
 import type { Facts } from './kinds/kind.js';
 import { firstFreeRoom, nightsEnd, outNight, roomOn, spans } from './guestRooms.js';
@@ -53,6 +54,7 @@ export const RULES: Rule[] = [
   { id: 'round_plan', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'The doctor changed a plan on the round' },
   { id: 'next_week', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Reviewed, and the week after the review is not booked' },
   { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
+  { id: 'morning_check', section: 'Patients', kind: 'action', needs: 'morning_check', on: true, name: 'No morning check by 11:00' },
   { id: 'vitals', section: 'Team', kind: 'action', needs: 'own_treatments', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
   { id: 'feedback', section: 'Patients', kind: 'information', on: true, name: 'A guest said their stay was good or fine' },
   { id: 'feedback_poor', section: 'Patients', kind: 'action', on: true, name: 'A guest said their stay was not good' },
@@ -115,7 +117,8 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   const timeNow = today === clock.date ? clock.time.slice(0, 5) : '12:00';
   const hourNow = Number(timeNow.slice(0, 2));
   // The defaults, as the facts about this centre have them, then the admin's changes.
-  const defaults = RULES.map((r) => ({ ...r, on: r.on && !(r.needs && settings?.[r.needs] === false) }));
+  // A centre with no morning check is not shown a rule about one.
+  const defaults = RULES.filter((r) => r.needs !== 'morning_check' || settings?.morning_check).map((r) => ({ ...r, on: r.on && !(r.needs && settings?.[r.needs] === false) }));
   const rules = changed(defaults, settings?.attention_rules);
   const rule = (id: string) => rules.find((r) => r.id === id)!;
 
@@ -150,6 +153,11 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
       : null;
     if (paper) add(rule('papers'), s, paper, 'card');
     if (hoursIn(s) >= (rule('no_diet').hours ?? 24) && !diets.dietFor(s.Patient, true).planName) add(rule('no_diet'), s, 'No diet plan', 'diet');
+  }
+  if (settings?.morning_check && today === clock.date && hourNow >= 11) {
+    const due = await prisma.patientStay.findMany({ where: dueCheck(day), include: { Patient: { select: { id: true, name: true } } } });
+    const seen = new Set((await checksOf(due.map((s) => s.patient_id), prisma)).filter((c) => c.date === today).map((c) => c.patient_id));
+    for (const s of due) if (!seen.has(s.patient_id)) add(rule('morning_check'), s, 'No morning check today', 'card');
   }
   // Reviewed and the week after not booked (#805): the one tap opens Plan next week.
   // The week is the review's next seven days, inside the stay and from today on.

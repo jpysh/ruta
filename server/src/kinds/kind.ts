@@ -18,8 +18,8 @@ export type Starter = { name: string; days: number; diet?: string; lines: [strin
 /** Weekly, every day unless `days` names them. An optional one may be missed for a treatment. */
 export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
 
-/** Guests have their own treatments; a doctor sees guests. */
-export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean };
+/** Guests have their own treatments; a doctor sees guests; someone checks every guest each morning. */
+export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean; morning_check: boolean };
 
 /** Greyed examples shown in empty fields, so no other kind of centre reads Ayurveda's. */
 export type Examples = { therapy: string; centre: string; qualification: string; medicine: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string };
