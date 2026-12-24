@@ -81,6 +81,10 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
   const diet = diets.dietFor(patient, ahead.some((a) => a.scheduled_date.getTime() === from.getTime() && a.status !== 'no_show'));
   // The plan that takes over later in the stay, so the Diet row can say "then X from 5 Oct".
   const nextSeg = up ? await prisma.dietPlanSegment.findFirst({ where: { patient_id: patientId, start_date: { gt: from, lte: up.end_date } }, orderBy: { start_date: 'asc' }, include: { Template: { select: { name: true } } } }) : null;
+  // A plan with steps gives way to the everyday one by itself, so the row says that too when nothing else comes first.
+  const everydayNext = up ? diets.everydayNext(patientId) : null;
+  const dietNext = nextSeg && !(everydayNext && everydayNext.from < nextSeg.start_date) ? { from: nextSeg.start_date, name: nextSeg.Template?.name || nextSeg.template_label || 'Own plan' }
+    : everydayNext && up && everydayNext.from <= up.end_date ? everydayNext : null;
   const [pack, house, discharge] = up ? await Promise.all([
     up.package_id ? prisma.package.findUnique({ where: { id: up.package_id } }) : null,
     up.accommodation_id ? prisma.accommodationType.findUnique({ where: { id: up.accommodation_id } }) : null,
@@ -148,7 +152,7 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
     last_consultation: visit(last),
     next_consultation: visit(next),
     plan_name: diet.planName,
-    diet_next: nextSeg && { from: nextSeg.start_date.toISOString().slice(0, 10), name: nextSeg.Template?.name || nextSeg.template_label || 'Own plan' },
+    diet_next: dietNext && { from: dietNext.from.toISOString().slice(0, 10), name: dietNext.name },
     meals: mealOrder.filter((m) => diet.meals[m]).map((m) => ({ meal: mealLabel[m], text: diet.meals[m]! })),
   };
 }

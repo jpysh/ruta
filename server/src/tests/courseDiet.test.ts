@@ -6,7 +6,8 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
-import { applyCourseDiet, courseDiet, restoreDiet } from '../patientDiet.js';
+import { applyCourseDiet, courseDiet, dietTimeline, restoreDiet, startDietFrom } from '../patientDiet.js';
+import { residentDay } from '../residentDay.js';
 import { requireDemoData } from './demoGuard.js';
 
 const TAG = 'Coursediet';
@@ -51,6 +52,20 @@ async function main() {
 
     await restoreDiet(p.id, '2030-09-01', done!.previous.map((s) => ({ ...s, start_date: s.start_date.toISOString(), end_date: s.end_date.toISOString() })), prisma);
     assert.deepEqual(await segs(), ['09-01..09-15 Before'], 'Undo puts back what ran');
+    // A plan with steps and nothing after it: the card and the diet dates both say when the everyday plan follows, and the food changes that day.
+    await startDietFrom(p.id, '2030-09-05', after.id, prisma);
+    const steps = (after.steps as unknown[]).length;
+    const turn = new Date(at('2030-09-05').getTime() + steps * 86400000).toISOString().slice(0, 10);
+    const everyday = (await prisma.dietTemplate.findFirstOrThrow({ where: { purpose: 'everyday', is_active: true }, orderBy: { name: 'asc' } })).name;
+    const card = await residentDay(p.id, '2030-09-06', prisma);
+    assert.deepEqual(card?.diet_next, { from: turn, name: everyday });
+    assert.match((await dietTimeline(p.id, '2030-09-06', prisma))!.entries[1].name, new RegExp(`, then .* from .*${Number(turn.slice(8))} Sep`));
+    assert.equal((await residentDay(p.id, turn, prisma))?.plan_name, everyday);
+    assert.equal((await residentDay(p.id, turn, prisma))?.diet_next, null);
+    // Another plan dated before that: only that one is said.
+    await startDietFrom(p.id, '2030-09-07', before.id, prisma);
+    assert.equal((await residentDay(p.id, '2030-09-06', prisma))?.diet_next?.name, before.name);
+    assert.ok(!(await dietTimeline(p.id, '2030-09-06', prisma))!.entries[1].name.includes(', then'));
     console.log('PASS courseDiet');
   } finally {
     await tidy();
