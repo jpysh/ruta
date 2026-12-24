@@ -9,4 +9,4 @@
 - **Change room** would add a button for every guest in the middle of a stay, when most never move. The Accommodation row has to stay, as it says the room, the nights and the price.
 - **Discharge** is the bar already.
 
-**Found on the way, not changed:** a guest staying three days or fewer sees "Discharge summary, 0 of 8 ready" from the first day and never the Arrival bar.
+**Found on the way and fixed:** a stay of three days or fewer opened on "Discharge summary, 0 of 8 ready" from the first day. It now starts with the Arrival bar and turns on the last day.
