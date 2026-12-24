@@ -59,7 +59,7 @@ expressApp.use((req: Request, res: Response, next: NextFunction) => {
   // A photo or PDF to read patients from (#1426).
   if (req.method === 'POST' && req.path === '/api/patients/read') return express.raw({ type: ['image/jpeg', 'application/pdf'], limit: '8mb' })(req, res, next);
   // A prescription to keep (#1428). Whether the sender may is asked by the route; nothing is kept before that.
-  if (req.method === 'POST' && /^\/api\/patients\/[^/]+\/prescriptions$/.test(req.path)) return express.raw({ type: ['image/jpeg', 'application/pdf'], limit: '8mb' })(req, res, next);
+  if (req.method === 'POST' && /^\/api\/patients\/[^/]+\/prescriptions(\/read)?$/.test(req.path)) return express.raw({ type: ['image/jpeg', 'application/pdf'], limit: '8mb' })(req, res, next);
   if (req.path.startsWith('/api/settings') || req.path.startsWith('/api/staff')) return express.json({ limit: '2mb' })(req, res, next);
   return express.json({ limit: '100kb' })(req, res, next);
 });
@@ -192,7 +192,7 @@ expressApp.use('/api', (req: Request, res: Response, next: NextFunction) => {
 // ponytail: in-process queue; a second app process would need a database lock.
 let writing: Promise<void> = Promise.resolve();
 expressApp.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.path === '/day-check' || req.path === '/patients/read' || /^\/patients\/[^/]+\/prescriptions$/.test(req.path)) return next();
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.path === '/day-check' || req.path === '/patients/read' || /^\/patients\/[^/]+\/prescriptions(\/read)?$/.test(req.path)) return next();
   const before = writing;
   writing = new Promise<void>((done) => { before.then(() => { res.on('close', () => done()); next(); }); });
 });
