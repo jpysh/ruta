@@ -10,6 +10,8 @@
 
 **Interrupted?** What you typed stays. Open **New patient** again to carry on, or tap **Discard**.
 
+**Their face:** open the patient and tap the round initials at the top. Take a photo or choose one, such as one sent on WhatsApp. Tap it again to see it large, change it or remove it.
+
 **Many at once:** tap **Many at once?** at the top of New patient (also in the setup, *Make it mine*).
 - Paste a message or a list, one person a line: *Maria Lopez F 2 Jan to 16 Jan +34 612 345 678*. The year can be left out.
 - Or tap **Choose a photo or file**: a photo of a printed list, a PDF, Excel (.xlsx) or CSV. A title above the headings is skipped.

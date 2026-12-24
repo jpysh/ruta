@@ -32,7 +32,7 @@ export function jpegSize(b: Buffer): [number, number] | null {
 const isPdf = (b: Buffer) => b.subarray(0, 5).toString('latin1') === '%PDF-';
 /** What this can read: a JPEG the phone has shrunk, or a PDF. */
 export const readable = (b: unknown): b is Buffer => {
-  if (!Buffer.isBuffer(b)) return false;
+  if (!(b instanceof Buffer)) return false;
   if (isPdf(b)) return true;
   const size = jpegSize(b);
   return !!size && size.every((n) => n > 0 && n <= 4000);

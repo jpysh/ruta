@@ -12,7 +12,7 @@ import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 import { API_TOKEN, fetchJsonWithTimeout, type ApiAppointment, type ApiStay, type Patient as PatientRow, type UiStaff } from "./shared";
 import { GroupSheet, HoldSheet, fetchGroups, type Group as Booking } from "@/components/GroupSheet";
 import PageHead from "@/components/PageHead";
-import { PhotoChoice, PhotoImg, shrinkPhoto } from "@/components/PassportPhoto";
+import { Face, PhotoChoice, PhotoImg, shrinkPhoto, squarePhoto } from "@/components/PassportPhoto";
 import { chip, saveError, BirthField, birthOk, properNoun, Area, ChangeLine, TextRow, ChecklistBar, DateRow, datePair, Empty, Foot, Group, ListGroup, LineSelect, Loading, More, Picker, Row, Seg, Switch, Text, dayText, dayYear, noteText, money, Btn, LinkBtn, NightChips, refusalHelp } from "@/components/kit";
 import { AccommodationSheet, DietSheet, DischargeSheet, NextWeekSheet, PackageSheet, StaySheet, takenBy, type CardStay, type GuestRoomNight, type StayTarget } from "@/components/CardSheets";
 import { readPassport } from "@/lib/readPhoto";
@@ -61,6 +61,8 @@ type ResidentDay = {
   treatment_limits: Limits | null;
   /** When the passport photo was kept, or null (#510). */
   passport_photo: string | null;
+  /** When their own photo was kept, or null (#1429). */
+  face_photo: string | null;
   /** How the guest said their stay was (#509). */
   feedback: { rating: string; note: string } | null;
   /** What therapists recorded after treatments, newest first (#508). */
@@ -279,6 +281,30 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
     if (!res?.ok) { toast.error(res ? await saveError(res, "The photo could not be removed.") : "The photo could not be removed."); return; }
     setPhotoOpen(false); load();
   };
+  // Their own face (#1429). Removed, it is still in hand for Undo.
+  const [faceOpen, setFaceOpen] = useState(false);
+  // Undo may be tapped with another patient's card open: only this one's is read again.
+  const showing = useRef(id); showing.current = id;
+  const putFace = async (patient: string, image: Blob) => {
+    const res = await fetch(`${API_BASE}/patients/${patient}/face-photo`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: image }).catch(() => null);
+    if (!res?.ok) { toast.error("The photo could not be kept. Try again."); return; }
+    toast.success("Photo kept"); if (showing.current === patient) load();
+  };
+  const keepFace = async (file: File) => {
+    if (!d) return;
+    const image = await squarePhoto(file).catch(() => null);
+    if (image) await putFace(d.id, image); else toast.error("That picture could not be opened. Try another.");
+  };
+  const dropFace = async () => {
+    if (!d) return;
+    const patient = d.id, url = `${API_BASE}/patients/${patient}/face-photo`;
+    const was = await fetch(url).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+    // Without the picture in hand there is no Undo, so it is not removed.
+    const res = was && await fetch(url, { method: "DELETE" }).catch(() => null);
+    if (!was || !res?.ok) { toast.error("The photo could not be removed. Try again."); return; }
+    setFaceOpen(false); load();
+    toast.success("Photo removed", { action: { label: "Undo", onClick: () => void putFace(patient, was) } });
+  };
   const [followUp, setFollowUp] = useState(false);
   useEffect(() => { if (startOn === 'followup' && d?.id === id && d?.follow_up) { setFollowUp(true); onStarted?.(); } }, [startOn, d?.id, d?.follow_up?.stay_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const markFollowUp = async (done: boolean) => {
@@ -325,9 +351,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
     <BottomSheet open={!!id} onOpenChange={(o) => { if (!o) onClose(); }} title={d?.name || 'Patient'}>
       {d ? (
         <div className="-mt-2">
-          <div className="text-sm text-muted-foreground">
+          <div className="flex items-center gap-3"><Face id={d.id} name={d.name} kept={d.face_photo} onOpen={() => setFaceOpen(true)} />
+          <div className="min-w-0 text-sm text-muted-foreground">
             {d.stay ? `${d.stay.on_site === false ? 'Day patient ·' : 'Staying'} ${stayRange(d.stay)}${d.stay.days > 1 ? ` · day ${d.stay.day} of ${d.stay.days}` : ''}${d.stay.accommodation?.room ? ` · ${d.stay.accommodation.room.name}` : ''}` : d.coming ? `Arrives ${soon(d.coming.start_date)} · leaves ${stayDay(d.coming.end_date)}` : d.last_stay ? `Stayed until ${stayDay(d.last_stay.end_date)}` : 'Not staying today'}
-          </div>
+          </div></div>
           {leavingSoon ? bar : null}
           {steps && !leavingSoon ? <div className="mt-3"><ChecklistBar label="Arrival" done={steps.filter((x) => x[1]).length} total={steps.length} missing={steps.filter((x) => !x[1]).map((x) => x[0])} onClick={() => setArrival(true)} /></div> : null}
           {/* The stay's dates and the diet first, above the days (decisions 2026-10-28-card-dates-first, 2026-10-27-card-diet-up): changing either needs no scroll. */}
@@ -452,6 +479,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
       <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it. On an Aadhaar card, cover the first eight digits before you take it."
         foot={<div className="grid gap-2"><PhotoChoice primary onPick={(f) => void keepPhoto(f)} />{d?.passport_photo ? <Btn kind="destructive" onClick={dropPhoto}>Remove it</Btn> : null}</div>}>
         {d?.passport_photo ? <PhotoImg id={d.id} kept={d.passport_photo} /> : null}
+      </BottomSheet>
+      <BottomSheet open={faceOpen && !!d} onOpenChange={setFaceOpen} title={`Photo · ${d?.name.split(' ')[0] ?? ''}`} note="So everyone at the desk greets the right person. It is never printed or on a private link."
+        foot={<div className="grid gap-2"><PhotoChoice primary={!d?.face_photo} onPick={(f) => void keepFace(f)} />{d?.face_photo ? <Btn kind="destructive" onClick={dropFace}>Remove it</Btn> : null}</div>}>
+        {d?.face_photo ? <Face large id={d.id} name={d.name} kept={d.face_photo} /> : null}
       </BottomSheet>
       <BottomSheet open={arrival && !!steps} onOpenChange={setArrival} title={`Arrival · ${d?.name.split(' ')[0] ?? ''}`} note="What a new patient needs. Nothing here blocks a booking.">
         <ListGroup>

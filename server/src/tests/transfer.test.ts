@@ -22,7 +22,7 @@ async function main() {
     const counts = async () => ({
       patients: await prisma.patient.count(), appointments: await prisma.appointment.count(), stays: await prisma.patientStay.count(),
       discharges: await prisma.patientStay.count({ where: { discharge: { not: Prisma.DbNull } } }), users: await prisma.user.count(),
-      sheets: await prisma.printedSheet.count(), photos: await prisma.patientPhoto.count(), settings: JSON.stringify((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.letterhead),
+      sheets: await prisma.printedSheet.count(), photos: await prisma.patientPhoto.count(), faces: await prisma.patientFace.count(), settings: JSON.stringify((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.letterhead),
     });
     await fetch(`${API_BASE}/daily-schedule-pdf?date=2030-06-03`, { headers: auth }); // one printed sheet, with bytes, in the file
     // A passport photo (#510): only a JPEG is taken, it reads back as sent, and it moves with the centre.
@@ -34,6 +34,16 @@ async function main() {
     assert.equal((await putPhoto(jpeg)).status, 200);
     assert.equal(Buffer.from(await (await fetch(photoUrl, { headers: auth })).arrayBuffer()).equals(jpeg), true, 'the photo reads back as sent');
     assert.equal((await fetch(photoUrl)).status, 401, 'signed out, no photo');
+    // The patient's own face (#1429), the same way; and it goes when the patient does.
+    const face = (id: string, init: RequestInit = {}, signedIn = true) => fetch(`${API_BASE}/patients/${id}/face-photo`, { ...init, headers: { ...(signedIn ? auth : {}), 'Content-Type': 'image/jpeg' } });
+    assert.equal((await face(someone.id, { method: 'PUT', body: 'not an image' })).status, 400, 'a face that is not a JPEG is refused');
+    assert.equal((await face(someone.id, { method: 'PUT', body: new Uint8Array(jpeg) }, false)).status, 401, 'signed out, no face kept');
+    assert.equal((await face(someone.id, { method: 'PUT', body: new Uint8Array(jpeg) })).status, 200);
+    assert.equal((await face(someone.id, {}, false)).status, 401, 'signed out, no face');
+    const gone = await prisma.patient.create({ data: { name: 'E2E Face', gender: 'female' } });
+    assert.equal((await face(gone.id, { method: 'PUT', body: new Uint8Array(jpeg) })).status, 200);
+    await prisma.patient.delete({ where: { id: gone.id } });
+    assert.equal(await prisma.patientFace.count({ where: { patient_id: gone.id } }), 0, 'the face goes with the patient');
     const before = await counts();
     const file = Buffer.from(await (await fetch(`${API_BASE}/settings/export`, { headers: auth })).arrayBuffer());
     const parsed = JSON.parse(gunzipSync(file).toString());
@@ -50,6 +60,8 @@ async function main() {
     const sheet = await prisma.printedSheet.findFirstOrThrow({ where: { date: '2030-06-03' } });
     assert.equal(Buffer.from(sheet.pdf).subarray(0, 4).toString(), '%PDF', 'a printed sheet came back as a PDF');
     assert.equal(Buffer.from(await (await fetch(photoUrl, { headers: auth })).arrayBuffer()).equals(jpeg), true, 'the photo came back with the centre');
+    assert.equal(Buffer.from(await (await face(someone.id)).arrayBuffer()).equals(jpeg), true, 'the face came back with the centre');
+    assert.equal((await face(someone.id, { method: 'DELETE' })).status, 200);
     assert.equal((await fetch(photoUrl, { method: 'DELETE', headers: auth })).status, 200);
     assert.equal((await fetch(photoUrl, { headers: auth })).status, 404, 'removed');
     assert.equal((await fetch(`${API_BASE}/settings/export`)).status, 401, 'signed out, nothing');
