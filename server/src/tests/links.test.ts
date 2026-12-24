@@ -88,7 +88,18 @@ try {
   assert.deepEqual(rec.vitals, { bp: '130/85' }, 'only the therapy\'s own vitals are kept');
   assert.equal(rec.room_ready, true);
   // Done (#522): the centre's clock when it was ticked, gone when unticked, never from a patient.
-  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true })).status, 200);
+  const early = await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true });
+  assert.deepEqual([early.status, (await early.json()).error], [409, 'This treatment is on Wed 13 Mar. Done can be ticked that day.'], 'not for a day still to come');
+  await prisma.appointment.update({ where: { id: mineA.id }, data: { scheduled_date: new Date('2020-03-11') } });
+  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { checklist: { 'Oil warmed': false } })).status, 200);
+  const empty = await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true });
+  assert.deepEqual([empty.status, (await empty.json()).error], [409, 'First tick "Oil warmed".'], 'nor while a required box is empty');
+  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { checklist: { 'Oil warmed': true }, done: true })).status, 200);
+  // A reading that cannot be is refused, an unusual one only until they say it is right.
+  for (const [bp, sure, want] of [['13080', true, 400], ['900/20', true, 400], ['85/50', undefined, 400], ['85/50', true, 200], ['130 85', undefined, 200]] as const)
+    assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { vitals: { bp }, ...(sure ? { sure } : {}) })).status, want, `BP ${bp}`);
+  assert.equal(((await prisma.appointment.findUnique({ where: { id: mineA.id } }))!.record as Record<string, any>).vitals.bp, '130/85', 'tidied');
+  await prisma.appointment.update({ where: { id: mineA.id }, data: { scheduled_date: new Date(DAY) } });
   const doneAt = ((await prisma.appointment.findUnique({ where: { id: mineA.id } }))!.record as Record<string, any>).done;
   assert.match(doneAt, /^\d\d:\d\d$/, 'done keeps the time');
   assert.equal((await (await call(`/public/link/${t}?date=${DAY}`)).json()).items.find((i: { id: string }) => i.id === mineA.id).done, doneAt, 'and the link reads it back');
