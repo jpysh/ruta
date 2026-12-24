@@ -14,7 +14,8 @@ import { staffWeek } from './staffWeek.js';
 import { linkLapsed, newLinkToken } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
 import { moveOffClosedDays, replanRoomDay, replanStaffDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
-import { applyCourseDiet, courseDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
+import { randomUUID } from 'node:crypto';
+import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
 import { centreClock, eventClashes, gives, outsideHours, type EventRow } from './availability.js';
@@ -2084,8 +2085,19 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7) }).parse(req.query);
   const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days });
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
-  res.json(plan);
+  const id = String(req.params.id);
+  // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
+  const [doctors, seen, who, diet] = await Promise.all([
+    prisma.staff.findMany({ where: { role: 'doctor', is_active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    prisma.appointment.findFirst({ where: { patient_id: id, scheduled_date: { lte: new Date(`${q.date}T00:00:00.000Z`) }, ...HAPPENING, Therapy: { is_consultation: true } }, orderBy: { scheduled_date: 'desc' }, select: { staff_id: true } }),
+    prisma.patient.findUnique({ where: { id }, select: { food_limits: true } }),
+    planDiet(id, plan.from, null, prisma),
+  ]);
+  const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
+  res.json({ ...plan, doctors, prescriber_id, diet: { now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
+/** The one line a booked plan keeps in the doctor's plan (#1428): the round shows it, and the next plan replaces it. */
+const BOOKED_PLAN = /^Booked plan: .*$/m;
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -2094,6 +2106,10 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     days: z.number().int().min(1).max(LONGEST_PLAN).default(7),
     // The days the admin was shown as having no free time and said to book without (#1428). Any other gap still refuses everything.
     leave_out: z.array(z.object({ therapy_id: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })).max(400).default([]),
+    // The diet that starts with it, the doctor who prescribed it, and the starter it came from (#1428).
+    diet_template_id: z.string().uuid().nullable().optional(),
+    prescriber_id: z.string().uuid().nullable().optional(),
+    name: z.string().trim().max(60).optional(),
   }).parse(req.body);
   const id = String(req.params.id);
   const sessions = Object.fromEntries(b.lines.filter((l) => l.sessions).map((l) => [l.from_therapy_id, l.sessions!]));
@@ -2118,26 +2134,75 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     ...plan.lines.flatMap((l) => l.sessions.map((s, i) => ({ ...s, therapy_id: l.therapy_id, session_number: i + 1, total_sessions: l.sessions.length }))),
     ...plan.reviews.map((x) => ({ ...x, session_number: 1, total_sessions: 1 })),
   ];
+  const ids = rows.map(() => randomUUID());
+  const template = b.diet_template_id ? await prisma.dietTemplate.findUnique({ where: { id: b.diet_template_id } }) : null;
+  if (b.diet_template_id && !template) { res.status(400).json({ message: 'Nothing was booked: that diet plan no longer exists.' }); return; }
+  const diet = await planDiet(id, plan.from, template?.id ?? null, prisma);
+  const dieted = !!diet.writes.length;
+  const doctor = b.prescriber_id ? await prisma.staff.findFirst({ where: { id: b.prescriber_id, role: 'doctor' } }) : null;
+  if (b.prescriber_id && !doctor) { res.status(400).json({ message: 'Nothing was booked: that doctor is no longer here.' }); return; }
+  // Prescribed and entered by (#1428): written where the doctor already reads, their plan on the round.
+  const was = plan.brief;
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  const booked = plan.lines.filter((l) => l.sessions.length).map((l) => `${l.therapy_name} ×${l.sessions.length}`).join(', ');
+  const line = doctor && booked ? `Booked plan: ${b.name ? `${b.name.replace(/\s+/g, ' ')}, ` : ''}${day(plan.from)} to ${day(plan.to)}. ${booked}.${dieted ? ` Diet: ${template!.name}.` : ''} Prescribed by ${doctor.name}, entered by ${req.user?.name || req.user?.email || 'the admin'} on ${day(centreClock(settings?.timezone || 'Asia/Kolkata').date)}.` : null;
+  const brief = !line ? was : was && BOOKED_PLAN.test(was) ? was.replace(BOOKED_PLAN, () => line) : [was, line].filter(Boolean).join('\n');
+  const undo_id = randomUUID();
   // ponytail: planned then written without a lock; a booking made in between is caught by nothing. Add a row lock if two admins ever book at once.
-  const made = await prisma.$transaction(rows.map(({ date, staff_name: _n, ...r }: typeof rows[number] & { staff_name?: string }) => prisma.appointment.create({
-    data: { patient_id: id, therapy_id: r.therapy_id, scheduled_date: new Date(`${date}T00:00:00.000Z`), start_time: r.start_time, duration_minutes: r.duration_minutes, staff_id: r.staff_id, co_staff_ids: r.co_staff_ids, room_id: r.room_id, session_number: r.session_number, total_sessions: r.total_sessions, status: 'confirmed', assignment_type: 'auto' },
-  })));
-  res.status(201).json({ ids: made.map((a) => a.id), count: made.length });
+  await prisma.$transaction([
+    ...rows.map(({ date, staff_name: _n, ...r }: typeof rows[number] & { staff_name?: string }, i) => prisma.appointment.create({
+      data: { id: ids[i], patient_id: id, therapy_id: r.therapy_id, scheduled_date: new Date(`${date}T00:00:00.000Z`), start_time: r.start_time, duration_minutes: r.duration_minutes, staff_id: r.staff_id, co_staff_ids: r.co_staff_ids, room_id: r.room_id, session_number: r.session_number, total_sessions: r.total_sessions, status: 'confirmed', assignment_type: 'auto' },
+    })),
+    ...diet.writes,
+    ...(line ? [prisma.patient.update({ where: { id }, data: { doctor_plan: brief } })] : []),
+    // What it takes to put everything back, kept here so Undo is one call however long the plan.
+    prisma.auditLog.create({ data: { id: undo_id, admin_id: req.user?.email || 'admin', action: 'stay_plan', entity_type: 'patient', entity_id: id, old_value: JSON.parse(JSON.stringify({ ids, date: plan.from, diet: dieted ? diet.previous : null, brief: line ? { was, now: brief } : null })), new_value: Prisma.JsonNull } }),
+  ]);
+  res.status(201).json({ ids, count: ids.length, undo_id, diet: dieted ? template!.name : null, diet_kept: !!template && diet.purification });
+});
+/** Undo a booked plan: its treatments, its diet and its line in the doctor's plan, all of it (#1428). */
+app.post('/patients/:id/next-week/undo', async (req: Request, res: Response) => {
+  const { undo_id } = z.object({ undo_id: z.string().uuid() }).parse(req.body);
+  const id = String(req.params.id);
+  const row = await prisma.auditLog.findUnique({ where: { id: undo_id } });
+  if (!row || row.action !== 'stay_plan' || row.entity_id !== id) { res.status(404).json({ error: 'Nothing to undo' }); return; }
+  const kept = row.old_value as unknown as { ids: string[]; date: string; diet: Parameters<typeof restoreDiet>[2] | null; brief: { was: string | null; now: string } | null };
+  const patient = await prisma.patient.findUnique({ where: { id }, select: { doctor_plan: true } });
+  if (kept.diet) await restoreDiet(id, kept.date, kept.diet, prisma);
+  await prisma.$transaction([
+    // A treatment already given stays on the record.
+    prisma.appointment.deleteMany({ where: { id: { in: kept.ids }, patient_id: id, status: 'confirmed' } }),
+    // The doctor may have written since: then their words stay.
+    ...(kept.brief && patient?.doctor_plan === kept.brief.now ? [prisma.patient.update({ where: { id }, data: { doctor_plan: kept.brief.was } })] : []),
+    prisma.auditLog.update({ where: { id: undo_id }, data: { action: 'stay_plan_undone' } }),
+  ]);
+  res.json({ ok: true });
 });
 
 /**
- * A first week by complaint until the centre saves its own (#1015): an admin adds the
- * therapies they offer, not the ailments they treat, so each default keeps only the
- * therapies this centre has, and one left with fewer than two is not offered.
+ * Starters by complaint or programme until the centre saves its own (#1015, #1428): an
+ * admin adds the therapies they offer, not the ailments they treat, so each default keeps
+ * only the therapies this centre has, and one left with fewer than two is not offered.
+ * One name can hold a week and a fortnight; the sheet picks by the plan's length. The day
+ * counts are drafts for the doctor to change. Never a Snehapana, Vamana, Virechana or
+ * enema course: the doctor sets those.
  */
-const DEFAULT_STARTERS: [string, [string, number][]][] = [
-  ['Stress and sleep', [['Abhyanga', 7], ['Shirodhara', 5], ['Padabhyanga', 2]]],
-  ['Back pain', [['Abhyanga', 5], ['Kati Vasti', 5], ['Elakizhi', 3]]],
-  ['Knees and joints', [['Abhyanga', 5], ['Janu Vasti', 5], ['Podikizhi', 3]]],
-  ['Eyes', [['Netra Tarpana', 5], ['Nasya', 5], ['Mukhabhyanga', 2]]],
+const SATTVIC = 'General sattvic plan';
+const DEFAULT_STARTERS: { name: string; days: number; diet?: string; lines: [string, number][] }[] = [
+  { name: 'Rejuvenation', days: 7, diet: SATTVIC, lines: [['Abhyanga', 7], ['Shirodhara', 4], ['Njavarakizhi', 3]] },
+  { name: 'Rejuvenation', days: 14, diet: SATTVIC, lines: [['Abhyanga', 14], ['Shirodhara', 7], ['Njavarakizhi', 7]] },
+  { name: 'Gentle detox', days: 7, diet: SATTVIC, lines: [['Abhyanga', 7], ['Bashpa Sweda', 5], ['Udvartana', 2]] },
+  { name: 'Gentle detox', days: 14, diet: SATTVIC, lines: [['Abhyanga', 14], ['Bashpa Sweda', 10], ['Udvartana', 4]] },
+  { name: 'Stress and sleep', days: 7, lines: [['Abhyanga', 7], ['Shirodhara', 5], ['Padabhyanga', 2]] },
+  { name: 'Back pain', days: 7, lines: [['Abhyanga', 5], ['Kati Vasti', 5], ['Elakizhi', 3]] },
+  { name: 'Weight', days: 14, diet: 'Weight and metabolism (sthaulya)', lines: [['Udvartana', 14], ['Bashpa Sweda', 10], ['Podikizhi', 4]] },
+  { name: 'Knees and joints', days: 7, lines: [['Abhyanga', 5], ['Janu Vasti', 5], ['Podikizhi', 3]] },
+  { name: 'Eyes', days: 7, lines: [['Netra Tarpana', 5], ['Nasya', 5], ['Mukhabhyanga', 2]] },
+  { name: 'Monsoon', days: 7, diet: SATTVIC, lines: [['Abhyanga', 7], ['Elakizhi', 4], ['Shirodhara', 3]] },
+  { name: 'Monsoon', days: 14, diet: SATTVIC, lines: [['Abhyanga', 14], ['Elakizhi', 7], ['Pizhichil', 7]] },
 ];
 app.get('/starter-courses', async (_req: Request, res: Response) => {
-  const [settings, therapies, staff, rooms] = await Promise.all([prisma.settings.findUnique({ where: { id: 'singleton' } }), prisma.therapy.findMany({ where: { is_active: true } }), prisma.staff.findMany({ where: { is_active: true } }), prisma.therapyRoom.findMany({ where: { is_active: true } })]);
+  const [settings, diets, therapies, staff, rooms] = await Promise.all([prisma.settings.findUnique({ where: { id: 'singleton' } }), prisma.dietTemplate.findMany({ where: { is_active: true }, select: { id: true, name: true } }), prisma.therapy.findMany({ where: { is_active: true } }), prisma.staff.findMany({ where: { is_active: true } }), prisma.therapyRoom.findMany({ where: { is_active: true } })]);
   // A starter the centre cannot give stays listed with every reason, so the admin sees what to add (#1022).
   const why = (id: string) => {
     const t = therapies.find((x) => x.id === id)!;
@@ -2146,17 +2211,17 @@ app.get('/starter-courses', async (_req: Request, res: Response) => {
     if (!rooms.some((r) => t.required_amenities.every((a) => r.amenities.includes(a)))) out.push(`${t.name} needs a room${t.required_amenities.length ? ` with ${t.required_amenities.map((a) => a.replace(/_/g, ' ')).join(' and ')}` : ''}`);
     return out;
   };
-  const saved = settings?.starter_courses as { name: string; lines: { therapy_id: string; sessions: number }[] }[] | null | undefined;
-  // A therapy retired since a starter was saved drops out of it.
+  const saved = settings?.starter_courses as { name: string; days?: number; diet_template_id?: string | null; lines: { therapy_id: string; sessions: number }[] }[] | null | undefined;
+  // One saved before lengths and diets (#1428) is a week with no diet. A therapy or diet retired since drops out of it.
   const courses = saved
-    ? saved.map((c) => ({ ...c, lines: c.lines.filter((l) => therapies.some((t) => t.id === l.therapy_id)) }))
-    : DEFAULT_STARTERS.map(([name, lines]) => ({ name, lines: lines.flatMap(([n, sessions]) => { const t = therapies.find((x) => x.name.toLowerCase() === n.toLowerCase()); return t ? [{ therapy_id: t.id, sessions }] : []; }) })).filter((c) => c.lines.length >= 2);
+    ? saved.map((c) => ({ ...c, days: c.days ?? 7, diet_template_id: diets.find((d) => d.id === c.diet_template_id)?.id ?? null, example: false, lines: c.lines.filter((l) => therapies.some((t) => t.id === l.therapy_id)) }))
+    : DEFAULT_STARTERS.map(({ name, days, diet, lines }) => ({ name, days, diet_template_id: diets.find((d) => d.name === diet)?.id ?? null, example: true, lines: lines.flatMap(([n, sessions]) => { const t = therapies.find((x) => x.name.toLowerCase() === n.toLowerCase()); return t ? [{ therapy_id: t.id, sessions }] : []; }) })).filter((c) => c.lines.length >= 2);
   res.json(courses.filter((c) => c.lines.length).map((c) => ({ ...c, blocked: [...new Set(c.lines.flatMap((l) => why(l.therapy_id)))] })));
 });
 
-/** The starter courses offered for a new guest's first week (#984), replaced whole. */
+/** The starter courses offered for a new guest (#984), replaced whole. */
 app.put('/starter-courses', requireAdmin, async (req: Request, res: Response) => {
-  const courses = z.array(z.object({ name: z.string().trim().min(1).max(60), lines: z.array(z.object({ therapy_id: z.string().uuid(), sessions: z.number().int().min(1).max(14) })).min(1).max(12) })).max(20).parse(req.body);
+  const courses = z.array(z.object({ name: z.string().trim().min(1).max(60), days: z.union([z.literal(7), z.literal(14), z.literal(21), z.literal(28)]).default(7), diet_template_id: z.string().uuid().nullable().default(null), lines: z.array(z.object({ therapy_id: z.string().uuid(), sessions: z.number().int().min(1).max(LONGEST_PLAN) })).min(1).max(12) })).max(40).parse(req.body);
   await prisma.settings.update({ where: { id: 'singleton' }, data: { starter_courses: courses } });
   res.json(courses);
 });

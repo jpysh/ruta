@@ -157,7 +157,7 @@ Format: **Outcome** · **Trigger** · **First view** · **Wow** · **Fix** (the 
 
 **4. s4 Book or move a treatment.** Outcome: The patient has a treatment at a free time, and I stayed in control. Trigger: Doctor's round, a guest's request. First view: One sheet, search at the bottom, five suggestions. Wow: Returning patient in 4 taps, nothing typed. Fix: None.
 
-**5. s5 Review a patient's week and plan the next.** Outcome: After the review, next week is booked and no day is empty by accident. Trigger: Weekly review, per patient. First view: Next days and the doctor's note on the card. Wow: Card, Plan next week, Book all: 3 taps for 7 days. Fix: #420 a starting week on day 1.
+**5. s5 Review a patient's week and plan the next.** Outcome: After the review, next week is booked and no day is empty by accident. Trigger: Weekly review, per patient. First view: Next days and the doctor's note on the card. Wow: Card, Plan next week, Book all: 3 taps for 7 days. Whole stay: Plan next week, Whole stay, a starter, Book all: 4 taps for up to 28 days (#1428). Fix: #420 a starting week on day 1.
 
 **6. s6 Share the day with staff by private link and WhatsApp.** Outcome: Each therapist knows their day without calling the office. Trigger: Morning and after any change. First view: Team row, Share link. Wow: One tap to send; the link always shows the current day. Fix: #413 Send on WhatsApp and Copy link.
 
