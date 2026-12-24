@@ -58,6 +58,20 @@ test('an Excel file is read: its title skipped, its dates as days, and a row wit
   await expect(sheet.getByText('Man · 20 Jan 2040 – 30 Jan 2040 · +91 98100 00001')).toBeVisible();
   await expect(sheet.getByText('Guest list January')).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Fix the rows in red first' })).toBeDisabled();
+  // The red row comes first, in sight on a phone; the others keep the file's order.
+  const names = () => sheet.getByRole('button', { name: /^(Change|Done) / }).evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')!.replace(/^\w+ /, '')));
+  const [red, ...good] = await names();
+  expect(good).toHaveLength(2);
+  await expect(sheet.getByRole('button', { name: 'Leave out' })).toBeInViewport();
+  // A row made red by a change, and one put right, both stay where they are.
+  await sheet.getByRole('button', { name: `Change ${good[1]}` }).click();
+  const leaving = sheet.getByLabel(`${good[1]} leaving`), was = await leaving.inputValue();
+  await leaving.fill('2040-01-01');
+  await expect(sheet.getByText('2 to fix')).toBeVisible();
+  expect(await names()).toEqual([red, ...good]);
+  await leaving.fill(was);
+  await expect(sheet.getByText('1 to fix')).toBeVisible();
+  await sheet.getByRole('button', { name: `Done ${good[1]}` }).click();
   await sheet.getByRole('button', { name: 'Leave out' }).click();
   await expect(sheet.getByRole('button', { name: 'Add 2 patients' })).toBeEnabled();
   // A stray tap keeps the list; Discard ends it.
@@ -72,6 +86,8 @@ test('an Excel file is read: its title skipped, its dates as days, and a row wit
 });
 
 test('a passport photo fills the form, turned any way, and nothing is saved until Add; a photo of a list becomes rows', async ({ page }) => {
+  // Four pictures are read, one of them eight times over: more than 30 s on a busy machine.
+  test.slow();
   const many = await openMany(page);
   await many.getByLabel('Choose a photo or file').setInputFiles('server/src/tests/pictures/list.jpg');
   for (const name of ['Anna Kurz', 'Om Prakash', 'Grace Okafor', 'Jose Lopez']) await expect(many.getByText(name, { exact: true })).toBeVisible({ timeout: 20000 });

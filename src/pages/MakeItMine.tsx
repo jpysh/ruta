@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, plural, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
-import { FromFile, ResidentRows, checkResidents, type Resident } from "@/components/ResidentImport";
+import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
 
 type Sex = "" | "female" | "male";
 type Named = { name: string; gender: Sex };
@@ -63,7 +63,7 @@ export default function MakeItMine() {
   const [sheet, setSheet] = useState<Resident[]>([]);
   const readResidents = async (text: string, file = false) => {
     setResidentsText(text);
-    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(await checkResidents(text)); } else { setSheet([]); setResidents(names(text, residents, false)); }
+    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(redFirst(await checkResidents(text))); } else { setSheet([]); setResidents(names(text, residents, false)); }
   };
 
   useEffect(() => {
