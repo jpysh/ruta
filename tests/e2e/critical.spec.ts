@@ -478,7 +478,8 @@ test('Opening hours offers India\'s public holidays, and a seeded centre is alre
   await activePanel(page).getByRole('button', { name: /^Opening hours/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Centre closed days/ }).click();
   const sheet = page.getByRole('dialog').last();
-  await expect(sheet.getByText('Every public holiday ahead is already a closed day.')).toBeVisible({ timeout: 15000 });
+  // The seed keeps today and tomorrow open, so a holiday on either is still offered (#1417).
+  await expect(sheet.getByText('Every public holiday ahead is already a closed day.').or(sheet.getByRole('button', { name: /^Close on [12] public holidays?$/ }))).toBeVisible({ timeout: 15000 });
   // A day of the centre's own is added, listed, and opened again from the same sheet (#709).
   await sheet.getByRole('button', { name: /^Close another day/ }).click();
   await page.getByRole('dialog').last().getByLabel('From', { exact: true }).fill('2030-03-04');

@@ -481,7 +481,7 @@ export const ErrorLine = ({ text, retry }: { text: string; retry?: () => void })
  * search field (`SearchField`, in the sheet's foot, at the bottom above the keyboard)
  * filters everyone. Choosing one fills the rest in place.
  */
-export function WhoPicker<T extends { id: string; name: string; note?: string }>({ groups, all, q, chosen, onChoose, onAdd }: { groups: { title: string; list: T[] }[]; all: T[]; q: string; chosen: string | null; onChoose: (p: T) => void; /** When nobody matches: the typed name as a new patient (#330). */ onAdd?: (name: string) => void }) {
+export function WhoPicker<T extends { id: string; name: string; note?: string }>({ groups, all, q, chosen, onChoose, onAdd }: { groups: { title: string; list: T[] }[]; all: T[]; q: string; chosen: string | null; onChoose: (p: T) => void; /** When nobody matches, the typed name as a new patient (#330); with nobody staying, a blank one (#1413). */ onAdd?: (name: string) => void }) {
   const ql = q.trim().toLowerCase();
   const row = (p: T) => <Row key={p.id} title={p.name} facts={p.note} trailing={chosen === p.id ? "✓" : undefined} onClick={() => onChoose(p)} />;
   if (ql) {
@@ -490,7 +490,7 @@ export function WhoPicker<T extends { id: string; name: string; note?: string }>
     return <ListGroup title="Matches">{list.length ? list.map(row) : <Empty text="No one found." />}</ListGroup>;
   }
   const shown = groups.filter((g) => g.list.length);
-  return <div>{shown.length ? shown.map((g) => <ListGroup key={g.title} title={g.title} count={g.list.length}>{g.list.map(row)}</ListGroup>) : <Empty text="No one is staying on this day." />}</div>;
+  return <div>{shown.length ? shown.map((g) => <ListGroup key={g.title} title={g.title} count={g.list.length}>{g.list.map(row)}</ListGroup>) : <><Empty text="No one is staying on this day." />{onAdd ? <ListGroup><Row title="Add a new patient" trailing="+" onClick={() => onAdd("")} /></ListGroup> : null}</>}</div>;
 }
 
 /** The field at the bottom of a sheet, above the keyboard: the same box as Search in the bar. */
