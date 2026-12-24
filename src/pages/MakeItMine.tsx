@@ -6,6 +6,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
 import { previewWords, inWords } from '@/lib/words';
+import { stayDays } from '@/pages/tabs/shared';
 
 type Sex = "" | "female" | "male";
 type Named = { name: string; gender: Sex };
@@ -129,7 +130,7 @@ export default function MakeItMine() {
       });
       if (!res.ok) { toast.error((await res.json().catch(() => ({})))?.error || "Your centre was not saved. Try again."); return; }
       // Each resident through the same door as one added by hand, so the consultation passes the same checks.
-      const tomorrow = centreDay(tz, 1), leaving = centreDay(tz, 14);
+      const tomorrow = centreDay(tz, 1), leaving = centreDay(tz, treats ? 14 : 7);
       let booked = 0, added = 0;
       const list = sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving, phone: "" }));
       for (const p of list) {
@@ -210,7 +211,7 @@ export default function MakeItMine() {
             note={fresh.length ? `Adds ${fresh.join(", ")}: an hour each, in any room. Change either in Therapies.` : "Copied from WhatsApp or a spreadsheet."} />
           </> : null}
           {offered.length ? <Group label="Classes and meals you run (optional)" note="Tick what your day has. The hours and who leads them are in Classes and events.">
-            {offered.map((c) => <Tick key={c.name} label={`${c.name}, ${c.start} to ${c.end}`} on={classes.includes(c.name)} set={(on) => setClasses((all) => (on ? [...all, c.name] : all.filter((n) => n !== c.name)))} />)}
+            {offered.map((c) => <Tick key={c.name} label={`${c.name}, ${c.start} to ${c.end}${c.stay ? ` · ${stayDays(...c.stay).replace(/^[LD]/, (x) => x.toLowerCase())}` : ""}`} on={classes.includes(c.name)} set={(on) => setClasses((all) => (on ? [...all, c.name] : all.filter((n) => n !== c.name)))} />)}
           </Group> : null}
           {foot(kitOk, "Continue", 1, !treats ? "Name the consultation room." : seen ? "Name the consultation room, and keep at least one treatment room and one therapy." : "Keep at least one treatment room and one therapy.")}
         </form>
@@ -219,7 +220,7 @@ export default function MakeItMine() {
       {step === 3 && (
         <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
           <Area label={inWords("Patients")} rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
-            note={`Each gets ${seen ? "a consultation tomorrow and " : ""}a two-week stay; change ${seen ? "either" : "it"} on their card. Lines with dates keep their own.`}
+            note={`Each gets ${seen ? "a consultation tomorrow and " : ""}a ${treats ? "two-week" : "week's"} stay; change ${seen ? "either" : "it"} on their card. Lines with dates keep their own.`}
             onChange={(e) => void readResidents(e.target.value)} />
           <FromFile onText={(t) => readResidents(t, true)} />
           {sheet.length ? <ResidentRows rows={sheet} set={setSheet} /> : <WhoIs people={residents} set={setResidents} />}

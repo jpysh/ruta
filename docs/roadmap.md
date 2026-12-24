@@ -6,9 +6,7 @@ finishes a line. Last reviewed 24 Dec 2026.
 **Aim:** the easiest phone app for running a residential wellness centre: admin, therapist, doctor and guest, without training.
 
 ## Now
-| Work | Where |
-|---|---|
-| Classes by day of stay, and a yoga and meditation pack | Programmes, below |
+Nothing in flight.
 
 ## Next, in order
 1. **Small faults seen in walks.** Printed paper takes 22 to 33 seconds to read when the photo is noisy.
@@ -16,7 +14,7 @@ finishes a line. Last reviewed 24 Dec 2026.
    nor mark the move; "Co-therapist not here" is listed last on the admin's day; a room is a bare name ("Ganesha"); a
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
-2. **Programmes:** classes by day of stay, for yoga, surf, fitness, sleep and silent retreats ([decision](design/decisions/2026-12-24-programmes.md)).
+2. **Programmes:** a group's own timetable, copied from an earlier group ([decision](design/decisions/2026-12-24-programmes.md)).
 3. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
    button that follows the stage.
 4. **Lighter days** as well as pausing; treatments given against promised.

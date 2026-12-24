@@ -4,7 +4,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import PageHead from "@/components/PageHead";
 import { DateRow, Days, dayText, Dropdown, Empty, ListGroup, plural, Row, Seg, SheetFoot, Text, TimeList, timesBetween, Group } from "@/components/kit";
-import { API_TOKEN, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
+import { API_TOKEN, stayDay, stayDays, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
 import { inWords } from '@/lib/words';
 
 /**
@@ -27,11 +27,10 @@ type Form = {
 const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", from_day: 1, to_day: 1, until: "", staff_ids: [], room_id: "", is_optional: false });
 
 const STAY_DAYS = [...Array.from({ length: 30 }, (_, i) => i + 1), -2, -1];
-const stayDay = (n: number) => (n === 1 ? "Day 1, arrival" : n === -1 ? "Last day" : n === -2 ? "Last but one" : n < 0 ? `${-n - 1} days before the last` : `Day ${n}`);
 /** Where a day of the stay falls, for order: the ones counted from the end come after. */
 const place = (n: number) => (n > 0 ? n : 1000 + n);
 const daysOf = (ev: ApiProgramEvent) => {
-  if (ev.from_day) return ev.to_day && ev.to_day !== ev.from_day ? `${ev.from_day === 1 ? "Day 1" : stayDay(ev.from_day)} to ${stayDay(ev.to_day).replace(/^Last/, "the last")}` : stayDay(ev.from_day);
+  if (ev.from_day) return stayDays(ev.from_day, ev.to_day);
   const d = ev.weekdays || [];
   if (ev.recurrence !== "weekly" || d.length === 0) {
     const on = ev.date || ev.start_date;

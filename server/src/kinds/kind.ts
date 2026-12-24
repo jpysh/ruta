@@ -16,7 +16,11 @@ export type StarterDiet = Meals & { name: string; description: string; purpose?:
 export type Starter = { name: string; days: number; diet?: string; lines: [string, number][] };
 
 /** Weekly, every day unless `days` names them. An optional one may be missed for a treatment. */
-export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
+export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[];
+  /** First and last day of stay instead of every day: 1 is arrival, -1 the last day. */
+  stay?: [number, number];
+  /** A room of this kind's list. */
+  room?: string };
 
 /** Guests have their own treatments; a doctor sees guests; someone checks every guest each morning. */
 export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean; morning_check: boolean };

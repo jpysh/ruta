@@ -167,7 +167,7 @@ settingsRouter.put('/setup-reviewed', requireAdmin, async (req: Request, res: Re
 /** The kinds of centre to pick from (#1453), each with what Make it mine lists for it. */
 settingsRouter.get('/kinds', async (_req: Request, res: Response) => {
   res.json(Object.entries(KINDS).map(([id, k]) => ({
-    id, label: k.label, ...k.facts, ...k.words, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
+    id, label: k.label, ...k.facts, ...k.words, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end, stay }) => ({ name, start, end, stay })),
     therapies: k.therapies.filter((t) => !t.consultation).map((t) => ({ name: t.name, common: k.common.includes(t.name) })),
   })));
 });

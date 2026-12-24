@@ -5,9 +5,10 @@ import { ayurveda } from './ayurveda.js';
 import { fasting } from './fasting.js';
 import { naturopathy } from './naturopathy.js';
 import { spa } from './spa.js';
+import { yoga } from './yoga.js';
 import type { Kind, StarterDiet } from './kind.js';
 
-export const KINDS = { ayurveda, naturopathy, spa, fasting } satisfies Record<string, Kind>;
+export const KINDS = { ayurveda, naturopathy, spa, fasting, yoga } satisfies Record<string, Kind>;
 export type KindId = keyof typeof KINDS;
 export const KIND_IDS = Object.keys(KINDS) as [KindId, ...KindId[]];
 /** The example centre every install opens on. */
