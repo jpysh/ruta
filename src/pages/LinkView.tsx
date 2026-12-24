@@ -13,6 +13,7 @@ import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, Full
 import { checkReading, notDoneYet } from "../../server/src/readings";
 import { MorningCheck } from "@/components/MorningCheck";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
+import { inWords } from '@/lib/words';
 
 type Check = { text: string; required: boolean; done: boolean };
 type Item = {
@@ -33,7 +34,7 @@ type Said = { kind: string; note?: string | null; appointment_id: string | null;
 type Day = { morning_check?: boolean; said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null }[]; items: Item[] };
 
 const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weight (kg)", temp: "Temperature", spo2: "SpO₂", sugar: "Blood sugar" };
-const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", "Co-therapist not here"], ["patient_absent", "Patient not here"], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
+const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", inWords("Co-therapist not here")], ["patient_absent", inWords("Patient not here")], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 /** A guest's own page: when they leave, told before they arrive, and what the centre wrote for them around a treatment. */
@@ -381,8 +382,8 @@ export default function LinkView() {
       {day.meals?.length ? <ListGroup title="Meals">{day.meals.map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null}
 
       {isDoctor && leaving.length ? (
-        <section className="mt-2" aria-label="Discharge summaries">
-          <ListGroup title="Discharge summaries" count={leaving.length}>
+        <section className="mt-2" aria-label={inWords("Discharge summaries")}>
+          <ListGroup title={inWords("Discharge summaries")} count={leaving.length}>
             {leaving.map((l) => <Row key={l.stay_id} title={l.name} facts={`Leaves ${dayText(l.to)}`} trailing={l.final ? "Final" : l.saved ? "Draft" : "To write"} onClick={() => openDischarge(l.stay_id)} />)}
           </ListGroup>
         </section>
@@ -392,7 +393,7 @@ export default function LinkView() {
         note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
           {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
-          {sick(seeing) ? <div className="grid gap-2">{toldAll(seeing).map((u, i) => <Callout key={i} tone="alert" title={toldLine(u)}>{u.kind === "reading" ? "Unusual. The therapist confirmed it." : u.note}</Callout>)}</div> : null}
+          {sick(seeing) ? <div className="grid gap-2">{toldAll(seeing).map((u, i) => <Callout key={i} tone="alert" title={toldLine(u)}>{u.kind === "reading" ? inWords("Unusual. The therapist confirmed it.") : u.note}</Callout>)}</div> : null}
           {seeing.booked_plan ? <Callout tone="notice" title={`Booked by the centre ${dayText(seeing.booked_plan.on)}, since a doctor last saw them`}>{seeing.booked_plan.text.replace(/^Booked plan: /, "")}</Callout> : null}
           <ListGroup><TextRow label={seeing.last ? `Last note · ${dayText(seeing.last.date)}` : "Last note"} faint={!seeing.last}>{seeing.last?.note || "No note yet: a first review."}</TextRow></ListGroup>
           {seeing.facts ? (
@@ -417,7 +418,7 @@ export default function LinkView() {
         </>) : null}
       </BottomSheet>
 
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={`Discharge summary · ${discharge?.name ?? ""}`}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
       </BottomSheet>
 

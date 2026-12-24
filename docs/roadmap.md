@@ -9,7 +9,6 @@ finishes a line. Last reviewed 24 Dec 2026.
 | Work | Where |
 |---|---|
 | Everyday faults: ID numbers, letterhead, shorter therapist sheets | line 1 below |
-| Spa pack and the centre's own words | line 3 below |
 | Starter packs, naturopathy first | #1453, [decision](design/decisions/2026-12-24-centre-kinds.md) |
 
 ## Next, in order
@@ -20,14 +19,12 @@ finishes a line. Last reviewed 24 Dec 2026.
    nor mark the move; "Co-therapist not here" is listed last on the admin's day; a room is a bare name ("Ganesha"); a
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
-2. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
-   letterhead, first setup, discharge medicines and the shared link's title.
-3. **Programmes:** classes by day of stay, for yoga, surf, fitness, sleep and silent retreats ([decision](design/decisions/2026-12-24-programmes.md)).
+2. **Programmes:** classes by day of stay, for yoga, surf, fitness, sleep and silent retreats ([decision](design/decisions/2026-12-24-programmes.md)).
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
-4. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
+3. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
    button that follows the stage.
-5. **Lighter days** as well as pausing; treatments given against promised.
+4. **Lighter days** as well as pausing; treatments given against promised.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.
