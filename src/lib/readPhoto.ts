@@ -55,6 +55,35 @@ export async function readList(file: File): Promise<string> {
   return best.good ? best.text : "";
 }
 
+/**
+ * A table's ruled lines painted over (#1428): Tesseract reads a ruled row as one picture and drops its words. A stroke of a
+ * letter is short, so only a dark run longer than any letter goes, across and down.
+ */
+async function unruled(photo: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(photo), { width: w, height: h } = bmp;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0);
+  const img = g.getImageData(0, 0, w, h), px = img.data, T = 32, tw = Math.ceil(w / T);
+  const grey = new Uint8Array(w * h), sum = new Float64Array(tw * Math.ceil(h / T)), count = new Uint32Array(sum.length);
+  const tile = (i: number) => Math.floor(Math.floor(i / w) / T) * tw + Math.floor((i % w) / T);
+  for (let i = 0; i < grey.length; i++) { grey[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10; const t = tile(i); sum[t] += grey[i]; count[t]++; }
+  // Dark against its own neighbourhood, so a shadow across the page is not a line.
+  const paper = (i: number) => { const t = tile(i); return sum[t] / count[t]; };
+  const dark = (i: number) => grey[i] < paper(i) * 0.82;
+  const gone = new Uint8Array(w * h);
+  const sweep = (lines: number, length: number, at: (l: number, k: number) => number, longest: number) => {
+    for (let l = 0; l < lines; l++) for (let k = 0, run = 0; k <= length; k++) {
+      if (k < length && dark(at(l, k))) { run++; continue; }
+      if (run > longest) for (let j = k - run; j < k; j++) gone[at(l, j)] = 1;
+      run = 0;
+    }
+  };
+  sweep(h, w, (y, x) => y * w + x, 110); sweep(w, h, (x, y) => y * w + x, 70);
+  for (let i = 0; i < gone.length; i++) if (gone[i]) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.min(255, paper(i) * 1.05);
+  g.putImageData(img, 0, 0);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", 0.9));
+}
+
 /** What a printed prescription says (#1428): only what was read twice the same; the rest as it was printed. */
 export type PaperRead = { days: number | null; lines: { therapy_id: string; sessions: number; text: string }[]; diet_template_id: string | null; unread: string[]; /** A name on the paper that is not this patient's. */ not_theirs: string | null };
 
@@ -67,7 +96,7 @@ export async function readPrescription(patientId: string, file: Blob): Promise<P
   let best: PaperRead | null = null;
   // Held a little askew, then on its side: only until one way reads, so handwriting is given up on in a few seconds.
   for (const turn of [0, 2, -2, 90, 270, 180]) {
-    const r = await ask(await turned(bmp, turn, 2200));
+    const r = await ask(await unruled(await turned(bmp, turn, 2200)));
     if (some(r) && (!best || r.lines.length > best.lines.length)) best = r;
     if (best && (!best.unread.length || turn === -2 || Math.abs(turn) > 5)) break;
   }

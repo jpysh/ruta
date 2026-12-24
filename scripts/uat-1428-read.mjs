@@ -1,6 +1,8 @@
 // node scripts/uat-1428-read.mjs — made-up printed prescriptions in different layouts, photographed badly, and how many of their lines
 // the reader gets right, leaves blank or gets wrong (#1428). A wrong line is worse than a blank one. E2E_BASE_URL picks the stack.
 import { chromium } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 const APP = process.env.E2E_BASE_URL || 'http://localhost:8080';
 const api = async (method, path, body, token) => { const r = await fetch(`${APP}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) }); return r.json(); };
 const { token } = await api('POST', '/auth/login', { email: 'admin@example.com', password: 'demo1234' });
@@ -25,43 +27,37 @@ const PAPERS = [
   ['tilted, blurred and shadowed', 'Arial', `${head()}<p>1) Abhyangam x 10 days</p><p>2) Njavarakizhi x 7 days</p><p>3) Shirovasti x 3 days</p>${sign}`, { Abhyanga: 10, Njavarakizhi: 7, Shirovasti: 3 }, null, { turn: 3, blur: 1, shadow: 1 }],
   ['a handwriting font', 'Bradley Hand, Brush Script MT, cursive', `<p>Abhyanga 7 days</p><p>Shirodhara 5 days</p><p>Kati basti 3 days</p>`, { Abhyanga: 7, Shirodhara: 5, 'Kati Vasti': 3 }, null, { turn: 2 }, 0],
 ];
+const code = stripTypeScriptTypes(readFileSync('src/lib/readPhoto.ts', 'utf8')).replace(/^import .*$/m, `const API_BASE = '${APP}/api';`);
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 const sum = { right: 0, blank: 0, wrong: 0 }; let traps = 0;
 try {
   const p = await b.newPage({ viewport: { width: 820, height: 1160 }, deviceScaleFactor: 2.5 });
   const web = await b.newPage(); await web.goto(APP);
+  await web.evaluate((t) => { const real = window.fetch; window.fetch = (u, o = {}) => real(u, { ...o, headers: { ...o.headers, Authorization: `Bearer ${t}` } }); }, token);
   for (const [name, font, html, want, diet, bad, blanks] of PAPERS) {
     await p.setContent(`<body style="margin:0;background:#6b5a48"><div style="background:#fbfaf4;margin:${bad.far ? '180px 160px' : '40px'};padding:40px;font:21px ${font};${bad.turn && Math.abs(bad.turn) < 10 ? `transform:rotate(${bad.turn}deg);` : ''}${bad.blur ? 'filter:blur(0.7px);' : ''}">${html}</div>${bad.shadow ? '<div style="position:fixed;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(0,0,0,.45) 60%)"></div>' : ''}`);
     const clean = (await p.screenshot({ type: 'jpeg', quality: 80 })).toString('base64');
-    // As the phone does it (src/lib/readPhoto.ts): turned and shrunk on a canvas, asked again at another angle.
+    // The app's own code (src/lib/readPhoto.ts) reads it, in a browser, as on the phone.
     const t0 = Date.now();
-    const r = await web.evaluate(async ({ clean, noise, side, url, token }) => {
-      const bin = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
-      let bmp = await createImageBitmap(new Blob([bin], { type: 'image/jpeg' }));
-      const draw = (img, angle, longest, grain) => {
-        const k = Math.min(1, longest / Math.max(img.width, img.height)), w = img.width * k, h = img.height * k, a = (angle * Math.PI) / 180, s = Math.abs(Math.sin(a)), o = Math.abs(Math.cos(a));
-        const c = document.createElement('canvas'); c.width = Math.round(w * o + h * s); c.height = Math.round(w * s + h * o);
-        const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(a); g.drawImage(img, -w / 2, -h / 2, w, h);
-        if (grain) { g.resetTransform(); const d = g.getImageData(0, 0, c.width, c.height); let seed = 7; for (let i = 0; i < d.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const n = (seed / 2147483647 - 0.5) * 70; for (const j of [0, 1, 2]) d.data[i + j] += n; } g.putImageData(d, 0, 0); }
-        return c;
-      };
-      if (noise || side) bmp = await createImageBitmap(draw(bmp, side || 0, 4000, noise));
-      let best = null; let asks = 0;
-      for (const turn of [0, 2, -2, 90, 270, 180]) {
-        const body = await new Promise((ok) => draw(bmp, turn, 2200).toBlob(ok, 'image/jpeg', 0.85));
-        const got = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${token}` }, body })).json(); asks++;
-        if (got.lines.length + got.unread.length && (!best || got.lines.length > best.lines.length)) best = got;
-        if (best && (!best.unread.length || turn === -2 || Math.abs(turn) > 5)) break;
+    const r = await web.evaluate(async ({ clean, noise, side, id, code }) => {
+      window.lib ??= await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+      let photo = new Blob([Uint8Array.from(atob(clean), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+      if (side) photo = await window.lib.turned(await createImageBitmap(photo), side, 4000);
+      if (noise) {
+        const bmp = await createImageBitmap(photo), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); const d = g.getImageData(0, 0, c.width, c.height);
+        let seed = 7; for (let i = 0; i < d.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const n = (seed / 2147483647 - 0.5) * 70; for (const j of [0, 1, 2]) d.data[i + j] += n; }
+        g.putImageData(d, 0, 0); photo = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
       }
-      return { ...(best ?? { lines: [], unread: [], diet_template_id: null }), asks };
-    }, { clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, url: `${APP}/api/patients/${made.id}/prescriptions/read`, token });
+      return (await window.lib.readPrescription(id, photo)) ?? { lines: [], unread: [], diet_template_id: null };
+    }, { clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, id: made.id, code });
     const got = Object.fromEntries(r.lines.map((l) => [therapies.find((t) => t.id === l.therapy_id).name, l.sessions]));
     const gotDiet = diets.find((d) => d.id === r.diet_template_id)?.name ?? null;
     const right = Object.entries(want).filter(([t, n]) => got[t] === n).length + (diet && gotDiet === diet ? 1 : 0);
     const wrong = Object.entries(got).filter(([t, n]) => want[t] !== n).length + (gotDiet && gotDiet !== diet ? 1 : 0);
     const all = Object.keys(want).length + (diet ? 1 : 0);
     sum.right += right; sum.wrong += wrong; sum.blank += all - right; traps += blanks ?? 0;
-    console.log(`${name}: ${right} of ${all} right, ${all - right} blank, ${wrong} wrong · ${r.asks} looks, ${((Date.now() - t0) / 1000).toFixed(1)} s${r.not_theirs ? ` · names ${r.not_theirs}` : ''}${r.unread.length ? ` · left for a person: ${r.unread.join(' | ')}` : ''}${wrong || right < all ? ` · got ${JSON.stringify(got)}` : ''}`);
+    console.log(`${name}: ${right} of ${all} right, ${all - right} blank, ${wrong} wrong · ${((Date.now() - t0) / 1000).toFixed(1)} s${r.not_theirs ? ` · names ${r.not_theirs}` : ''}${r.unread.length ? ` · left for a person: ${r.unread.join(' | ')}` : ''}${wrong || right < all ? ` · got ${JSON.stringify(got)}` : ''}`);
   }
   console.log('TOTAL', JSON.stringify(sum), '| lines that must stay blank:', traps);
 } finally { await b.close(); await api('POST', `/patients/${made.id}/remove`, {}, token); }

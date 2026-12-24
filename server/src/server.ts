@@ -1424,8 +1424,8 @@ app.get('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: R
 app.post('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: Response) => {
   const { stay } = z.object({ stay: z.string().uuid() }).parse(req.query);
   const patient_id = String(req.params.id);
-  if (!readable(req.body)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
-  const file = req.body;
+  if (!(req.body instanceof Buffer) || !readable(req.body)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
   if (!isPdf(file) && file.length > 3_000_000) { res.status(413).json({ error: 'That photo is too large: 3 MB at most.' }); return; }
   if (!(await prisma.patientStay.count({ where: { id: stay, patient_id } }))) { res.status(404).json({ error: 'Stay not found' }); return; }
   const got = isPdf(file) ? await oneAtATime(() => pagesOf(file)).catch(() => undefined) : { done: [bareJpeg(file)].filter((x) => x !== null) };
