@@ -144,22 +144,26 @@ export async function applyCourseDiet(patientId: string, date: string, prisma: P
 
 /**
  * What a stay plan does to the diet (#1428): the plan they follow on its first day, and
- * the writes that start another. A purification's diets are dated by the doctor's course,
+ * the writes that start another. Someone with no diet today starts it today, or on the day
+ * they arrive, so the arrival day has meals (#1445); a diet they have holds until then. A purification's diets are dated by the doctor's course,
  * so a stay on one, or with one still to come, keeps them. Food limits are the patient's
  * own and are printed over any plan, so nothing here touches them.
  */
-export async function planDiet(patientId: string, from: string, templateId: string | null, prisma: PrismaClient) {
-  const stay = await stayFor(patientId, from, prisma);
-  const none = { now: null as string | null, purification: false, previous: [] as object[], writes: [] as ReturnType<typeof dietFromWrites> };
-  if (!stay || ymd(stay.start_date) > from || ymd(stay.end_date) < from) return none;
+export async function planDiet(patientId: string, planned: string, today: string, templateId: string | null, prisma: PrismaClient) {
+  const stay = await stayFor(patientId, planned, prisma);
+  const none = { from: planned, now: null as string | null, purification: false, previous: [] as object[], writes: [] as ReturnType<typeof dietFromWrites> };
+  if (!stay || ymd(stay.start_date) > planned || ymd(stay.end_date) < planned) return none;
   const previous = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } }, orderBy: { start_date: 'asc' }, include: { Template: { select: { name: true } } } });
+  const on = (date: string) => previous.find((s) => ymd(s.start_date) <= date && ymd(s.end_date) >= date);
+  const arrived = ymd(stay.start_date) > today ? ymd(stay.start_date) : today;
+  const from = arrived < planned && !on(arrived) ? arrived : planned;
   const coming = previous.filter((s) => ymd(s.end_date) >= from);
-  const now = coming.find((s) => ymd(s.start_date) <= from);
+  const now = on(planned);
   const purification = coming.some((s) => PURIFICATION.some((p) => s.Template?.name.startsWith(p)));
   // Already on that plan to the end: left as it is, with anything written for this patient alone.
-  const same = coming.length === 1 && now?.template_id === templateId;
+  const same = coming.length === 1 && on(from)?.template_id === templateId;
   return {
-    now: now ? now.Template?.name || now.template_label || 'Own plan' : null, purification,
+    from, now: now ? now.Template?.name || now.template_label || 'Own plan' : null, purification,
     previous: previous.map(({ Template: _t, ...s }) => s),
     writes: templateId && !purification && !same ? dietFromWrites(patientId, from, stay.end_date, templateId, prisma) : [],
   };
