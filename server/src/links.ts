@@ -10,12 +10,14 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { centreClock, hoursOn, offOnDay, teamOf, toMinutes } from './availability.js';
-import { loadDay, staffDay } from './appointmentGuard.js';
+import { loadDay, staffDay, type TreatmentLimits } from './appointmentGuard.js';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { lastReadings } from './residentDay.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
+import { planDiet } from './patientDiet.js';
+import { BOOKED_PLAN, starterCourses } from './starters.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 
 const prisma = new PrismaClient();
@@ -329,6 +331,34 @@ const visitsOn = async (todayISO: string, patientIds: string[]) =>
 const seenView = (v: Awaited<ReturnType<typeof visitsOn>>[number] | undefined, zone: string, staffId: string) =>
   v ? { by: v.by, at: v.timestamp.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }), changed: v.changed, mine: v.staff_id === staffId } : null;
 
+/**
+ * What a review offers in place of typing (#1436): the week just given, or one of the centre's
+ * standard plans, each as the words that go in the plan. Words only: the admin still books.
+ * What the centre cannot give, or the doctor ruled out for this patient, is left out, and a
+ * purification diet is never replaced, as in Plan next week.
+ */
+async function reviewChoices(stays: Prisma.PatientStayGetPayload<{ include: { Patient: true } }>[], today: Date, given: { patient_id: string; Therapy: { name: string } }[]) {
+  const [starters, therapies, diets] = await Promise.all([starterCourses(prisma), prisma.therapy.findMany({ select: { id: true, name: true } }), prisma.dietTemplate.findMany({ select: { id: true, name: true } })]);
+  const from = new Date(today.getTime() + DAY_MS).toISOString().slice(0, 10);
+  const start = `From ${dayName(from).replace(',', '')}`;
+  return new Map(await Promise.all(stays.map(async (s) => {
+    const had = new Map<string, number>();
+    for (const a of given) if (a.patient_id === s.patient_id) had.set(a.Therapy.name, (had.get(a.Therapy.name) ?? 0) + 1);
+    const not = new Set(((s.Patient.treatment_limits as TreatmentLimits | null)?.not_for ?? []).map((n) => n.therapy_id));
+    const listed = (lines: [string, number][]) => lines.map(([n, c]) => `${n} ×${c}`).join(', ');
+    const { purification } = await planDiet(s.patient_id, from, null, prisma);
+    // Treatment days left: tomorrow to the day before leaving. A longer plan is offered only when it is the shortest of its name.
+    const left = Math.round((s.end_date.getTime() - today.getTime()) / DAY_MS) - 1;
+    const fits = left < 1 ? [] : starters.filter((c) => !c.blocked.length && (c.days <= left || c.days === Math.min(...starters.filter((x) => x.name === c.name).map((x) => x.days))));
+    const plans = fits.flatMap((c) => {
+      const lines = c.lines.filter((l) => !not.has(l.therapy_id)).map((l): [string, number] => [therapies.find((t) => t.id === l.therapy_id)!.name, l.sessions]);
+      const diet = purification ? null : diets.find((d) => d.id === c.diet_template_id)?.name;
+      return lines.length ? [{ name: `${c.name}, ${c.days} days`, text: `${start}: ${c.name}, ${c.days} days. ${listed(lines)}.${diet ? ` Diet: ${diet}.` : ''}` }] : [];
+    });
+    return [s.patient_id, { same: had.size && left >= 1 ? `${start}: same again. ${listed([...had].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))}.` : null, plans, example: starters.some((c) => c.example) }] as const;
+  })));
+}
+
 linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   const who = await doctorOf(req, res);
   if (!who) return;
@@ -375,8 +405,21 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
       diet: diets.dietFor(patients.get(r.patient_id)!, true).planName || null,
     }] as const;
   })));
-  const turn = (r: (typeof round)[number]) => (r.due ? 0 : r.booked ? 1 : 2);
-  res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id) })).sort((a, b) => turn(a) - turn(b) || (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
+  // A plan the desk booked from a signed prescription since a doctor last saw the patient (#1436): marked until the next visit.
+  // Only this stay's, and only one that names a doctor; an undone one has another action.
+  const [booking, lastSeen] = await Promise.all([
+    prisma.auditLog.findMany({ where: { action: 'stay_plan', entity_type: 'patient', entity_id: { in: ids } }, orderBy: { timestamp: 'desc' } }),
+    prisma.auditLog.groupBy({ by: ['entity_id'], where: { action: 'round', entity_type: 'patient', entity_id: { in: ids } }, _max: { timestamp: true } }),
+  ]);
+  const unseen = new Map(stays.flatMap((s) => {
+    const before = lastSeen.find((v) => v.entity_id === s.patient_id)?._max.timestamp;
+    const row = booking.find((b) => { const o = b.old_value as { date?: string; brief?: unknown } | null; return b.entity_id === s.patient_id && !!o?.brief && (o.date ?? '') >= s.start_date.toISOString().slice(0, 10); });
+    const text = row && (!before || row.timestamp > before) ? BOOKED_PLAN.exec((row.old_value as { brief: { now: string } }).brief.now)?.[0] : null;
+    return text ? [[s.patient_id, { on: centreClock(zone, row!.timestamp).date, text }] as const] : [];
+  }));
+  const choices = await reviewChoices(stays.filter((s) => round.some((r) => r.patient_id === s.patient_id && (r.due || r.booked))), today, given);
+  const turn = (r: (typeof round)[number]) => (r.due ? 0 : r.booked ? 1 : unseen.has(r.patient_id) ? 2 : 3);
+  res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id), booked_plan: unseen.get(r.patient_id) ?? null, choices: choices.get(r.patient_id) ?? null })).sort((a, b) => turn(a) - turn(b) || (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
 });
 /** One visit: `seen: true` is "no change", `plan` is the plan as the doctor leaves it and `was` the text they started from, `seen: false` takes back their own last one today. */
 linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) => {
@@ -398,7 +441,7 @@ linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) =
     const undone = await prisma.$transaction(async (tx) => {
       if (last.changed && !(await writePlan(tx, last.plan ?? null, last.was))) return false;
       // A tap sent twice on a poor signal is one visit, so one Undo takes back both.
-      const back = last.changed ? [last.id] : visits.filter((v) => v.staff_id === who.id && !v.changed).map((v) => v.id);
+      const back = last.changed ? [last.id] : visits.filter((v) => v.staff_id === who.id && !v.changed && last.timestamp.getTime() - v.timestamp.getTime() < 60000).map((v) => v.id);
       await tx.auditLog.updateMany({ where: { id: { in: back } }, data: { action: 'round_undone' } });
       return true;
     });
@@ -406,8 +449,9 @@ linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) =
   } else {
     const plan = 'plan' in body ? body.plan || null : now;
     const changed = plan !== now;
-    // Seen already today and nothing new to say: the first visit stands.
-    if (changed || !visits.length) {
+    // Seen already today and nothing new to say: the first visit stands, unless the desk booked a plan since.
+    const bookedSince = visits.length ? await prisma.auditLog.count({ where: { action: 'stay_plan', entity_type: 'patient', entity_id: id, timestamp: { gt: visits[0].timestamp } } }) : 0;
+    if (changed || !visits.length || bookedSince) {
       const entry: RoundEntry = { date: todayISO, staff_id: who.id, by: who.name, changed, ...(changed ? { plan } : {}) };
       const from = 'was' in body ? body.was : now;
       const saved = await prisma.$transaction(async (tx) => {
