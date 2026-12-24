@@ -9,7 +9,7 @@ import { Area, ChangeLine, Dropdown, LineDate, Text, dayText, noteText, Btn } fr
 export type Med = { name: string; dose: string; timing: string; from: string; days: string };
 export type DischargeDraft = { meds_stay: Med[]; meds_home: Med[]; no: string; final: boolean; [k: string]: unknown };
 export type DischargeView = {
-  stay_id: string; patient_id: string; name: string; from: string; to: string; days: number; saved: boolean;
+  stay_id: string; patient_id: string; name: string; from: string; to: string; days: number; saved: boolean; dosha?: boolean;
   draft: DischargeDraft; doctor: { name: string } | null; card_medication?: string;
 };
 
@@ -96,7 +96,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
       {LINES.map((group, g) => (
         <Section key={g} title={["The stay", "Where from", "On leaving", "Payment"][g]}>
           <div className="grid grid-cols-2 gap-x-3">
-            {group.map(([k, t, hint]) => <div key={k} className={k === "address" ? "col-span-2" : ""}>{one(k, t, hint)}</div>)}
+            {group.filter(([k]) => k !== "dosha" || view.dosha !== false).map(([k, t, hint]) => <div key={k} className={k === "address" ? "col-span-2" : ""}>{one(k, t, hint)}</div>)}
           </div>
         </Section>
       ))}

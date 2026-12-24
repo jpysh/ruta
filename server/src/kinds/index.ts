@@ -32,6 +32,8 @@ export async function setKind(tx: Prisma.TransactionClient, id: KindId) {
     if (!inCourses.has(row.id) && sameDiet(row, was.diets.find((d) => d.name === row.name)!)) await tx.dietTemplate.delete({ where: { id: row.id } });
   }
   for (const [name, days, price] of was.packages) await tx.package.deleteMany({ where: { name, days, price, notes: EXAMPLE, is_active: true, Stays: { none: {} } } });
-  for (const d of next.diets) await tx.dietTemplate.upsert({ where: { name: d.name }, update: {}, create: d });
+  // An everyday plan the centre has made its own stays the everyday one.
+  const hasEveryday = await tx.dietTemplate.count({ where: { purpose: 'everyday', is_active: true } }) > 0;
+  for (const d of next.diets) await tx.dietTemplate.upsert({ where: { name: d.name }, update: {}, create: { ...d, purpose: d.purpose === 'everyday' && hasEveryday ? null : d.purpose } });
   for (const [name, days, price] of next.packages) await tx.package.upsert({ where: { name }, update: {}, create: { name, days, price, notes: EXAMPLE } });
 }

@@ -84,7 +84,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
     ...(d.payment_amount ? [[['Total payment', d.payment_amount], ['Mode', d.payment_mode], ['Date of payment', /^\d{4}-\d\d-\d\d$/.test(d.payment_date || '') ? nice(d.payment_date) : d.payment_date]] as [string, string][]] : []),
     [['Weight', d.weight], ['Blood pressure', d.bp], ['Bowel', d.bowel]],
     [['Appetite', d.appetite], ['Sleep', d.sleep], ['Menstrual cycle', d.menstrual]],
-    [['Doshic dominance', d.dosha], ['Type of discharge', d.discharge_type], ['Doctor', v.doctor?.name || '']],
+    [...(v.dosha ? [['Doshic dominance', d.dosha] as [string, string]] : []), ['Type of discharge', d.discharge_type], ['Doctor', v.doctor?.name || '']],
   ]);
   doc.moveDown(0.6);
 

@@ -38,7 +38,7 @@ async function main() {
 
     const amen = ['nextweek_table'];
     const therapy = (name: string, extra = {}) => call('POST', '/therapies', { name: `${TAG} ${name}`, duration_minutes: 60, required_amenities: amen, ...extra });
-    const [abhy, shiro, kati, nowhere, vire, sneha] = [await therapy('Abhyanga'), await therapy('Shirodhara'), await therapy('Kati Basti'), await therapy('Nowhere', { required_amenities: ['nextweek_no_room_has_this'] }), await therapy('Virechana', { once_per_course: true }), await therapy('Snehapana', { before_purification: true })];
+    const [abhy, shiro, kati, nowhere, vire, sneha] = [await therapy('Abhyanga'), await therapy('Shirodhara'), await therapy('Kati Basti'), await therapy('Nowhere', { required_amenities: ['nextweek_no_room_has_this'] }), await therapy('Virechana', { once_per_course: true, is_purification: true }), await therapy('Snehapana', { before_purification: true })];
     const consult = await call('POST', '/therapies', { name: `${TAG} Consultation`, duration_minutes: 30, is_consultation: true });
     const asha = await call('POST', '/staff', { name: `${TAG} Asha`, gender: 'female', specializations: [abhy.id, shiro.id, kati.id, nowhere.id, vire.id, sneha.id], weekly_schedule: allWeek });
     const doc = await call('POST', '/staff', { name: `${TAG} Dr Rao`, gender: 'female', role: 'doctor', specializations: [], weekly_schedule: allWeek });

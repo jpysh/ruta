@@ -6,7 +6,7 @@ import { firstRefusal } from './plainErrors.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from './server.js';
 import { wipeDemo, makeItMine, plainAccommodation, KEEPABLE, type Keep } from './demoData.js';
-import { EXAMPLE_KIND, KINDS, KIND_IDS, setKind } from './kinds/index.js';
+import { EXAMPLE_KIND, KINDS, KIND_IDS, kindOf, setKind } from './kinds/index.js';
 import { letterheadSchema } from './discharge.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -110,7 +110,8 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 export const settingsRouter = Router();
 
 settingsRouter.get('/', async (_req: Request, res: Response) => {
-  res.json(await getSettings());
+  const settings = await getSettings();
+  res.json({ ...settings, uses_purification: kindOf(settings.centre_kind).purification });
 });
 
 settingsRouter.put('/', requireAdmin, async (req: Request, res: Response) => {

@@ -7,12 +7,12 @@ import type { Changes } from '../attention.js';
 
 export type LibraryTherapy = {
   name: string; description: string; minutes: number; staff: number;
-  amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; before?: boolean;
+  amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; purification?: boolean; before?: boolean;
 };
 
 /** A meal a plan leaves out is written as none by the database. */
 type Meals = Partial<Record<`${'therapy' | 'rest'}_${'breakfast' | 'lunch' | 'dinner' | 'snacks'}`, string>>;
-export type StarterDiet = Meals & { name: string; description: string; steps?: { breakfast?: string; lunch?: string; dinner?: string; snacks?: string }[] };
+export type StarterDiet = Meals & { name: string; description: string; purpose?: 'everyday' | 'before_purification' | 'oleation' | 'after_purification'; steps?: { breakfast?: string; lunch?: string; dinner?: string; snacks?: string }[] };
 /** A course by complaint or programme: its diet and therapies by name, each with its sessions. */
 export type Starter = { name: string; days: number; diet?: string; lines: [string, number][] };
 
@@ -32,6 +32,8 @@ export type Kind = {
   starters: Starter[];
   /** The day's classes and meals. */
   classes: StarterClass[];
+  /** Whether it gives purifications and works with doshas: their switches and lines show only then. */
+  purification: boolean;
   /** Reminders that start differently from attention.ts's defaults. */
   rules: Changes;
 };

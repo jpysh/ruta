@@ -53,7 +53,7 @@ async function main() {
 
     const amen = ['stayplan_table'];
     const therapy = (name: string, extra = {}) => call('POST', '/therapies', { name: `${TAG} ${name}`, duration_minutes: 60, required_amenities: amen, ...extra });
-    const [abhy, shiro, kizhi, vire, sneha] = [await therapy('Abhyanga'), await therapy('Shirodhara'), await therapy('Kizhi'), await therapy('Virechana', { once_per_course: true }), await therapy('Snehapana', { before_purification: true })];
+    const [abhy, shiro, kizhi, vire, sneha] = [await therapy('Abhyanga'), await therapy('Shirodhara'), await therapy('Kizhi'), await therapy('Virechana', { once_per_course: true, is_purification: true }), await therapy('Snehapana', { before_purification: true })];
     const consult = await call('POST', '/therapies', { name: `${TAG} Consultation`, duration_minutes: 30, is_consultation: true });
     const asha = await call('POST', '/staff', { name: `${TAG} Asha`, gender: 'female', specializations: [abhy.id, shiro.id, kizhi.id, vire.id, sneha.id], weekly_schedule: allWeek });
     const doc = await call('POST', '/staff', { name: `${TAG} Dr Rao`, gender: 'female', role: 'doctor', specializations: [], weekly_schedule: allWeek });

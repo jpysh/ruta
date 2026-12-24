@@ -78,8 +78,8 @@ const D = (name: string, description: string, breakfast: string, lunch: string, 
 });
 const CONSTRUCTIVE = 'Constructive diet';
 const diets: StarterDiet[] = [
-  D(CONSTRUCTIVE, 'The everyday wholesome diet: whole grains, pulses, sprouts, vegetables and curd.',
-    'Sprouts and fresh fruit', 'Unpolished rice or millet roti; dal; boiled vegetables; curd', 'Whole wheat roti; boiled vegetables', 'Fresh fruit'),
+  { ...D(CONSTRUCTIVE, 'The everyday wholesome diet: whole grains, pulses, sprouts, vegetables and curd.',
+    'Sprouts and fresh fruit', 'Unpolished rice or millet roti; dal; boiled vegetables; curd', 'Whole wheat roti; boiled vegetables', 'Fresh fruit'), purpose: 'everyday' },
   D('Soothing diet', 'Light food that is easy to digest. The doctor sets the days.',
     'Daliya; fresh fruit', 'Khichdi; boiled vegetables', 'Daliya or khichdi; boiled vegetables', 'Fresh fruit'),
   D('Eliminative diet (juices and liquids)', 'Liquids only, for the days the doctor sets and no longer.',
@@ -108,4 +108,4 @@ const classes: StarterClass[] = [
   { name: 'Health talk', start: '20:00', end: '20:30', optional: true },
 ];
 
-export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, rules: {} };
+export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, rules: {} };

@@ -201,7 +201,7 @@ export function PlanEditor({ plan, patient, segmentId = "", onClose, onSaved }: 
         ))}
         {!patient ? (
           // Day 1 is the day a patient starts the plan; a meal a day leaves empty comes from the plan's own (#1082).
-          <Group label="Day by day (optional)" note="For a plan that changes each day, like samsarjana. A meal left empty is the plan's own; after the last day the patient moves to General sattvic.">
+          <Group label="Day by day (optional)" note="For a plan that changes each day. A meal left empty is the plan's own; after the last day the patient moves to the everyday plan.">
             <div className="grid gap-6">
               {steps.map((d, i) => (
                 <div key={i} className="grid gap-4">

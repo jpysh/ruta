@@ -254,6 +254,8 @@ model Therapy {
   /// Given once in a stay, like Vamana or Virechana (#365): Plan next week leaves
   /// it out, and booking a second one in the same stay is asked about.
   once_per_course       Boolean  @default(false)
+  /// The stay's purification (#1453): its diets follow it and a preparation comes before it. Only beside once_per_course.
+  is_purification       Boolean  @default(false)
   before_purification   Boolean  @default(false)
   /// What the therapist ticks before or during it (#219): [{ text, required }].
   checklist             Json     @default("[]")
@@ -548,6 +550,10 @@ model DietTemplate {
   /// step leaves out is the plan's own; after the last step the guest moves to
   /// the General sattvic plan.
   steps Json @default("[]")
+
+  /// What the app uses it for (#1453), whatever it is called: 'everyday' (who has no plan left),
+  /// 'before_purification', 'oleation', 'after_purification'. Most have none.
+  purpose String?
 
   /// Retired plans stop being offered but stay readable by the patients on them.
   is_active  Boolean  @default(true)
