@@ -10,8 +10,6 @@ Nothing in flight.
 
 ## Next, in order
 1. **Small faults seen in walks.** Printed paper takes 22 to 33 seconds to read when the photo is noisy.
-   From the [three-roles walk](design/audit/2026-12-24-three-roles-walk.md): a guest cannot message until reception's number
-   is set, and no therapy says what to wear until the centre writes it.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.

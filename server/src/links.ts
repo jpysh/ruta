@@ -221,7 +221,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   let stayToday: { group_name: string | null } | null = null;
   if (who.kind === 'patient') {
     const patient = await prisma.patient.findUnique({ where: { id: who.id }, include: { Stays: { where: { start_date: { lte: day }, end_date: { gte: day } } } } });
-    const [before, after] = [patient?.before_treatment?.trim() || null, patient?.after_treatment?.trim() || null];
+    const [before, after] = [patient?.before_treatment?.trim() || settings?.before_treatment || null, patient?.after_treatment?.trim() || null];
     if (appts.length && (before || after)) advice = { before, after };
     if (patient?.Stays.length) {
       stayToday = patient.Stays[0];
