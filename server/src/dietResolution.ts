@@ -60,6 +60,8 @@ export type ResolvedDiet = {
   treatmentDay: boolean;
   /** The plan's day-by-day step served today, if it has steps (#1082). */
   step?: number;
+  /** Which day of the plan this is, Day 1 being the day it started; none on the everyday plan that follows one. */
+  day?: number;
 };
 
 export type DietStep = Partial<Record<MealKey, string>>;
@@ -119,6 +121,7 @@ export function resolveDiet(input: ResolveDietInput): ResolvedDiet {
     personal,
     treatmentDay: input.hasTherapyToday,
     step: stepNo,
+    day: input.dayNumber || undefined,
   };
 }
 
@@ -134,6 +137,15 @@ export function resolveDiet(input: ResolveDietInput): ResolvedDiet {
 /** A guest whose plan's steps are done, or whose plans have all ended while they stay, eats the everyday plan (#1082). */
 export function movesToGeneralPlan(p: { holdsPlan: boolean; dayNumber: number; steps: number; hadPlan: boolean; staying: boolean }) {
   return p.holdsPlan ? p.steps > 0 && p.dayNumber > p.steps : p.hadPlan && p.staying;
+}
+
+/**
+ * The day the everyday plan takes over from one with steps, or null when it never does: no steps, or another plan
+ * (or the leaving day) comes first. The card and the diet dates ask this, so they say what the kitchen will serve.
+ */
+export function everydayFrom(plan: { start: Date; end: Date; steps: number }): Date | null {
+  const from = new Date(plan.start.getTime() + plan.steps * 86_400_000);
+  return plan.steps && from <= plan.end ? from : null;
 }
 
 export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
@@ -180,7 +192,13 @@ export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
   };
   /** True when a meal was written for this person for this date alone. */
   const hasDayMeals = (id: string) => Object.keys(dayMealsByPatient.get(id) || {}).length > 0;
-  return { dietFor, hasDayMeals };
+  /** The change the plan makes by itself later in the stay: its steps end and the everyday plan follows. */
+  const everydayNext = (id: string) => {
+    const held = segmentByPatient.get(id);
+    const from = held && everydayFrom({ start: held.start_date, end: held.end_date, steps: stepsOf(held.Template).length });
+    return from && from > day && everyday ? { from, name: everyday.name } : null;
+  };
+  return { dietFor, hasDayMeals, everydayNext };
 }
 
 export type KitchenMeal = {

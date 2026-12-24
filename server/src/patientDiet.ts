@@ -4,6 +4,8 @@
  * DietPlanSegment table the day sheet already reads; this only keeps the segments tidy.
  */
 import type { AppointmentStatus, PrismaClient } from '@prisma/client';
+import { everydayFrom, stepsOf } from './dietResolution.js';
+import { dayName } from './dayCheck.js';
 
 const DAY_MS = 86400000;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
@@ -34,19 +36,22 @@ export async function dietTimeline(patientId: string, date: string, prisma: Pris
   const segs = await prisma.dietPlanSegment.findMany({
     where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } },
     orderBy: { start_date: 'asc' },
-    include: { Template: { select: { id: true, name: true } } },
+    include: { Template: { select: { id: true, name: true, steps: true } } },
   });
+  const everyday = await prisma.dietTemplate.findFirst({ where: { purpose: 'everyday' }, orderBy: [{ is_active: 'desc' }, { name: 'asc' }], select: { name: true } });
   const users = await patientsOnPlans(prisma);
   const from = ymd(stay.start_date);
   const entries = segs.map((s, i) => {
     const start = s.start_date < stay.start_date ? from : ymd(s.start_date);
     const next = segs[i + 1];
+    // Once its steps are done they eat the everyday plan, and this line says from when.
+    const over = everyday && everydayFrom({ start: s.start_date, end: next ? before(ymd(next.start_date)) : stay.end_date, steps: stepsOf(s.Template).length });
     return {
       id: s.id, from: start,
       // Each runs until the next begins, and the last to the leaving date.
       to: next ? ymd(before(ymd(next.start_date))) : ymd(stay.end_date),
       template_id: s.template_id,
-      name: s.Template?.name || s.template_label || 'Own plan',
+      name: `${s.Template?.name || s.template_label || 'Own plan'}${over ? `, then ${everyday.name} from ${dayName(ymd(over)).replace(',', '')}` : ''}`,
       patients: users.get(s.template_id ?? '') ?? 0,
       changed_for_patient: !!s.overrides && Object.keys(s.overrides as object).length > 0,
     };
