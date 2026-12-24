@@ -5,6 +5,7 @@ import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, 
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
+import { inWords } from '@/lib/words';
 
 type Sex = "" | "female" | "male";
 type Named = { name: string; gender: Sex };
@@ -142,7 +143,7 @@ export default function MakeItMine() {
         if (r.ok) { added++; if (visit) booked++; }
       }
       toast.success(list.length === 0 ? `Welcome, ${centre.trim()}`
-        : added < list.length ? `${added} of ${list.length} patients added. Add the rest from Patients.`
+        : added < list.length ? inWords(`${added} of ${list.length} patients added. Add the rest from Patients.`)
         : !seen ? `${plural(added, "patient")} added.`
         : booked < added ? `${plural(added, "patient")} added; ${booked} consultations fit tomorrow. Book the rest from each card.`
         : sheet.length ? `${plural(added, "patient")} added, each with a consultation on arrival.`
@@ -175,17 +176,17 @@ export default function MakeItMine() {
             <TimeList label="Closes" value={closes} onChange={setCloses} times={timesBetween("12:00", "23:30", 30)} after={opens} />
           </div>
           {seen ? <>
-            <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note="They see each new patient first."
+            <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note={inWords("They see each new patient first.")}
               onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
             <WhoIs people={doctors} set={setDoctors} />
           </> : null}
           {treats ? <>
-          <Area label="Therapists" rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
+          <Area label={inWords("Therapists")} rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
             note="Each name below gets its own Woman or Man choice."
             onChange={(e) => { setTherapistsText(e.target.value); setTherapists(names(e.target.value, therapists)); }} />
           <WhoIs people={therapists} set={setTherapists} />
           </> : null}
-          {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : seen && !doctors.length ? "Add at least one doctor." : treats && !therapists.length ? "Add at least one therapist." : "Choose Woman or Man for each person.")}
+          {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : seen && !doctors.length ? "Add at least one doctor." : treats && !therapists.length ? inWords("Add at least one therapist.") : "Choose Woman or Man for each person.")}
         </form>
       )}
 
@@ -219,12 +220,12 @@ export default function MakeItMine() {
 
       {step === 3 && (
         <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
-          <Area label="Patients" rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
+          <Area label={inWords("Patients")} rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
             note={`Each gets ${seen ? "a consultation tomorrow and " : ""}a two-week stay; change ${seen ? "either" : "it"} on their card. Lines with dates keep their own.`}
             onChange={(e) => void readResidents(e.target.value)} />
           <FromFile onText={(t) => readResidents(t, true)} />
           {sheet.length ? <ResidentRows rows={sheet} set={setSheet} /> : <WhoIs people={residents} set={setResidents} />}
-          {foot(residentsOk && !busy, busy ? "Setting up…" : arriving ? `Plan ${sheet.length ? "arrivals" : "tomorrow"} for ${plural(arriving, "patient")}` : "Finish without patients", 2, sheet.length ? "Fix the rows in red first." : "Choose Woman or Man for each patient.")}
+          {foot(residentsOk && !busy, busy ? "Setting up…" : arriving ? `Plan ${sheet.length ? "arrivals" : "tomorrow"} for ${plural(arriving, "patient")}` : inWords("Finish without patients"), 2, sheet.length ? "Fix the rows in red first." : inWords("Choose Woman or Man for each patient."))}
         </form>
       )}
     </FullPage>

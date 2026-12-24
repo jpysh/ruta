@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 import { loadDietsForDay, mealLabel, mealOrder } from '../dietResolution.js';
 import { PrismaClient } from '@prisma/client';
 import { checkDay } from '../dayCheck.js';
+import { inWords } from '../words.js';
 
 // The sheet's date is a calendar day; read in the centre's zone it would be the day before west of UTC (#723).
 export const fmtLong = (isoDate: string) => {
@@ -247,7 +248,7 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
   };
   const describe = ([key, ids]: [string, string[]]): Group => {
     const n = ids.length;
-    if (key === '\u0000resident') return { key, ids, plan: NO_PLAN, qualifier: '', body: ownLines(ids), limits: limitsOf(ids), title: `No diet plan \u2014 ${n} patient${n === 1 ? '' : 's'}` };
+    if (key === '\u0000resident') return { key, ids, plan: NO_PLAN, qualifier: '', body: ownLines(ids), limits: limitsOf(ids), title: inWords(`No diet plan \u2014 ${n} patient${n === 1 ? '' : 's'}`) };
     if (key === '\u0000outpatient') return { key, ids, plan: OUTPATIENT, qualifier: '', body: ownLines(ids), limits: limitsOf(ids), title: `Outpatients \u2014 not staying \u2014 ${n} ${n === 1 ? 'person' : 'people'}` };
     const plan = dietByPatient.get(ids[0])?.planName || '';
     // Each meal with the window it is served in, from the centre's own meal events.
@@ -263,7 +264,7 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
     const label = plan || 'Individual instructions';
     return {
       key, ids, plan: label, qualifier, body, limits: limitsOf(ids),
-      title: `${label}${qualifier ? ` \u2014 ${qualifier}` : ''} \u2014 ${ids.length} patient${ids.length === 1 ? '' : 's'}`,
+      title: inWords(`${label}${qualifier ? ` \u2014 ${qualifier}` : ''} \u2014 ${ids.length} patient${ids.length === 1 ? '' : 's'}`),
     };
   };
   const described = [...groups.entries()].map(describe);
@@ -308,7 +309,7 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
             bold: a.status !== 'no_show',
             text: [
               a.status === 'no_show' ? "DIDN'T COME" : '',
-              teamOf(a).some((id) => isOff(id, a)) ? 'NO THERAPIST' : '',
+              teamOf(a).some((id) => isOff(id, a)) ? inWords('NO THERAPIST') : '',
               roomOut(a) ? 'ROOM OUT' : '',
               `${therapyById[a.therapy_id] || a.therapy_id} ${a.duration_minutes || 0}m`,
               // Everyone working it, so a resident knows two people are coming.
@@ -336,7 +337,7 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
 
   // Columns: No, Patient, then one band of the day each. The plan text that used
   // to need the widest column on the page is a heading now.
-  const headers = ['Patient', ...timeSlots.map((t) => t.label)];
+  const headers = [inWords('Patient'), ...timeSlots.map((t) => t.label)];
   const colWidths = headers.map((_, k) =>
     k === 0 ? PATIENT_W : (w - PATIENT_W) / Math.max(1, timeSlots.length));
   const colX = headers.map((_, k) => x + colWidths.slice(0, k).reduce((a, b) => a + b, 0));

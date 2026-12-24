@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet, ListGroup, SwitchRow, noteText, field, Btn } from "@/components/kit";
 import { changesOf, type Attention, type Rule } from "@/lib/attention";
+import { inWords } from '@/lib/words';
 
 const HOURS = [4, 12, 24, 48];
 const hours = (h?: number) => `${h} hour${h === 1 ? "" : "s"}`;
@@ -65,10 +66,10 @@ export function RulesSheet({ open, onOpenChange, section, attention, reload }: {
       <div ref={body}>
         {(["Day", "Patients", "Team"] as const).map((s) => (
           <div key={s} data-section={s}>
-            <ListGroup title={s === "Team" ? "Staff" : s}>
+            <ListGroup title={s === "Team" ? "Staff" : inWords(s)}>
               {rules.filter((r) => r.section === s).map((r) => (
-                <SwitchRow key={r.id} title={r.name} on={r.on} locked={r.locked} set={(v) => change(r.id, { on: v })}
-                  facts={r.on ? [r.kind === "information" ? "For your information" : "", r.waiting ?? (r.count ? `${r.count} today` : "None today")].filter(Boolean).join(" · ") : `Off${r.count ? ` · ${r.count} today` : ""}`}
+                <SwitchRow key={r.id} title={inWords(r.name)} on={r.on} locked={r.locked} set={(v) => change(r.id, { on: v })}
+                  facts={r.on ? [r.kind === "information" ? "For your information" : "", (r.waiting && inWords(r.waiting)) ?? (r.count ? `${r.count} today` : "None today")].filter(Boolean).join(" · ") : `Off${r.count ? ` · ${r.count} today` : ""}`}
                   flag={r.on !== r.default_on ? `Changed from ${r.default_on ? "on" : "off"}` : undefined}>
                   {r.hours !== undefined && r.on ? <When rule={r} set={(h) => change(r.id, { hours: h })} /> : null}
                 </SwitchRow>

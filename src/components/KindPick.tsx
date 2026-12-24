@@ -3,7 +3,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { Dropdown } from "@/components/kit";
 
 /** A kind of centre and what Make it mine lists for it (#1453). */
-export type Kind = { id: string; label: string; own_treatments: boolean; doctor_sees_guests: boolean; rooms: string[]; therapies: { name: string; common: boolean }[]; classes: { name: string; start: string; end: string }[] };
+export type Kind = { id: string; label: string; own_treatments: boolean; doctor_sees_guests: boolean; word_patient: string; word_therapist: string; word_leaving: string; rooms: string[]; therapies: { name: string; common: boolean }[]; classes: { name: string; start: string; end: string }[] };
 
 export function useKinds() {
   const [kinds, setKinds] = useState<Kind[]>([]);

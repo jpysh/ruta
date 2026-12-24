@@ -21,6 +21,9 @@ export type StarterClass = { name: string; start: string; end: string; optional?
 /** Guests have their own treatments; a doctor sees guests. */
 export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean };
 
+/** The words a centre of this kind starts with (Settings can change them). */
+export const AYURVEDA_WORDS = { word_patient: 'Patient', word_therapist: 'Therapist', word_leaving: 'Discharge' };
+
 export type Kind = {
   /** As the admin picks it. */
   label: string;
@@ -38,6 +41,7 @@ export type Kind = {
   purification: boolean;
   /** The plain facts this kind starts with (Settings can change them). What the app does follows these, never the kind's name. */
   facts: Facts;
+  words: typeof AYURVEDA_WORDS;
 };
 
 export const T = (name: string, description: string, minutes: number, staff: number, amenities: string[], products: string[], gender = false): LibraryTherapy =>

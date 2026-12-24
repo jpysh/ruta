@@ -13,6 +13,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { StaySheet, type StayTarget } from "@/components/CardSheets";
 import { VITALS } from "@/components/SetupSheets";
 import type { ApiStay } from "@/pages/tabs/shared";
+import { inWords } from '@/lib/words';
 
 export type CardAppt = {
   id: string;
@@ -93,7 +94,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
 
   if (!appt) return null;
   const nameIn = (list: Named[], id: unknown) => list.find((x) => String(x.id) === String(id))?.name || "";
-  const who = nameIn(patients, appt.patient_id) || "Patient";
+  const who = nameIn(patients, appt.patient_id) || inWords("Patient");
   const first = who.split(" ")[0];
   const team = [appt.staff_id, ...(appt.co_staff_ids || [])].filter((x): x is string => Boolean(x));
   const st = toM(appt.start_time), en = st + appt.duration_minutes;
@@ -174,10 +175,10 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
   };
 
   const TITLES: Record<string, [string, string]> = {
-    time: [`Move ${first}'s treatment`, `Times when ${first}, the therapist and a room are free.`],
-    staff: ["Therapist", "Free for the whole treatment, and trained for it"],
+    time: [`Move ${first}'s treatment`, inWords(`Times when ${first}, the therapist and a room are free.`)],
+    staff: [inWords("Therapist"), "Free for the whole treatment, and trained for it"],
     room: ["Room", "Free for the whole treatment, with what it needs"],
-    therapy: ["Treatment", "Fits the same time, therapist and room"],
+    therapy: ["Treatment", inWords("Fits the same time, therapist and room")],
   };
   const NAMES = { time: "Moved to", staff: "Now with", room: "Now in", therapy: "Changed to" } as const;
 
@@ -210,14 +211,14 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
         ) : null}
         <div>
           {/* A finished card still reads at full strength: its lines only tell, they are not greyed out (#193). */}
-          {openResident ? <ChangeLine label="Patient" value="Open card" onClick={() => openResident(appt.patient_id)} /> : null}
+          {openResident ? <ChangeLine label={inWords("Patient")} value="Open card" onClick={() => openResident(appt.patient_id)} /> : null}
           <ChangeLine label="When" value={`${dayLabel(appt.scheduled_date, isToday)}, ${appt.start_time} to ${hm(en)}`} onClick={locked || busy ? undefined : () => open("time")} />
           <ChangeLine label="Treatment" value={`${say(therapyNameById[appt.therapy_id] || "Treatment")} · ${appt.duration_minutes} min`} onClick={locked || busy ? undefined : () => open("therapy")} />
-          <ChangeLine label="With" value={team.map((id) => nameIn(staff, id)).join(" and ") || "No therapist"} onClick={locked || busy ? undefined : () => open("staff")} />
+          <ChangeLine label="With" value={team.map((id) => nameIn(staff, id)).join(" and ") || inWords("No therapist")} onClick={locked || busy ? undefined : () => open("staff")} />
           <ChangeLine label="Room" value={nameIn(roomsList, appt.room_id) || "No room"} onClick={locked || busy ? undefined : () => open("room")} />
           <ChangeLine label="Note" faint={!appt.notes} value={appt.notes || (locked ? "None" : "Add a note")} onClick={locked || busy ? undefined : () => setPage("note")} />
           {recorded ? <ChangeLine label="Recorded" value={recorded} /> : null}
-          {said ? <ChangeLine label="Patient said" value={said} /> : null}
+          {said ? <ChangeLine label={inWords("Patient said")} value={said} /> : null}
           {locked || noShow ? null : <ChangeLine label="Something wrong?" value={isFuture ? "Late, cancel, on leave" : "Didn't come, late, cancel"} onClick={() => setPage("wrong")} />}
           <ChangeLine label="History" value={latest ? latest.text : "See all"} onClick={() => setPage("history")} />
         </div>
@@ -228,7 +229,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
     title = "Something wrong?";
     note$ = `${who} · ${appt.start_time} ${say(therapyNameById[appt.therapy_id] || "")}. Tap one: it happens straight away, and you can undo it.`;
     const items: [string, string, () => void][] = [
-      ...(isFuture ? [] : [[`${first} didn't come`, "", () => apply({ status: "no_show" }, `${first}: didn't come. Room and therapist are free.`)] as [string, string, () => void]]),
+      ...(isFuture ? [] : [[`${first} didn't come`, "", () => apply({ status: "no_show" }, inWords(`${first}: didn't come. Room and therapist are free.`))] as [string, string, () => void]]),
       [`${first} is running late`, "Start later ›", () => open("time")],
       [`${first} wants to cancel`, "", () => apply({ status: "cancelled" }, `${first}'s ${appt.start_time} ${say(therapyNameById[appt.therapy_id] || "treatment")}${isToday ? "" : ` on ${dayText(appt.scheduled_date)}`} cancelled`)],
       ...team.map((id): [string, string, () => void] => [`${nameIn(staff, id)} is on leave`, isToday ? "From now" : "All day", () => { onClose(); staffNotIn(id, nameIn(staff, id)); }]),
@@ -242,9 +243,9 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
   } else if (page === "note") {
     title = "Note";
     foot = <SheetFoot busy={busy} ok={note.trim() !== (appt.notes || "").trim()} label={!note.trim() && appt.notes ? "Remove the note" : "Save the note"} save={() => apply({ notes: note.trim() }, note.trim() ? "Note saved" : "Note removed")} />;
-    body = <><Area label="Note (optional)" note="Prints on the therapist's sheet" autoFocus rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></>;
+    body = <><Area label="Note (optional)" note={inWords("Prints on the therapist's sheet")} autoFocus rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></>;
   } else if (page === "staff" && team.length > 1 && !seat) {
-    title = "Therapists";
+    title = inWords("Therapists");
     note$ = "Tap the one to change; the other stays.";
     body = <ListGroup>{team.map((id) => <Row key={id} title={nameIn(staff, id)} trailing="Change ›" onClick={busy ? undefined : () => void open("staff", id)} />)}</ListGroup>;
   } else {
@@ -289,7 +290,7 @@ type TherapyFact = { id: string; name: string; duration_minutes: number; is_cons
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 /** Why a course could not be placed, in the admin's words. */
-const COURSE_WHY: Record<string, string> = { OUT_OF_RANGE: "No free time on any of those days", STAY_TOO_SHORT: "Their stay ends before the last day", NO_MATCHING_TIME_SLOTS: "No free time on those days", NO_ROOM_AVAILABLE: "No room is free", NO_STAFF_AVAILABLE: "No therapist is free", CENTER_HOLIDAY: "The centre is closed", STAFF_IN_EVENT: "The therapist is in an event", WINDOW_TOO_NARROW: "The time is too short" };
+const COURSE_WHY: Record<string, string> = { OUT_OF_RANGE: "No free time on any of those days", STAY_TOO_SHORT: "Their stay ends before the last day", NO_MATCHING_TIME_SLOTS: "No free time on those days", NO_ROOM_AVAILABLE: "No room is free", NO_STAFF_AVAILABLE: inWords("No therapist is free"), CENTER_HOLIDAY: "The centre is closed", STAFF_IN_EVENT: inWords("The therapist is in an event"), WINDOW_TOO_NARROW: "The time is too short" };
 const COURSE_DAYS = [1, 3, 5, 7, 14];
 /** "Mon 5 to Fri 9 Oct": the month once when both days share it. */
 const span = (from: string, to: string) => {
@@ -333,7 +334,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   const [otherDays, setOtherDays] = useState(false);
   const [opts, setOpts] = useState<Options | null>(null);
   const [time, setTime] = useState("");
-  const giver = facts?.find((t) => t.id === therapyId)?.is_consultation ? "Doctor" : "Therapist";
+  const giver = facts?.find((t) => t.id === therapyId)?.is_consultation ? "Doctor" : inWords("Therapist");
   const [staffId, setStaffId] = useState("");
   // The therapist the admin picked; empty is their own therapist first (#1043).
   const [lead, setLead] = useState("");
@@ -422,7 +423,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
     else if (a.kind === "book_at" && a.date) { pendingAt.current = a.start_time; if (a.date === date) load(a.start_time); else setDate(a.date); }
     else if (a.kind === "other_therapy") { setTherapyId(""); setOpts(null); }
     else if (a.kind === "allow_any_gender" && a.therapy_id) {
-      void fetch(`${API_BASE}/therapies/${a.therapy_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requires_gender_match: false }) }).then(async (r) => { if (r.ok) { toast(`${therapyName} can now be given by any therapist`); load(); } else toast.error(await saveError(r)); });
+      void fetch(`${API_BASE}/therapies/${a.therapy_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requires_gender_match: false }) }).then(async (r) => { if (r.ok) { toast(inWords(`${therapyName} can now be given by any therapist`)); load(); } else toast.error(await saveError(r)); });
     } else if (a.kind === "change_stay" && chosen) {
       void fetch(`${API_BASE}/patients/${chosen.id}/stays`).then((r) => (r.ok ? r.json() : [])).then((stays: ApiStay[]) => {
         const gap = (st: ApiStay) => Math.min(Math.abs(Date.parse(st.start_date) - Date.parse(date)), Math.abs(Date.parse(st.end_date) - Date.parse(date)));
@@ -471,7 +472,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
     if (!res.ok) {
       await deleteAll(made.map((id) => `${API_BASE}/appointments/${id}`));
       const closed = body.conflicts?.reason === "CENTER_HOLIDAY" && body.conflicts.details?.closed_day;
-      toast.error(`${closed ? `The centre is ${body.conflicts.details.closed_why || "closed"} on ${dayText(closed)}` : COURSE_WHY[body.conflicts?.reason] || "That course could not be placed"}. Nothing was booked: try fewer days, another time or another therapist.`, refusalHelp(body.conflicts?.reason));
+      toast.error(inWords(`${closed ? `The centre is ${body.conflicts.details.closed_why || "closed"} on ${dayText(closed)}` : COURSE_WHY[body.conflicts?.reason] || "That course could not be placed"}. Nothing was booked: try fewer days, another time or another therapist.`), refusalHelp(body.conflicts?.reason));
       return;
     }
     // Days the resident or a room was not free are skipped, so the course can start later than asked (#789).
@@ -486,9 +487,9 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
     if (booked) toast(booked.note, { action: { label: "Undo", onClick: async () => {
       await deleteAll(booked.ids.map((id) => `${API_BASE}/appointments/${id}`));
       await refresh();
-    } }, cancel: offer ? { label: `Make ${offer.name.split(" ")[0]} their therapist?`, onClick: () => {
+    } }, cancel: offer ? { label: inWords(`Make ${offer.name.split(" ")[0]} their therapist?`), onClick: () => {
       void fetch(`${API_BASE}/patients/${offer.patient}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferred_staff_id: offer.id }) })
-        .then(async (r) => { if (r.ok) toast(`${offer.name} is now ${first}'s therapist`); else toast.error(await saveError(r)); });
+        .then(async (r) => { if (r.ok) toast(inWords(`${offer.name} is now ${first}'s therapist`)); else toast.error(await saveError(r)); });
     } } : undefined });
     // A booking on another day than the one on screen: go there, so the admin sees what they did (#553).
     if (booked) onShowDay?.(booked.date);
@@ -530,7 +531,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
       foot={booked ? undefined
         : chosen
         ? <SheetFoot busy={busy} ok={!!slot} save={book} label={label} />
-        : <SearchField value={q} onChange={setQ} placeholder="Search patients" />}>
+        : <SearchField value={q} onChange={setQ} placeholder={inWords("Search patients")} />}>
       {booked ? (
         <div>
           <Consequence>{booked.text}{booked.count ? ` ${first} has ${booked.count} ${date === today ? "today" : "that day"}.` : ""}</Consequence>
@@ -538,13 +539,13 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
           <div className="mt-1 text-center"><Btn kind="quiet" inline disabled={busy} onClick={undoBooked}>Undo</Btn></div>
         </div>
       ) : !chosen ? (
-        noWho ? <Empty text={`${navigator.onLine ? "The patients could not be read." : "No signal, so nothing can be booked now."} Close this and try again${navigator.onLine ? "" : " when the connection is back"}.`} /> : who === null ? <Loading rows={3} /> : (
+        noWho ? <Empty text={`${navigator.onLine ? inWords("The patients could not be read.") : "No signal, so nothing can be booked now."} Close this and try again${navigator.onLine ? "" : " when the connection is back"}.`} /> : who === null ? <Loading rows={3} /> : (
           <WhoPicker q={q} chosen={null} all={who.all} onChoose={choose} onAdd={onAddPatient ? addInline : undefined}
             groups={[{ title: `No treatment yet ${day === today ? "today" : "that day"}`, list: who.none }, { title: "Recently booked", list: who.recent }]} />
         )
       ) : (
         <div>
-          {!patient ? <Btn kind="quiet" inline className="-ml-4" onClick={() => { setChosen(null); setOpts(null); }}>‹ Change patient</Btn> : null}
+          {!patient ? <Btn kind="quiet" inline className="-ml-4" onClick={() => { setChosen(null); setOpts(null); }}>{inWords("‹ Change patient")}</Btn> : null}
           {moved && opts?.times.length ? <Consequence>{moved} Showing {dayText(date)}.</Consequence> : null}
           <ChangeLine label={sessions > 1 ? "Starts" : "Date"} value={dayText(date)} select={<LineDate label="Date" value={date} min={today} onChange={setDate} />} />
           {therapyId ? <ChangeLine label="Therapy" value={therapyName} onClick={() => { setTherapyId(""); setOpts(null); }} /> : facts === null ? <Loading rows={3} /> : (
@@ -569,7 +570,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
               actions={opts.actions.filter((a) => a.kind !== "other_therapy").map((a, i) => <Btn key={a.label} kind={i === 0 ? "primary" : "secondary"} inline onClick={() => carry(a)}>{a.label}</Btn>)}><HelpLink help="s4-book-or-move" /></Callout>
           ) : (<>
             {warnings.length ? <div className="mb-2 mt-2"><Callout tone="notice" title={warnings.map((w) => w.message).join(" ")} actions={warnings.flatMap((w) => (w.actions || []).filter((a) => a.kind !== "book_anyway" && (a.kind !== "open_existing" || onOpenCard))).map((a) => <Btn key={a.label} kind={a.kind === "open_existing" ? "primary" : "quiet"} inline onClick={() => carry(a)}>{a.label}</Btn>)}>Booking it is still possible.</Callout></div> : null}
-            {opts.first_choice ? <ChangeLine label={opts.first_choice.their_therapist ? "Their therapist" : giver} value={`${opts.first_choice.staff_name.split(" ")[0]} · ${opts.first_choice.date === date ? "" : `${dayText(opts.first_choice.date)} `}${opts.first_choice.start_time}`}
+            {opts.first_choice ? <ChangeLine label={opts.first_choice.their_therapist ? inWords("Their therapist") : giver} value={`${opts.first_choice.staff_name.split(" ")[0]} · ${opts.first_choice.date === date ? "" : `${dayText(opts.first_choice.date)} `}${opts.first_choice.start_time}`}
               onClick={opts.first_choice.date === date && opts.first_choice.start_time === time && opts.first_choice.staff_id === staffId ? undefined : () => { const f = opts.first_choice!; setLead(f.staff_id); if (f.date === date) load(f.start_time, f.staff_id); else { pendingAt.current = f.start_time; setDate(f.date); } }} /> : null}
             {opts.sooner && sessions === 1 && (opts.sooner.start_time !== time || opts.sooner.staff_id !== staffId) ? <Btn kind="secondary" className="mt-2" onClick={() => { const s = opts.sooner!; setLead(s.staff_id); load(s.start_time, s.staff_id); }}>{`Sooner with ${opts.sooner.staff_name.split(" ")[0]} · ${date === today ? "today" : dayText(date)} ${opts.sooner.start_time}`}</Btn> : null}
             <ChangeLine label="Time" value={<>{time}{time === opts.times[0].start_time ? <span className="ml-2"><Tag tone="good">best</Tag></span> : null}</>}
@@ -580,7 +581,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
             <ChangeLine label="Room" value={nameOf(opts.rooms, roomId) || slot?.room_name || "None free"}
               select={<LineSelect label="Room" value={roomId} onChange={setRoomId} free={free(opts.rooms)} busy={busyOnes(opts.rooms)} />} />
             <p className="mt-2 text-sm text-muted-foreground">Chosen for you: free at {time}. Change any line.</p>
-            <Consequence>{sessions === 1 ? `One treatment, ${dayText(date)}, at ${time}` : courseDays === null ? `One a day from ${dayText(date)}, at ${time}.` : courseDays.length < sessions ? `Only ${courseDays.length} of ${sessions} days fit, so nothing would be booked. Try fewer days, another time or another therapist.` : `One a day, ${span(courseDays[0], courseDays[sessions - 1])}, at ${time}.${courseBy.length > 1 || (courseBy[0] && courseBy[0].staff_id !== staffId) ? ` ${courseBy.map((b) => `${b.count} with ${b.name.split(" ")[0]}`).join(", ")}.` : ""}${courseDays[sessions - 1] !== addDays(date, sessions - 1) ? ` Days ${first} is away, or the therapist or room is not free, are skipped.` : ""}`}</Consequence>
+            <Consequence>{sessions === 1 ? `One treatment, ${dayText(date)}, at ${time}` : courseDays === null ? `One a day from ${dayText(date)}, at ${time}.` : courseDays.length < sessions ? inWords(`Only ${courseDays.length} of ${sessions} days fit, so nothing would be booked. Try fewer days, another time or another therapist.`) : `One a day, ${span(courseDays[0], courseDays[sessions - 1])}, at ${time}.${courseBy.length > 1 || (courseBy[0] && courseBy[0].staff_id !== staffId) ? ` ${courseBy.map((b) => `${b.count} with ${b.name.split(" ")[0]}`).join(", ")}.` : ""}${courseDays[sessions - 1] !== addDays(date, sessions - 1) ? inWords(` Days ${first} is away, or the therapist or room is not free, are skipped.`) : ""}`}</Consequence>
           </>)}
         </div>
       )}

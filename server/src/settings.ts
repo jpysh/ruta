@@ -70,6 +70,9 @@ const settingsSchema = z.object({
   centre_kind: z.enum(KIND_IDS).optional(),
   own_treatments: z.boolean().optional(),
   doctor_sees_guests: z.boolean().optional(),
+  word_patient: z.enum(['Patient', 'Guest']).optional(),
+  word_therapist: z.enum(['Therapist', 'Teacher']).optional(),
+  word_leaving: z.enum(['Discharge', 'Departure']).optional(),
   enforce_gender_match: z.boolean().optional(),
   max_treatments_per_day: z.number().int().min(1).max(12).optional(),
   show_footer: z.boolean().optional(),
@@ -163,7 +166,7 @@ settingsRouter.put('/setup-reviewed', requireAdmin, async (req: Request, res: Re
 /** The kinds of centre to pick from (#1453), each with what Make it mine lists for it. */
 settingsRouter.get('/kinds', async (_req: Request, res: Response) => {
   res.json(Object.entries(KINDS).map(([id, k]) => ({
-    id, label: k.label, ...k.facts, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
+    id, label: k.label, ...k.facts, ...k.words, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
     therapies: k.therapies.filter((t) => !t.consultation).map((t) => ({ name: t.name, common: k.common.includes(t.name) })),
   })));
 });
@@ -220,7 +223,7 @@ export async function resetDemo() {
   await clearDemoData();
   // A rule or a kind one demo visitor changed would change what the next one is shown (#389).
   await prisma.$transaction((tx) => setKind(tx, EXAMPLE_KIND));
-  await prisma.settings.update({ where: { id: SINGLETON_ID }, data: { attention_rules: Prisma.DbNull, ...KINDS[EXAMPLE_KIND].facts } });
+  await prisma.settings.update({ where: { id: SINGLETON_ID }, data: { attention_rules: Prisma.DbNull, ...KINDS[EXAMPLE_KIND].facts, ...KINDS[EXAMPLE_KIND].words } });
   // The seed is the same script a new install runs; it only fills an empty database.
   const seed = fileURLToPath(new URL('../src/seed.ts', import.meta.url));
   await promisify(execFile)('npx', ['tsx', seed], { cwd: dirname(dirname(seed)), timeout: 10 * 60 * 1000 });
@@ -236,6 +239,12 @@ settingsRouter.post('/reset-demo-data', requireAdmin, async (_req: Request, res:
  * the centre's name and the contact they should use. Nothing else is exposed.
  */
 export const publicSettingsRouter = Router();
+
+/** The centre's own words, for screens and private links: three words, nothing else. */
+publicSettingsRouter.get('/words', async (_req: Request, res: Response) => {
+  const s = await getSettings();
+  res.json({ word_patient: s.word_patient, word_therapist: s.word_therapist, word_leaving: s.word_leaving });
+});
 
 publicSettingsRouter.get('/support', async (_req: Request, res: Response) => {
   const settings = await getSettings();
