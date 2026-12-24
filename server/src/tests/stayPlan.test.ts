@@ -1,0 +1,149 @@
+/**
+ * A plan for the whole stay (#1428): 14 and 28 days from one tap, a review every
+ * seventh day, closed and rest days skipped and named, nothing on the leaving day,
+ * a day with no free time refused until the admin says to book without it.
+ *
+ * Its own five weeks in 2030, tidied afterwards. Needs a running server: API_BASE.
+ */
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import { PrismaClient } from '@prisma/client';
+import { requireDemoData } from './demoGuard.js';
+import { spread } from '../cardChoices.js';
+
+const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
+const TAG = 'Stayplan';
+const REVIEW = '2030-06-05';
+const allWeek = Object.fromEntries(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, { start: '09:00', end: '18:00' }]));
+const at = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+const day = (n: number) => new Date(Date.parse(`${REVIEW}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => day(i + 1));
+
+async function tidy(prisma: PrismaClient) {
+  const patients = (await prisma.patient.findMany({ where: { name: { startsWith: TAG } }, select: { id: true } })).map((p) => p.id);
+  await prisma.appointment.deleteMany({ where: { patient_id: { in: patients } } });
+  await prisma.dietPlanSegment.deleteMany({ where: { patient_id: { in: patients } } });
+  await prisma.patientStay.deleteMany({ where: { patient_id: { in: patients } } });
+  await prisma.patient.deleteMany({ where: { id: { in: patients } } });
+  await prisma.timeOff.deleteMany({ where: { description: { startsWith: TAG } } });
+  await prisma.staff.deleteMany({ where: { name: { startsWith: TAG } } });
+  await prisma.therapyRoom.deleteMany({ where: { name: { startsWith: TAG } } });
+  await prisma.therapy.deleteMany({ where: { name: { startsWith: TAG } } });
+}
+
+async function main() {
+  // Two therapies of 7 in 14 days take turns; 10 and 4 never meet; 3 of 7 stays every other day or so.
+  const load = Array.from({ length: 14 }, () => 0);
+  spread(14, load); spread(7, load); spread(7, load);
+  assert.deepEqual(load, load.map(() => 2), 'a daily therapy and two of 7 make two a day, every day');
+  const weight = Array.from({ length: 14 }, () => 0);
+  spread(14, weight); spread(10, weight); spread(4, weight);
+  assert.equal(Math.max(...weight), 2, 'a 14, 10 and 4 plan never has three on one day');
+  assert.deepEqual(spread(3, [0, 0, 0, 0, 0, 0, 0]), [0, 2, 4]);
+
+  const prisma = new PrismaClient();
+  try {
+    await requireDemoData(prisma);
+    await tidy(prisma);
+    const { token } = await (await fetch(`${API_BASE}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@example.com', password: 'demo1234' }) })).json();
+    const raw = (method: string, path: string, body?: unknown) => fetch(`${API_BASE}${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
+    const call = async (method: string, path: string, body?: unknown) => { const res = await raw(method, path, body); assert.ok(res.ok, `${method} ${path}: ${res.status} ${await res.clone().text()}`); return res.json(); };
+
+    const amen = ['stayplan_table'];
+    const therapy = (name: string, extra = {}) => call('POST', '/therapies', { name: `${TAG} ${name}`, duration_minutes: 60, required_amenities: amen, ...extra });
+    const [abhy, shiro, kizhi, vire, sneha] = [await therapy('Abhyanga'), await therapy('Shirodhara'), await therapy('Kizhi'), await therapy('Virechana', { once_per_course: true }), await therapy('Snehapana', { before_purification: true })];
+    const consult = await call('POST', '/therapies', { name: `${TAG} Consultation`, duration_minutes: 30, is_consultation: true });
+    const asha = await call('POST', '/staff', { name: `${TAG} Asha`, gender: 'female', specializations: [abhy.id, shiro.id, kizhi.id, vire.id, sneha.id], weekly_schedule: allWeek });
+    const doc = await call('POST', '/staff', { name: `${TAG} Dr Rao`, gender: 'female', role: 'doctor', specializations: [], weekly_schedule: allWeek });
+    await call('POST', '/rooms', { name: `${TAG} Room`, amenities: amen, weekly_schedule: allWeek });
+    const croom = await call('POST', '/rooms', { name: `${TAG} Consult room`, amenities: [], weekly_schedule: allWeek });
+    const guest = async (name: string, leaves: number) => {
+      const p = await call('POST', '/patients', { name: `${TAG} ${name}`, gender: 'female', stay: { start_date: REVIEW, end_date: day(leaves) } });
+      await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: consult.id, scheduled_date: at(REVIEW), start_time: '10:00', duration_minutes: 30, staff_id: doc.id, room_id: croom.id, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+      return p.id as string;
+    };
+    const of = async (id: string, therapy_id: string) => (await prisma.appointment.findMany({ where: { patient_id: id, therapy_id, scheduled_date: { gt: at(REVIEW) } }, orderBy: { scheduled_date: 'asc' } })).map((a) => a.scheduled_date.toISOString().slice(0, 10));
+    const line = (t: { id: string }, sessions?: number) => ({ from_therapy_id: t.id, therapy_id: t.id, sessions });
+    const undo = async (ids: string[]) => { await prisma.appointment.deleteMany({ where: { id: { in: ids } } }); };
+
+    // 14 days for a stay longer than the plan, with the reviews of day 7 and 14.
+    const long = await guest('Long', 35);
+    const two = await call('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, lines: [line(abhy, 14), line(shiro, 7), line(kizhi, 7)] });
+    assert.equal(two.count, 30, '28 treatments and two reviews');
+    assert.deepEqual(await of(long, abhy.id), upTo(14));
+    assert.deepEqual([...(await of(long, shiro.id)), ...(await of(long, kizhi.id))].sort(), upTo(14), 'the two take turns');
+    assert.deepEqual(await of(long, consult.id), [day(7), day(14)], 'a review every seventh day');
+    await undo(two.ids);
+
+    // Without `days` it is the week it always was; 28 days hold four reviews, and no more than 28 is planned.
+    assert.equal((await call('GET', `/patients/${long}/next-week?date=${REVIEW}`)).to, day(7));
+    assert.equal((await raw('GET', `/patients/${long}/next-week?date=${REVIEW}&days=29`)).status, 400);
+    const four = await call('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 28, lines: [line(abhy)] });
+    assert.deepEqual(await of(long, abhy.id), upTo(28));
+    assert.deepEqual(await of(long, consult.id), [7, 14, 21, 28].map(day));
+    await undo(four.ids);
+
+    // This week repeated for the whole plan: the same weekdays, week after week.
+    for (const n of [1, 3]) await prisma.appointment.create({ data: { patient_id: long, therapy_id: shiro.id, scheduled_date: at(day(n)), start_time: '11:00', duration_minutes: 60, staff_id: asha.id, room_id: null, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+    const onward = await call('GET', `/patients/${long}/next-week?date=${day(7)}&days=21`);
+    assert.deepEqual(onward.lines[0].sessions.map((s: { date: string }) => s.date), [8, 10, 15, 17, 22, 24].map(day));
+    await prisma.appointment.deleteMany({ where: { patient_id: long, therapy_id: shiro.id } });
+
+    // A stay shorter than the plan: it stops the day before leaving, and says how many days are left.
+    const short = await guest('Short', 10);
+    const cut = await call('GET', `/patients/${short}/next-week?date=${REVIEW}&days=28`);
+    assert.equal(cut.to, day(9)); assert.equal(cut.days_left, 9);
+    const nine = await call('POST', `/patients/${short}/next-week`, { date: REVIEW, days: 14, lines: [line(abhy, 14)] });
+    assert.deepEqual(await of(short, abhy.id), upTo(9), 'nothing on the leaving day');
+    await undo(nine.ids);
+
+    // A closed day and a rest day: skipped, named, and the count kept on the days that are open.
+    await prisma.timeOff.create({ data: { entity_type: 'center', date: at(day(4)), start_date: at(day(4)), end_date: at(day(4)), description: `${TAG} Holiday` } });
+    await prisma.patient.update({ where: { id: long }, data: { treatment_limits: { rest_days: [{ date: day(6), why: 'after a long journey' }], not_for: [{ therapy_id: kizhi.id, why: 'fever' }] } } });
+    const named = await call('GET', `/patients/${long}/next-week?date=${REVIEW}&days=14`);
+    assert.deepEqual(named.days_off.map((m: { date: string }) => m.date), [day(4), day(6)]);
+    assert.match(named.days_off[0].why, /^The centre is closed for/); assert.equal(named.days_off[1].why, 'A rest day: after a long journey');
+    const around = await call('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(abhy, 14), line(shiro, 7)] });
+    assert.deepEqual(await of(long, abhy.id), upTo(14).filter((d) => d !== day(4) && d !== day(6)));
+    assert.equal((await of(long, shiro.id)).length, 7, 'seven asked for, seven booked, none lost to the closed day');
+    await undo(around.ids);
+    // Ruled out by the doctor: refused, with the reason.
+    const no = await raw('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(kizhi, 2)] });
+    assert.equal(no.status, 409);
+    assert.equal((await no.json()).missing[0].why, 'Not for this patient: fever');
+
+    // No free time on one day: nothing is booked, the day is named, and the rest books only when the admin says so.
+    await prisma.timeOff.create({ data: { entity_type: 'staff', entity_id: asha.id, date: at(day(9)), start_date: at(day(9)), end_date: at(day(9)), description: `${TAG} Leave` } });
+    const body = { date: REVIEW, days: 14, review: false, lines: [line(abhy, 14)] };
+    const refused = await raw('POST', `/patients/${long}/next-week`, body);
+    assert.equal(refused.status, 409);
+    const gap = await refused.json();
+    assert.deepEqual(gap.missing.map((m: { date: string; name: string }) => [m.date, m.name]), [[day(9), `${TAG} Abhyanga`]]);
+    assert.match(gap.missing[0].why, /nobody who gives it is in/); assert.equal(gap.others, 11);
+    assert.deepEqual(await of(long, abhy.id), [], 'a refused plan left bookings behind');
+    assert.equal((await raw('POST', `/patients/${long}/next-week`, { ...body, leave_out: [{ therapy_id: abhy.id, date: day(8) }] })).status, 409, 'only the days named may be left out');
+    const rest = await call('POST', `/patients/${long}/next-week`, { ...body, leave_out: gap.missing.map((m: { therapy_id: string; date: string }) => ({ therapy_id: m.therapy_id, date: m.date })) });
+    assert.equal(rest.count, 11);
+    await undo(rest.ids);
+
+    // Eleven of the twelve open days: the one with no therapist gives way to the one left over.
+    const moved = await call('POST', `/patients/${long}/next-week`, { ...body, lines: [line(shiro, 11)] });
+    assert.deepEqual(await of(long, shiro.id), upTo(14).filter((d) => ![4, 6, 9].map(day).includes(d)));
+    await undo(moved.ids);
+    await prisma.timeOff.deleteMany({ where: { description: `${TAG} Leave` } });
+
+    // A purification is once, after its preparation, and never spread (#365, #375).
+    const pure = await guest('Pure', 20);
+    const course = await call('POST', `/patients/${pure}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(vire, 14), line(sneha, 3)] });
+    assert.deepEqual(await of(pure, sneha.id), [1, 2, 3].map(day));
+    assert.deepEqual(await of(pure, vire.id), [day(5)], 'once, the first open day after the preparation');
+    await undo(course.ids);
+
+    console.log('PASS stayPlan');
+  } finally {
+    await tidy(prisma).catch(() => {});
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });

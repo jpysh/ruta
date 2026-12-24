@@ -77,6 +77,7 @@ run guestRoomStay     "A guest room is refused on any night it is full, naming t
 run guestRoomRange    "Is a room free: a guest room is free over a range only with a bed on every night, the leaving night counts as free"
 run starters          "A new centre is offered starter courses built from its own therapies until it saves its own"
 run nextWeek          "Plan next week repeats this week a week on, a swap changes one line, and Book all books every line and the review or nothing; a once-a-course therapy is left out, and a second one is asked about"
+run stayPlan          "A plan covers up to 28 days or the stay, with a review every seventh day; closed and rest days are named, and a day with no free time refuses it all until the admin leaves that day out"
 run kitchenDayPatient "The kitchen counts only the patients who stay on site; a day patient goes home"
 run kitchenAway       "A guest away for some hours or all day keeps their meals; the kitchen sheet and their meals sheet mark them AWAY"
 run foodLimits        "A guest's food limit prints bold on the day sheet and by name on the kitchen sheet"
