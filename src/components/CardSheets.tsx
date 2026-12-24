@@ -618,6 +618,7 @@ type Starter = { name: string; days: number; diet_template_id: string | null; ex
 type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[]; review: { date: string; start_time: string; staff_name: string } | null; review_missing?: string;
   reviews: { date: string; start_time: string; staff_name: string }[]; reviews_missing: (NamedDay & { therapy_id: string })[];
+  starts_why?: string;
   consulted: boolean; days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
   doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { from: string; now: string | null; purification: boolean; food_limits: string | null };
 };
@@ -796,6 +797,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
           </div>
         ) : null}
         {lengths.length ? <Seg options={lengths} value={days} onChange={changeLength} /> : null}
+        {plan.starts_why ? <p className={`px-1 pt-2 ${noteText}`}>{plan.starts_why}</p> : null}
         {plan.days_off.length ? <p className={`px-1 pt-2 ${noteText}`}>No treatments on {namedDays(plan.days_off).join(". ")}.</p> : null}
         {plan.brief ? <ListGroup title="Doctor's plan"><TextRow label={long ? "The brief" : "The brief for this week"}>{plan.brief}</TextRow></ListGroup> : null}
         {starting && starters.length && therapies.length ? (

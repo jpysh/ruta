@@ -75,6 +75,8 @@ type Props = {
 export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem, tell }: Props) {
   const [page, setPage] = useState<Page>("card");
   const [choices, setChoices] = useState<Choice[] | null>(null);
+  // Why part of the day has no time, as the server says it (#1460).
+  const [why, setWhy] = useState("");
   /** Of two therapists, the one being replaced (#873); null lists the two. */
   const [seat, setSeat] = useState<string | null>(null);
   const [history, setHistory] = useState<Entry[] | null>(null);
@@ -166,7 +168,9 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
     // Two therapists: first say which one is changing, so the other stays (#873).
     if (kind === "staff" && team.length > 1 && !one) return;
     const res = await fetch(`${API_BASE}/appointments/${appt.id}/choices?kind=${kind}${isToday ? `&now=${hm(nowMinutes)}` : ""}${one ? `&seat=${one}` : ""}`);
-    setChoices(res.ok ? (await res.json()).choices : []);
+    const got = res.ok ? await res.json() : { choices: [] };
+    setWhy(got.why ?? "");
+    setChoices(got.choices);
   };
 
   const TITLES: Record<string, [string, string]> = {
@@ -256,6 +260,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
           <>
             <Picker options={shown} value={current?.id ?? ""} onChange={(id) => { const o = shown[Number(id)]; if (!o.c.now && !busy) void apply(o.c.change, "status" in o.c.change ? `${first}'s ${appt.start_time} treatment cancelled` : `${"start_time" in o.c.change ? "Moved to" : NAMES[page]} ${page === "time" ? o.c.label.replace(/ to \d\d:\d\d$/, "") : say(o.c.label)}`); }} />
             {!choices.some((c) => !c.now) ? <p className="mt-2 text-sm text-muted-foreground">Nothing else fits.</p> : null}
+            {why ? <p className="mt-2 text-sm text-muted-foreground">{why}</p> : null}
           </>
         )}
         {/* Another day keeps the time; the server refuses a clash and offers the nearest time that works. */}
