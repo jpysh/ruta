@@ -1,0 +1,21 @@
+import { useEffect, useState } from "react";
+import { API_BASE } from "@/lib/apiBase";
+import { Dropdown } from "@/components/kit";
+
+/** A kind of centre and what Make it mine lists for it (#1453). */
+export type Kind = { id: string; label: string; rooms: string[]; therapies: { name: string; common: boolean }[]; classes: { name: string; start: string; end: string }[] };
+
+export function useKinds() {
+  const [kinds, setKinds] = useState<Kind[]>([]);
+  useEffect(() => { fetch(`${API_BASE}/settings/kinds`).then((r) => r.json()).then((k) => setKinds(Array.isArray(k) ? k : [])).catch(() => {}); }, []);
+  return kinds;
+}
+
+/** What kind of centre this is: which starting lists it is offered. */
+export function KindPick({ kinds, value, onChange, note }: { kinds: Kind[]; value: string; onChange: (id: string) => void; note: string }) {
+  return (
+    <Dropdown label="Kind of centre" id="centre_kind" value={value} onChange={(e) => onChange(e.target.value)} note={note}>
+      {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+    </Dropdown>
+  );
+}

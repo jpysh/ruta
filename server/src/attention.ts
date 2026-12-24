@@ -12,6 +12,7 @@ import { centreClock } from './availability.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { loadDay, staffDay } from './appointmentGuard.js';
 import { loadDietsForDay } from './dietResolution.js';
+import { kindOf } from './kinds/index.js';
 import { firstFreeRoom, nightsEnd, outNight, roomOn, spans } from './guestRooms.js';
 
 const DAY_MS = 86400000;
@@ -63,10 +64,10 @@ export type Changes = Record<string, { on?: boolean; hours?: number }>;
 export const changesSchema = z.record(z.string(), z.object({ on: z.boolean().optional(), hours: z.number().int().min(1).max(720).optional() }))
   .refine((c) => Object.keys(c).every((id) => RULES.some((r) => r.id === id)), 'Unknown rule');
 
-/** The rules as this centre has them: defaults, then the admin's changes. A locked rule stays on. */
-export const rulesWith = (changes: unknown): Rule[] => {
+/** These rules with some changed. A locked rule stays on. */
+const changed = (rules: Rule[], changes: unknown): Rule[] => {
   const c = (changes && typeof changes === 'object' ? changes : {}) as Changes;
-  return RULES.map((r) => ({ ...r, on: r.locked ? true : c[r.id]?.on ?? r.on, ...(r.hours !== undefined ? { hours: c[r.id]?.hours ?? r.hours } : {}) }));
+  return rules.map((r) => ({ ...r, on: r.locked ? true : c[r.id]?.on ?? r.on, ...(r.hours !== undefined ? { hours: c[r.id]?.hours ?? r.hours } : {}) }));
 };
 
 export type Item = {
@@ -110,7 +111,9 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   // A day asked for that is not today reads at midday, so the answer does not depend on the hour.
   const timeNow = today === clock.date ? clock.time.slice(0, 5) : '12:00';
   const hourNow = Number(timeNow.slice(0, 2));
-  const rules = rulesWith(settings?.attention_rules);
+  // The defaults, as this kind of centre starts, then the admin's changes.
+  const defaults = changed(RULES, kindOf(settings?.centre_kind).rules);
+  const rules = changed(defaults, settings?.attention_rules);
   const rule = (id: string) => rules.find((r) => r.id === id)!;
 
   const stays = await prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: new Date(day.getTime()) } }, include: { Patient: { select: { id: true, name: true, country: true, id_number: true, visa_valid_until: true } } } });
@@ -239,7 +242,7 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   const blocking = (await checkDay(day, prisma, { withFixes: false })).problems.filter((p) => p.problem_class === 'blocking').length;
   return {
     date: today,
-    rules: rules.map((r) => ({ ...r, default_on: RULES.find((d) => d.id === r.id)!.on, default_hours: RULES.find((d) => d.id === r.id)!.hours, count: r.id === 'day' ? blocking : found.filter((i) => i.rule === r.id).length })),
+    rules: rules.map((r) => ({ ...r, default_on: defaults.find((d) => d.id === r.id)!.on, default_hours: defaults.find((d) => d.id === r.id)!.hours, count: r.id === 'day' ? blocking : found.filter((i) => i.rule === r.id).length })),
     items: found.filter((i) => rule(i.rule).on),
   };
 }

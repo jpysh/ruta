@@ -466,6 +466,8 @@ model Settings {
   /// Small logo as a data: URI, shown in the header and on the PDF.
   logo                     String?
   demo_data                Boolean  @default(false)
+  /// What kind of centre (#1453): which starter lists it is offered (src/kinds). No rule about a booking reads it.
+  centre_kind              String   @default("ayurveda")
   /// Product support for the people running this software (admins and staff).
   /// International format, no plus sign or leading zero (e.g. 420777558262).
   support_whatsapp         String?

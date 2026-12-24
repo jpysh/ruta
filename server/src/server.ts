@@ -27,7 +27,7 @@ import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
 import { residentDay } from './residentDay.js';
 import { changeLog } from './changeLog.js';
-import { ayurveda } from './kinds/ayurveda.js';
+import { kindOf } from './kinds/index.js';
 import { requireAdmin } from './settings.js';
 import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
@@ -334,9 +334,11 @@ app.post('/therapies', async (req: Request, res: Response) => {
 // The standard library (#219), each marked if the centre already has one of
 // that name, so Therapies → Add from library offers only what is missing.
 app.get('/therapy-library', async (_req: Request, res: Response) => {
-  const have = new Set((await prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } })).map((t) => t.name.toLowerCase()));
-  const rank = (n: string) => { const i = ayurveda.common.indexOf(n); return i < 0 ? ayurveda.common.length : i; };
-  res.json([...ayurveda.therapies].sort((a, b) => rank(a.name) - rank(b.name)).map((t) => ({ ...t, common: ayurveda.common.includes(t.name), added: have.has(t.name.toLowerCase()) })));
+  const [active, settings] = await Promise.all([prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } }), prisma.settings.findUnique({ where: { id: 'singleton' } })]);
+  const have = new Set(active.map((t) => t.name.toLowerCase()));
+  const { common, therapies } = kindOf(settings?.centre_kind);
+  const rank = (n: string) => { const i = common.indexOf(n); return i < 0 ? common.length : i; };
+  res.json([...therapies].sort((a, b) => rank(a.name) - rank(b.name)).map((t) => ({ ...t, common: common.includes(t.name), added: have.has(t.name.toLowerCase()) })));
 });
 
 // Imports the ticked library therapies as the admin edited them. A name the

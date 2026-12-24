@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import { EXAMPLE, starterHouses } from './catalogueSeed.js';
+import { EXAMPLE_KIND, KINDS, setKind, type KindId } from './kinds/index.js';
 
 /** The example centre's own address and logo: seeded, and taken off again when the centre becomes real (#1412). */
 export const EXAMPLE_ADDRESS = 'Near the golf course, Ranikhet, Uttarakhand';
@@ -74,15 +75,33 @@ export async function plainAccommodation(tx: Prisma.TransactionClient) {
   }
 }
 
-export type Mine = { centre_name: string; team: { name: string; gender: 'male' | 'female'; doctor: boolean }[]; rooms: { id: string; name: string }[]; consult_room: string; therapy_ids: string[]; new_therapies?: string[]; opening_time?: string; closing_time?: string };
+export type Mine = { centre_name: string; kind?: KindId; classes?: string[]; team: { name: string; gender: 'male' | 'female'; doctor: boolean }[]; rooms: { id: string; name: string }[]; consult_room: string; therapy_ids: string[]; new_therapies?: string[]; opening_time?: string; closing_time?: string };
 
 /**
  * Make it mine (#729): the example's residents, bookings and team go; the
  * rooms and therapies ticked stay (renamed, the rest switched off, so their
  * amenities and rules come with them); the admin's team replaces the example's.
+ * A centre of another kind than the example takes its rooms and therapies from its own
+ * list instead, by name (#1453), and nothing of the example's stays.
  */
 export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
-  await wipeDemo(tx, ['therapies', 'rooms']);
+  const kind = body.kind ?? EXAMPLE_KIND, pack = KINDS[kind];
+  await wipeDemo(tx, kind === EXAMPLE_KIND ? ['therapies', 'rooms'] : []);
+  await setKind(tx, kind);
+  if (kind !== EXAMPLE_KIND) {
+    const listed = pack.therapies.filter((t) => t.consultation || body.therapy_ids.includes(t.name));
+    const made = await Promise.all(listed.map((t) => tx.therapy.create({ data: {
+      name: t.name, description: t.description, duration_minutes: t.minutes, staff_required: t.staff, required_amenities: t.amenities, products: t.products,
+      requires_gender_match: t.gender, is_consultation: !!t.consultation, once_per_course: !!t.once, before_purification: !!t.before, vitals: t.consultation ? ['bp', 'pulse', 'weight'] : ['bp'],
+    } })));
+    const rooms = await Promise.all(body.rooms.map(async (r) => ({ id: (await tx.therapyRoom.create({ data: { name: r.name, amenities: pack.rooms.find((x) => x.name === r.id)?.amenities ?? [], weekly_schedule: {} } })).id, name: r.name })));
+    body = { ...body, rooms, therapy_ids: made.map((t) => t.id) };
+  }
+  // The classes and meals ticked, at the hours such a centre keeps, with nobody named to lead them yet.
+  await tx.programEvent.createMany({ data: pack.classes.filter((c) => body.classes?.includes(c.name)).map((c) => ({
+    activity_name: c.name, start_time: c.start, end_time: c.end, is_optional: !!c.optional, notes: c.notes ?? '', recurrence: 'weekly', audience: 'all', patients_scope: 'all', staff_scope: 'none',
+    weekdays: c.days ?? ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
+  })) });
   await plainAccommodation(tx);
   // The example's 09:00 to 20:00 on each room would refuse a centre that opens earlier (#1418): empty follows the centre's hours.
   await tx.therapyRoom.updateMany({ data: { weekly_schedule: {} } });

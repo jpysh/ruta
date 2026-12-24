@@ -3,6 +3,8 @@
  * from, all of them changeable afterwards. One file per kind holds them, so a new kind
  * is a data file. No rule about a booking ever asks what kind a centre is.
  */
+import type { Changes } from '../attention.js';
+
 export type LibraryTherapy = {
   name: string; description: string; minutes: number; staff: number;
   amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; before?: boolean;
@@ -18,6 +20,8 @@ export type Starter = { name: string; days: number; diet?: string; lines: [strin
 export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
 
 export type Kind = {
+  /** As the admin picks it. */
+  label: string;
   therapies: LibraryTherapy[];
   /** What most such centres offer (#1020), Consultation first: ticked for a new centre. */
   common: string[];
@@ -28,6 +32,8 @@ export type Kind = {
   starters: Starter[];
   /** The day's classes and meals. */
   classes: StarterClass[];
+  /** Reminders that start differently from attention.ts's defaults. */
+  rules: Changes;
 };
 
 export const T = (name: string, description: string, minutes: number, staff: number, amenities: string[], products: string[], gender = false): LibraryTherapy =>

@@ -2,7 +2,7 @@
  * The centre's standard plans ("starters"): what Plan next week offers the admin and
  * a review on the doctor's round offers the doctor (#1436), read in one place.
  */
-import { ayurveda } from './kinds/ayurveda.js';
+import { kindOf } from './kinds/index.js';
 import type { PrismaClient } from '@prisma/client';
 import { gives } from './availability.js';
 
@@ -25,6 +25,6 @@ export async function starterCourses(prisma: PrismaClient): Promise<StarterCours
   // One saved before lengths and diets (#1428) is a week with no diet. A therapy or diet retired since drops out of it.
   const courses = saved
     ? saved.map((c) => ({ ...c, days: c.days ?? 7, diet_template_id: diets.find((d) => d.id === c.diet_template_id)?.id ?? null, example: false, lines: c.lines.filter((l) => therapies.some((t) => t.id === l.therapy_id)) }))
-    : ayurveda.starters.map(({ name, days, diet, lines }) => ({ name, days, diet_template_id: diets.find((d) => d.name === diet)?.id ?? null, example: true, lines: lines.flatMap(([n, sessions]) => { const t = therapies.find((x) => x.name.toLowerCase() === n.toLowerCase()); return t ? [{ therapy_id: t.id, sessions }] : []; }) })).filter((c) => c.lines.length >= 2);
+    : kindOf(settings?.centre_kind).starters.map(({ name, days, diet, lines }) => ({ name, days, diet_template_id: diets.find((d) => d.name === diet)?.id ?? null, example: true, lines: lines.flatMap(([n, sessions]) => { const t = therapies.find((x) => x.name.toLowerCase() === n.toLowerCase()); return t ? [{ therapy_id: t.id, sessions }] : []; }) })).filter((c) => c.lines.length >= 2);
   return courses.filter((c) => c.lines.length).map((c) => ({ ...c, blocked: [...new Set(c.lines.flatMap((l) => why(l.therapy_id)))] }));
 }

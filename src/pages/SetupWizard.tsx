@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { pair, Area, Btn, Days, Dropdown, FullPage, Group, Seg, Text, TimeList, timesBetween } from "@/components/kit";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
+import { KindPick, useKinds } from "@/components/KindPick";
 import { useTrial } from "@/lib/centreName";
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
@@ -18,6 +19,7 @@ const SetupWizard = () => {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const trial = useTrial();
+  const kinds = useKinds();
   const [pw, setPw] = useState("");
   // Once saved, a reload goes on from the centre name rather than asking again (#711).
   useEffect(() => { if (trial && !localStorage.getItem("passwordChosen")) setStep(0); }, [trial]);
@@ -59,6 +61,7 @@ const SetupWizard = () => {
     // Every day, not Monday to Friday: a residential centre treats its residents
     // on the days they are resident, which includes the weekend.
     working_days: [...WEEKDAYS] as string[],
+    centre_kind: "ayurveda",
   });
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -107,6 +110,7 @@ const SetupWizard = () => {
 
       {step === 1 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
+          {kinds.length ? <KindPick kinds={kinds} value={form.centre_kind} onChange={(k) => set("centre_kind", k)} note="Which therapies, diets and packages you start from." /> : null}
           <Text label="Centre name" autoFocus value={form.centre_name} onChange={(e) => set("centre_name", e.target.value)} placeholder="e.g. Green Valley Ayurveda" note="Appears in the app and on the printed daily schedule." />
           <Area label="Address (optional)" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} />
           {next(trial ? 0 : -1, !!form.centre_name.trim())}
