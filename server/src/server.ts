@@ -36,7 +36,6 @@ import { checkResidentRows, patientSchema, staySchema } from './residentImport.j
 import { couldBe } from './prescription.js';
 import { bareJpeg, isPdf, listIn, MAX_PAGES, oneAtATime, pagesOf, paperIn, passportIn, readable } from './readPicture.js';
 import { inWords } from './words.js';
-import { say } from './words.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
