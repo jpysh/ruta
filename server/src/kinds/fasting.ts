@@ -7,12 +7,12 @@ import { PLAIN_EXAMPLES, T, type Kind, type LibraryTherapy, type Starter, type S
  *
  * Nothing here says how long anyone fasts. The doctor dates the fast and the building up on the
  * guest's own diet, and no starter course holds a diet, a colon bath or an enema.
- * A line ending "Example length." has no published time that we found.
+ * Descriptions are read by guests on their own page: what is done, nothing about where it came from.
  */
 const table = ['massage_table'];
 
 const therapies: LibraryTherapy[] = [
-  T('Liver Pack', 'A hot, moist pack on the upper abdomen while the guest rests, covered with a dry cloth. Example length.', 30, 1, table, ['Hot water bottle', 'Linen cloth', 'Wool cloth']),
+  T('Liver Pack', 'A hot, moist pack on the upper abdomen while the guest rests, covered with a dry cloth.', 30, 1, table, ['Hot water bottle', 'Linen cloth', 'Wool cloth']),
   T('Classic Massage', 'Massage of the back or legs.', 30, 1, table, ['Massage oil'], true),
   T('Full Body Massage', 'Massage of the whole body.', 60, 1, table, ['Massage oil'], true),
   T('Connective Tissue Massage', 'Firm strokes along the skin of the back.', 30, 1, table, [], true),
@@ -25,14 +25,14 @@ const therapies: LibraryTherapy[] = [
   T('Osteopathy', 'Treatment with the hands, by someone qualified.', 45, 1, table, []),
   T('Craniosacral Therapy', 'Light touch at the head, spine and pelvis.', 45, 1, table, []),
   T('Physiotherapy', "Exercises and physical treatment on the doctor's advice.", 30, 1, table, []),
-  T('Kneipp Affusion', 'Warm and cool water poured in turn over arms, legs or chest. Example length.', 15, 1, ['kneipp_hose', 'shower'], ['Towels'], true),
-  T('Foot and Arm Bath', 'Feet or forearms in warm and cool water in turn. Example length.', 30, 1, ['foot_and_arm_tubs'], ['Towels']),
-  T('Sitting Bath', 'Sitting in a tub of warm and cool water in turn. Example length.', 30, 1, ['sitting_bath_tub', 'shower'], ['Towels'], true),
-  T('Herbal Full Bath', 'Lying in a warm bath with herbs. Example length.', 30, 1, ['bath_tub', 'shower'], ['Herbal bath additive', 'Towels'], true),
-  T('Upper Body Wash', 'A cool wash of the upper body, then wrapped up warm. Example length.', 15, 1, table, ['Wash cloth', 'Towels'], true),
-  T('Chest Compress', 'A moist cloth around the chest, covered with a dry one. Example length.', 30, 1, table, ['Linen cloth', 'Wool cloth'], true),
-  T('Colon Hydrotherapy', "Rinsing the colon with a machine, on the doctor's advice. Example length.", 45, 1, ['colon_hydrotherapy_unit'], [], true),
-  T('Enema', "Warm water enema, on the doctor's advice. Example length.", 30, 1, ['enema_set'], [], true),
+  T('Kneipp Affusion', 'Warm and cool water poured in turn over arms, legs or chest.', 15, 1, ['kneipp_hose', 'shower'], ['Towels'], true),
+  T('Foot and Arm Bath', 'Feet or forearms in warm and cool water in turn.', 30, 1, ['foot_and_arm_tubs'], ['Towels']),
+  T('Sitting Bath', 'Sitting in a tub of warm and cool water in turn.', 30, 1, ['sitting_bath_tub', 'shower'], ['Towels'], true),
+  T('Herbal Full Bath', 'Lying in a warm bath with herbs.', 30, 1, ['bath_tub', 'shower'], ['Herbal bath additive', 'Towels'], true),
+  T('Upper Body Wash', 'A cool wash of the upper body, then wrapped up warm.', 15, 1, table, ['Wash cloth', 'Towels'], true),
+  T('Chest Compress', 'A moist cloth around the chest, covered with a dry one.', 30, 1, table, ['Linen cloth', 'Wool cloth'], true),
+  T('Colon Hydrotherapy', "Rinsing the colon with a machine, on the doctor's advice.", 45, 1, ['colon_hydrotherapy_unit'], [], true),
+  T('Enema', "Warm water enema, on the doctor's advice.", 30, 1, ['enema_set'], [], true),
   T('Exercise Bicycle Session', 'Cycling at a level the doctor sets, with someone present.', 30, 1, ['exercise_bicycle'], []),
   T('Personal Training', 'Movement and strength exercises, one to one.', 60, 1, ['mats'], []),
   T('Nutrition Talk', 'A talk about eating during the stay and at home afterwards.', 60, 1, [], []),
