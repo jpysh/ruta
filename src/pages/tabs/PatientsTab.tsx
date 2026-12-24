@@ -539,7 +539,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   });
   const saveNewPatient = async () => {
     const n = newPatient;
-    const visit = inline || consult === 'later' ? null : slots?.[consult];
+    // A companion is not booked one, so the message must not say so either.
+    const visit = inline || consult === 'later' || (n.onSite && n.companion) ? null : slots?.[consult];
     const blank = (v: string) => v.trim() || undefined;
     const res = await fetch(`${API_BASE}/patients`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -548,7 +549,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         phone: blank(n.phone), emergency_contact: blank(n.emergencyContact), emergency_phone: blank(n.emergencyPhone),
         address: blank(n.address), country: blank(n.country), id_number: blank(n.idNumber), registration_number: blank(n.registrationNumber), food_limits: blank(n.foodLimits),
         stay: { start_date: n.arriving, end_date: n.leaving }, guest_room_id: n.onSite && guestRoom ? guestRoom : undefined,
-        consultation: visit && !(n.onSite && n.companion) ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined,
+        consultation: visit ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined,
       }),
     });
     if (!res.ok) {
