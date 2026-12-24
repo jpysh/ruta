@@ -568,6 +568,8 @@ export type WeekPlan = {
   days_off: NamedDay[];
   /** They saw a doctor in the week before, so weekly reviews can follow. */
   consulted: boolean;
+  /** Why a first plan does not start on the day of a consultation still ahead (#1461). */
+  starts_why?: string;
   /** Therapies the doctor ruled out for this patient. */
   not_for: { therapy_id: string; why?: string }[];
 };
@@ -611,7 +613,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: review }, end_date: { gte: review } } });
   // The leaving day is left empty: patients go in the morning, and the card already marks it.
   const last = stay ? shift(isoOf(stay.end_date), -1) : reviewISO;
-  const to = shift(reviewISO, length) < last ? shift(reviewISO, length) : last;
+  let to = shift(reviewISO, length) < last ? shift(reviewISO, length) : last;
   const past = await prisma.appointment.findMany({
     where: { patient_id: patientId, scheduled_date: { gte: new Date(`${shift(reviewISO, -6)}T00:00:00.000Z`), lte: review }, ...HAPPENING },
     include: { Therapy: true }, orderBy: [{ scheduled_date: 'asc' }, { start_time: 'asc' }],
@@ -624,7 +626,22 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const nameOfStaff = (id: string, co: string[]) => [id, ...co].map((x) => base.staff.find((s) => s.id === x)?.name).filter(Boolean).join(' and ');
   // Never a day already gone: a review planned late fills only what is left of the week.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: settings?.timezone || 'Asia/Kolkata' }).format(new Date());
-  const first = shift(reviewISO, 1) > today ? shift(reviewISO, 1) : today;
+  let first = shift(reviewISO, 1) > today ? shift(reviewISO, 1) : today;
+  // A first plan read from a consultation still ahead starts that day, after the doctor (#1461): nothing is repeated, so nothing waits for the week to end.
+  let after = 0;
+  let starts_why: string | undefined;
+  if (reviewISO > today && past.every((a) => a.Therapy?.is_consultation)
+    && !(await prisma.appointment.count({ where: { patient_id: patientId, scheduled_date: { gt: review }, ...HAPPENING, Therapy: { is_consultation: false } } }))) {
+    const seen = past.filter((a) => isoOf(a.scheduled_date) === reviewISO);
+    const ends = Math.max(0, ...seen.map((a) => toM(a.start_time) + a.duration_minutes));
+    const shortest = Math.min(...therapies.filter((t) => !t.is_consultation && t.is_active !== false).map((t) => t.duration_minutes));
+    if (ends && ends + shortest <= toM(settings?.closing_time || '18:00')) {
+      first = reviewISO; after = ends;
+      // The same number of days, begun one sooner.
+      if (to === shift(reviewISO, length)) to = shift(reviewISO, length - 1);
+    }
+    else if (ends) starts_why = `Starts ${dayLabel(new Date(Date.parse(first)))}: nothing fits after the consultation on ${dayLabel(review)}.`;
+  }
   const booked = await prisma.appointment.findMany({ where: { scheduled_date: { gte: new Date(`${first}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) }, ...HAPPENING } });
   const limits = patient.treatment_limits as TreatmentLimits | null;
   const days = new Map<string, Ctx & { off: string | null }>();
@@ -711,7 +728,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const t0 = toM(at);
     // The usual time first, then outward a quarter hour at a time.
     for (let k = 0; k <= (close - opens) / 15; k++) for (const t of k ? [t0 + 15 * k, t0 - 15 * k] : [t0]) {
-      if (t < opens || t + therapy.duration_minutes > close) continue;
+      if (t < opens || (d === reviewISO && t < after) || t + therapy.duration_minutes > close) continue;
       const a = assign(ctx, day, t, therapy, patientId, { staff_id: pref.staff_id || undefined, room_id: pref.room_id || undefined });
       if (!a) continue;
       ctx.appointments.push({ id: `new-${ctx.appointments.length}`, patient_id: patientId, therapy_id: therapy.id, scheduled_date: day, start_time: a.start_time, duration_minutes: a.duration_minutes, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, status: 'confirmed' } as (typeof ctx.appointments)[number]);
@@ -754,7 +771,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     return true;
   });
   return {
-    from: first, to, brief: patient.doctor_plan ?? null,
+    from: first, to, starts_why, brief: patient.doctor_plan ?? null,
     review: reviews.find((r) => r.date === reviewDates[0]) ?? null, review_missing: reviewsMissing.find((r) => r.date === reviewDates[0])?.why, reviews, reviews_missing: reviewsMissing,
     days_left: Math.max(0, Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1),
     days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], consulted: !!consult,
