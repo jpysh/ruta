@@ -825,6 +825,8 @@ export function NextWeekSheet({ paper = null, patient, review: asked, onClose, o
       foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <>
         {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
         {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
+        {/* What the paper asked for and nobody has booked is said where the tap is. */}
+        {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
         <Foot label={gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"} ok={count > 0 && !reading} busy={busy} save={bookAll} /></> : undefined}>
       {plan === null ? <Loading rows={3} /> : (<>
         {gaps ? (
