@@ -3,14 +3,16 @@
 // centre that uses them. Only fixed wording goes through it, never a name or a note.
 import { API_BASE } from "@/lib/apiBase";
 
-type Words = { word_patient: string; word_therapist: string; word_leaving: string };
-const DEFAULTS: Words = { word_patient: "Patient", word_therapist: "Therapist", word_leaving: "Discharge" };
+type Words = { word_patient: string; word_therapist: string; word_leaving: string; examples: Record<string, string> };
+const DEFAULTS: Words = { word_patient: "Patient", word_therapist: "Therapist", word_leaving: "Discharge", examples: {} };
 // Kept in the browser so the words are there before anything is drawn, lists written outside a screen included.
 const KEY = "centreWords";
 const stored = (): Words => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return DEFAULTS; }
 };
 const words = stored();
+/** A greyed example for an empty field: the kind's own, or what the screen has. */
+export const example = (key: string, ours: string) => words.examples[key] ?? ours;
 
 /** Reads the centre's words; when they have changed, the page is loaded again in them. */
 export async function syncWords() {
@@ -18,7 +20,9 @@ export async function syncWords() {
     const r = await fetch(`${API_BASE}/public/words`);
     if (!r.ok) return;
     const next = { ...DEFAULTS, ...(await r.json()) } as Words;
-    if ((Object.keys(DEFAULTS) as (keyof Words)[]).every((k) => next[k] === words[k])) return;
+    // An empty set of examples is the screens' own, which are Ayurveda's.
+    const same = (k: keyof Words) => JSON.stringify(next[k]) === JSON.stringify(words[k]);
+    if (same("word_patient") && same("word_therapist") && same("word_leaving") && (same("examples") || (!Object.keys(words.examples).length && next.examples.therapy === "Abhyanga"))) return;
     localStorage.setItem(KEY, JSON.stringify(next));
     window.location.reload();
   } catch { /* offline: the words already kept are used */ }

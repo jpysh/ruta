@@ -243,7 +243,7 @@ export const publicSettingsRouter = Router();
 /** The centre's own words, for screens and private links: three words, nothing else. */
 publicSettingsRouter.get('/words', async (_req: Request, res: Response) => {
   const s = await getSettings();
-  res.json({ word_patient: s.word_patient, word_therapist: s.word_therapist, word_leaving: s.word_leaving });
+  res.json({ word_patient: s.word_patient, word_therapist: s.word_therapist, word_leaving: s.word_leaving, examples: kindOf(s.centre_kind).examples });
 });
 
 publicSettingsRouter.get('/support', async (_req: Request, res: Response) => {

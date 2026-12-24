@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import type { UiRoom, UiStaff, UiTherapy } from "@/pages/tabs/shared";
-import { inWords } from '@/lib/words';
+import { inWords, example } from '@/lib/words';
 
 /**
  * One sheet each to add or change a therapist, a room or a therapy (#285 session 6):
@@ -269,7 +269,7 @@ export function TherapySheet({ therapy, open, onClose, amenityOptions, onSaved, 
     <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title={therapy ? therapy.name : "Add therapy"} note={ask && therapy ? `${plural(ask, "treatment")} already booked at ${therapy.duration} min. A clash the new length makes shows in the day check.` : therapy ? "Change anything, then save." : "Name and length are needed. The rest can wait."}
       foot={ask ? <TwoFoot busy={busy} main={`Also change the ${plural(ask, "booked treatment")}`} onMain={() => save("change")} alt="Only new bookings" onAlt={() => save("keep")} />
         : <SheetFoot busy={busy} ok={!!name.trim() && mins > 0} save={() => save()} label={therapy ? "Save the therapy" : "Add the therapy"} remove={therapy ? () => { onClose(); remove(therapy); } : undefined} removeLabel="Delete this therapy" />}>
-      <Text label="Name" id="therapy-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Abhyanga" />
+      <Text label="Name" id="therapy-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. ${example("therapy", "Abhyanga")}`} />
       <Dropdown label="How long, with cleaning the room" value={String(mins)} onChange={(e) => setMins(Number(e.target.value))}>
         {[...new Set([15, 20, 30, 45, 60, 75, 90, 105, 120, mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} minutes</option>)}
       </Dropdown>

@@ -4,8 +4,11 @@
 export type Words = { word_patient: string; word_therapist: string; word_leaving: string };
 const DEFAULTS: Words = { word_patient: 'Patient', word_therapist: 'Therapist', word_leaving: 'Discharge' };
 /** One centre per install, so one set of words for the process. */
+let kind = 'ayurveda';
+export const centreKind = () => kind;
 let words = DEFAULTS;
-export const setWords = (w: Partial<Words> | null | undefined) => {
+export const setWords = (w: Partial<Words> & { centre_kind?: string } | null | undefined) => {
+  kind = w?.centre_kind || 'ayurveda';
   words = { word_patient: w?.word_patient || DEFAULTS.word_patient, word_therapist: w?.word_therapist || DEFAULTS.word_therapist, word_leaving: w?.word_leaving || DEFAULTS.word_leaving };
 };
 export const getWords = () => words;

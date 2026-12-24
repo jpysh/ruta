@@ -21,6 +21,10 @@ export type StarterClass = { name: string; start: string; end: string; optional?
 /** Guests have their own treatments; a doctor sees guests. */
 export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean };
 
+/** Greyed examples shown in empty fields, so no other kind of centre reads Ayurveda's. */
+export type Examples = { therapy: string; centre: string; qualification: string; medicine: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string };
+export const PLAIN_EXAMPLES = { name_local: 'The name as your guests write it', registration_line: 'Registration number', accreditation_line: 'Accreditation, if you hold one', phones: '+00 000 000000', email: 'care@yourcentre.com', website: 'yourcentre.com', medicine: 'Name of the medicine' };
+
 /** The words a centre of this kind starts with (Settings can change them). */
 export const AYURVEDA_WORDS = { word_patient: 'Patient', word_therapist: 'Therapist', word_leaving: 'Discharge' };
 
@@ -42,6 +46,7 @@ export type Kind = {
   /** The plain facts this kind starts with (Settings can change them). What the app does follows these, never the kind's name. */
   facts: Facts;
   words: typeof AYURVEDA_WORDS;
+  examples: Examples;
 };
 
 export const T = (name: string, description: string, minutes: number, staff: number, amenities: string[], products: string[], gender = false): LibraryTherapy =>

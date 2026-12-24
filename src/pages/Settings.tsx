@@ -18,7 +18,7 @@ import PageHead from "@/components/PageHead";
 import { needCount, type Attention } from "@/lib/attention";
 import { pair,
   Area, BottomSheet, ChecklistBar, Days, Dropdown, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
-import { inWords, syncWords } from '@/lib/words';
+import { inWords, syncWords, example } from '@/lib/words';
 
 const DAY_TIMES = timesBetween("00:00", "23:30", 30);
 const SLOT_OPTIONS = [15, 20, 30, 60];
@@ -293,13 +293,13 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
               {lh.seal_logo && isAdmin ? <Btn kind="destructive" inline onClick={() => setLh("seal_logo", "")}>Remove</Btn> : null}
             </div>
           </Group>
-          {LETTERHEAD.map(([k, label, hint]) => <Text key={k} label={`${label} (optional)`} id={`lh_${k}`} error={why(`letterhead.${k}`)} placeholder={hint} value={lh[k] ?? ""} onChange={(e) => setLh(k, e.target.value)} />)}
+          {LETTERHEAD.map(([k, label, hint]) => <Text key={k} label={`${label} (optional)`} id={`lh_${k}`} error={why(`letterhead.${k}`)} placeholder={example(k, hint)} value={lh[k] ?? ""} onChange={(e) => setLh(k, e.target.value)} />)}
 
           {doctors.length ? <SectionHead>Doctors under their signature</SectionHead> : null}
           {doctors.map((d) => (
             <div key={d.id} role="group" aria-label={`Doctor ${d.name}`} className="mb-2 rounded-xl border px-3 pb-3 pt-2">
               <div className="text-base font-semibold">{d.name}</div>
-              <Text label="Qualification (optional)" id={`q_${d.id}`} placeholder="BAMS, MD (Panchakarma)" defaultValue={d.qualification ?? ""} onBlur={(e) => e.target.value !== (d.qualification ?? "") && saveDoctor(d, { qualification: e.target.value })} />
+              <Text label="Qualification (optional)" id={`q_${d.id}`} placeholder={example("qualification", "BAMS, MD (Panchakarma)")} defaultValue={d.qualification ?? ""} onBlur={(e) => e.target.value !== (d.qualification ?? "") && saveDoctor(d, { qualification: e.target.value })} />
               <Text label="Registration number (optional)" id={`r_${d.id}`} defaultValue={d.reg_no ?? ""} onBlur={(e) => e.target.value !== (d.reg_no ?? "") && saveDoctor(d, { reg_no: e.target.value })} />
               <Group label="Signature, a photo (optional)">
                 <div className="flex items-center gap-3">

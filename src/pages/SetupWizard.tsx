@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { useTrial } from "@/lib/centreName";
-import { inWords } from '@/lib/words';
+import { inWords, example } from '@/lib/words';
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 
@@ -112,7 +112,7 @@ const SetupWizard = () => {
       {step === 1 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
           {kinds.length ? <KindPick kinds={kinds} value={form.centre_kind} onChange={(k) => set("centre_kind", k)} note="Which therapies, diets and packages you start from." /> : null}
-          <Text label="Centre name" autoFocus value={form.centre_name} onChange={(e) => set("centre_name", e.target.value)} placeholder="e.g. Green Valley Ayurveda" note="Appears in the app and on the printed daily schedule." />
+          <Text label="Centre name" autoFocus value={form.centre_name} onChange={(e) => set("centre_name", e.target.value)} placeholder={`e.g. ${example("centre", "Green Valley Ayurveda")}`} note="Appears in the app and on the printed daily schedule." />
           <Area label="Address (optional)" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} />
           {next(trial ? 0 : -1, !!form.centre_name.trim())}
         </form>
