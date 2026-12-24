@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { kitchenMeals, mealsBefore, movesToGeneralPlan, resolveDiet, type MealKey } from '../dietResolution.js';
+import { everydayFrom, kitchenMeals, mealsBefore, movesToGeneralPlan, resolveDiet, type MealKey } from '../dietResolution.js';
 
 /**
  * The day sheet tells a patient what they may eat. A wrong precedence here does
@@ -143,6 +143,26 @@ const cases: [string, () => void][] = [
     assert.equal(own.meals.breakfast, 'Peya');
     const counts = kitchenMeals([{ name: 'A', diet: day2 }])[1].counts;
     assert.equal(counts[0].plan, 'Standard sattvic plan · Day 2');
+  }],
+
+  // A supervised fast: a plan that holds until the next is dated, then building up by day, then everyday food.
+  ['a plan without steps never ends by itself, and one with steps says the day the everyday plan follows', () => {
+    const at = (n: number) => new Date(Date.UTC(2030, 2, n));
+    const fast = { name: 'Fast', rest_lunch: 'Vegetable broth' }, up = { name: 'Building up', rest_lunch: 'Soup', steps: [{ lunch: 'An apple' }, { lunch: 'Potato soup' }] };
+    assert.equal(everydayFrom({ start: at(1), end: at(20), steps: 0 }), null);
+    assert.equal(resolveDiet({ ...base, template: fast, hasTherapyToday: false, dayNumber: 9 }).day, 9);
+    // What the card says and what the kitchen serves change on the same day.
+    const from = everydayFrom({ start: at(10), end: at(20), steps: up.steps.length })!;
+    for (let d = 10; d <= 20; d++) {
+      const moved = movesToGeneralPlan({ holdsPlan: true, dayNumber: d - 9, steps: 2, hadPlan: false, staying: true });
+      assert.equal(moved, at(d) >= from, `day ${d}`);
+    }
+    // Another plan, or leaving, on or before that day: the everyday plan never starts.
+    assert.equal(everydayFrom({ start: at(10), end: at(11), steps: 2 }), null);
+    // What was written for this guest for the day still wins on a step.
+    const own = resolveDiet({ ...base, template: up, hasTherapyToday: false, dayNumber: 2, dayMeals: { lunch: 'Rice water' } });
+    assert.equal(own.meals.lunch, 'Rice water');
+    assert.equal(resolveDiet({ ...base, template: up, hasTherapyToday: true, dayNumber: 2 }).meals.lunch, 'Potato soup');
   }],
 
   ['a 22:00 arrival is not counted for breakfast, lunch or snacks, but dinner is kept for them (#1255)', () => {
