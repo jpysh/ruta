@@ -115,6 +115,7 @@ async function main() {
       await tx.settings.update({ where: { id: 'singleton' }, data: { demo_data: false } });
       const before = await tx.patient.count();
       await assert.rejects(wipeDemo(tx), NotExample, 'A real centre was wiped');
+      await assert.rejects(makeItMine(tx, { centre_name: 'Again', kind: 'naturopathy', team: [], rooms: [], consult_room: 'OPD', therapy_ids: [] }), NotExample, 'Setup for another kind wiped a real centre');
       assert.equal(await tx.patient.count(), before);
       throw ROLLBACK;
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
