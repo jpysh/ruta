@@ -226,4 +226,4 @@ const load = (d: Day) => d.capacity && d.booked / d.capacity > 0.9 ? " · nearly
 const dayLine = (d?: Day) => !d ? undefined
   : d.state === "off" ? "Day off"
   : d.state === "away" ? (d.why ? `On leave · ${d.why}` : "On leave")
-  : `${d.start}–${d.end} · ${booked(d.booked, d.capacity)}${load(d)}${d.state === "part" ? ` · ${(d.why || "part of the day").toLowerCase()}` : ""}`;
+  : `${d.start}–${d.end}${d.capacity ? ` · ${booked(d.booked, d.capacity)}${load(d)}` : ""}${d.state === "part" ? ` · ${(d.why || "part of the day").toLowerCase()}` : ""}`;
