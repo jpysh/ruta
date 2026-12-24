@@ -37,4 +37,4 @@
 14. **WCAG AA:** field borders are 1.6:1, [3:1 needed](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) (`kit.tsx`); Anna's fields lack [autofill purpose](https://www.w3.org/TR/WCAG22/#identify-input-purpose) (`L`).
 
 ## Leave alone
-One-tap Seen with Undo; finished cards folding; the plain issue list; meal wording; the feedback question; the rota's oils, rooms and partners. Text contrast passes; 200% text fits.
+One-tap Seen with Undo; finished cards folding; meal wording; the feedback question; the rota's oils, rooms and partners. Contrast and 200% text pass.
