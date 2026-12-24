@@ -1444,8 +1444,9 @@ app.post('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: 
 });
 /** What a printed one says, for the sheet to fill and a person to check (#1428). Saves nothing, says nothing in the logs. */
 app.post('/patients/:id/prescriptions/read', requireAdmin, async (req: Request, res: Response) => {
-  if (!readable(req.body)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
-  const file = req.body;
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
   const [patient, therapies, diets] = await Promise.all([
     prisma.patient.findUnique({ where: { id: String(req.params.id) }, select: { name: true } }),
     prisma.therapy.findMany({ where: { is_active: true, is_consultation: false }, select: { id: true, name: true, once_per_course: true, before_purification: true } }),
