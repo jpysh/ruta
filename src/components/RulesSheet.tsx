@@ -60,7 +60,7 @@ export function RulesSheet({ open, onOpenChange, section, attention, reload }: {
   const on = rules.filter((r) => r.on).length;
 
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="What needs you" note={`${on} of ${rules.length} on. Only what needs action counts on the Menu number; the rest is for your information.`}
+    <BottomSheet open={open} onOpenChange={onOpenChange} title="What needs you" note={`${on} of ${rules.length} on. Each one that is on adds to the number on the Menu button, except those marked for your information.`}
       foot={Object.keys(changed).length ? <Btn kind="quiet" onClick={() => put(rules.map((r) => ({ ...r, on: r.default_on, hours: r.default_hours })))}>Reset to the defaults</Btn> : undefined}>
       <div ref={body}>
         {(["Day", "Patients", "Team"] as const).map((s) => (
@@ -68,7 +68,7 @@ export function RulesSheet({ open, onOpenChange, section, attention, reload }: {
             <ListGroup title={s === "Team" ? "Staff" : s}>
               {rules.filter((r) => r.section === s).map((r) => (
                 <SwitchRow key={r.id} title={r.name} on={r.on} locked={r.locked} set={(v) => change(r.id, { on: v })}
-                  facts={r.on ? [r.kind === "information" ? "For your information" : "Shows on the Menu number", r.waiting ?? (r.kind === "information" ? (r.count ? `${r.count} today` : "nobody today") : r.count ? `would raise ${r.count} today` : "nothing today")].join(" · ") : `Off · ${r.kind === "information" ? "not shown" : "not on the Menu number"}${r.count ? `, ${r.count} today` : ""}`}
+                  facts={r.on ? [r.kind === "information" ? "For your information" : "", r.waiting ?? (r.count ? `${r.count} today` : "None today")].filter(Boolean).join(" · ") : `Off${r.count ? ` · ${r.count} today` : ""}`}
                   flag={r.on !== r.default_on ? `Changed from ${r.default_on ? "on" : "off"}` : undefined}>
                   {r.hours !== undefined && r.on ? <When rule={r} set={(h) => change(r.id, { hours: h })} /> : null}
                 </SwitchRow>

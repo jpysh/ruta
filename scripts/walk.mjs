@@ -59,7 +59,7 @@ await shot('leave', () => menuTo(/^Availability/));
 await shot('leave-new', async () => { await menuTo(/^Availability/); await tap(btn(/^Mark not available/)); await p.waitForTimeout(1500); });
 await shot('diet-plans', () => menuTo(/^Diet/));
 await shot('settings', () => menuTo(/^Settings/));
-for (const [k, re] of [['centre', /^Centre and letterhead/], ['hours', /^Opening hours/], ['catalogues', /^Packages and accommodation/], ['people', /^People with access/], ['printed', /^Printed sheets/], ['rules', /^What needs you/], ['backups', /^Backups/], ['log', /^Log/], ['account', /^Your account/], ['help', /^Help and plan/]])
+for (const [k, re] of [['centre', /^Centre and letterhead/], ['hours', /^Opening hours/], ['catalogues', /^Packages and room prices/], ['people', /^People with access/], ['printed', /^Printed sheets/], ['rules', /^What needs you/], ['backups', /^Backups/], ['log', /^Log/], ['account', /^Your account/], ['help', /^Help and plan/]])
   await shot('settings-' + k, async () => { await menuTo(/^Settings/); await tap(btn(re)); });
 await shot('search', async () => { await menuTo(/^Search/); await p.keyboard.type('Ananya'); await p.waitForTimeout(700); });
 await shot('book', () => tap(btn(/^Book|^Add/)));

@@ -52,7 +52,7 @@ export function AddGuestRooms({ open, onOpenChange, typeId, onChanged, openTypes
   /** Preselected type, when asked from one. */
   typeId?: string;
   onChanged: () => void;
-  /** Settings → Packages and accommodation, for a centre with no type yet. */
+  /** Settings → Packages and room prices, for a centre with no type yet. */
   openTypes: () => void;
 }) {
   const [types, setTypes] = useState<Type[] | null>(null);
