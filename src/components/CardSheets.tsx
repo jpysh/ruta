@@ -618,14 +618,14 @@ type Starter = { name: string; days: number; diet_template_id: string | null; ex
 type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[]; review: { date: string; start_time: string; staff_name: string } | null; review_missing?: string;
   reviews: { date: string; start_time: string; staff_name: string }[]; reviews_missing: (NamedDay & { therapy_id: string })[];
-  days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
+  consulted: boolean; days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
   doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { now: string | null; purification: boolean; food_limits: string | null };
 };
 type Gap = NamedDay & { therapy_id: string; name: string };
-const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { now: null, purification: false, food_limits: null } };
+const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { now: null, purification: false, food_limits: null } };
 const LENGTHS = [7, 14, 21, 28];
 /** Days with the same reason on one line: "Sun 9, Sun 16 Jun: the centre is closed on Sundays". */
-const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${why[0].toLowerCase()}${why.slice(1)}`);
+const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${/^(The|A|No|Not|Given|Away)\b/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}`);
 
 /** This week, a week on, or with a length up to the whole stay (#1428): each line ticked and swappable, the next review ticked; Book all books everything or nothing (the server decides the times). */
 export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bookDay }: { patient: Who | null; review: string; onClose: () => void; onBooked: () => void; firstDay: string; bookDay: (date: string) => void }) {
@@ -686,7 +686,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const shownGaps: Gap[] = long && !starting ? ticked.filter((l) => !swaps[l.from_therapy_id]).flatMap((l) => l.missing.map((m) => ({ ...m, therapy_id: l.therapy_id, name: l.therapy_name }))) : [];
   const reviewGaps: Gap[] = long && withReview && plan ? plan.reviews_missing.map((m) => ({ ...m, name: "Review" })) : [];
   const reviewCount = withReview ? plan?.reviews.length ?? 0 : 0;
-  const count = gaps ? gaps.others : (starting ? startIds.reduce((n, id) => n + sessionsOf(id), 0) : ticked.reduce((n, l) => n + l.sessions.length + l.missing.length, 0) - shownGaps.length) + reviewCount;
+  const count = gaps ? gaps.others : (starting ? startIds.reduce((n, id) => n + sessionsOf(id), 0) : ticked.reduce((n, l) => n + l.sessions.length + l.missing.length, 0) - shownGaps.length) + (starting && !startIds.length ? 0 : reviewCount);
   const treatments = starting ? startIds.length : ticked.length;
   // 7, 14, 21, then all that is left: one tap for the whole stay, never past 28 days.
   const left = plan?.days_left ?? 0;
@@ -764,14 +764,17 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   return (
     <BottomSheet open={!!patient} onOpenChange={(o) => { if (!o) onClose(); }} title={patient ? `${span} · ${first(patient.name)}` : span}
       note={plan?.lines.length ? `${dayText(plan.from)} to ${dayText(plan.to)}, as this week. Untick or swap a line; ${shownGaps.length ? "the days named below are left out." : "all of it is booked or none."}` : starting && weekDays > 0 ? `Pick a starter or tick what they start with, ${dayText(plan!.from)} to ${dayText(plan!.to)}; all of it is booked or none.` : undefined}
-      foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <Foot label={gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"} ok={count > 0 && !reading} busy={busy} save={bookAll} /> : undefined}>
+      foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <>
+        {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
+        {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
+        <Foot label={gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"} ok={count > 0 && !reading} busy={busy} save={bookAll} /></> : undefined}>
       {plan === null ? <Loading rows={3} /> : (<>
         {gaps ? (
           <div ref={(el) => el?.scrollIntoView({ block: "center" })} role="alert">
             <ListGroup title="Nothing is booked yet: no free time" count={plural(gaps.missing.length, "day")}>
               {[...new Set(gaps.missing.map((g) => g.name))].map((name) => <Row key={name} title={name} flag={namedDays(gaps.missing.filter((g) => g.name === name)).join(". ")} />)}
             </ListGroup>
-            <p className={`px-1 pt-1.5 ${noteText}`}>Book the other {gaps.others} without them, or change the plan below.</p>
+            <p className={`px-1 pt-1.5 ${noteText}`}>Book the other {gaps.others} without {gaps.missing.length === 1 ? "it" : "them"}, or change the plan below.</p>
           </div>
         ) : null}
         {lengths.length ? <Seg options={lengths} value={days} onChange={changeLength} /> : null}
@@ -791,6 +794,15 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
           </ListGroup>
         ) : null}
         {starting && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples, for the doctor to change. Change the days below and save them as your own.</p> : null}
+        {treatments ? (
+          <ListGroup title="Prescription">
+            {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
+            {plan.diet.purification ? <TextRow label="Diet">Their purification diet stays as it is.</TextRow>
+              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
+            {diet && plan.diet.food_limits ? <TextRow label="Food limits still come first">{plan.diet.food_limits}</TextRow> : null}
+            {doctor ? <TextRow label="Kept in the doctor's plan" faint>Prescribed by {doctor.name}, entered by you. The doctor sees it on their round.</TextRow> : null}
+          </ListGroup>
+        ) : null}
         <ListGroup title="Therapies">
           {plan.lines.length ? plan.lines.map((l) => {
             // A swap is a choice to book the replacement, so it switches the line on: a line left off hid its flag and was skipped (#1133).
@@ -813,15 +825,6 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
             <Row title="Book one by hand" trailing="›" onClick={() => bookDay(firstDay)} />
           </> : <Empty text="Nothing given yet to repeat. Book their first days; after the review, this repeats them." action={<Btn kind="primary" onClick={() => bookDay(firstDay)}>Book {dayText(firstDay)}</Btn>} help="s5-plan-next-week" />}
         </ListGroup>
-        {treatments ? (
-          <ListGroup title="Prescription">
-            {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
-            {plan.diet.purification ? <TextRow label="Diet">Their purification diet stays as it is.</TextRow>
-              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
-            {diet && plan.diet.food_limits ? <TextRow label="Food limits still come first">{plan.diet.food_limits}</TextRow> : null}
-            {doctor ? <TextRow label="Kept in the doctor's plan" faint>Prescribed by {doctor.name}, entered by you. The doctor sees it on their round.</TextRow> : null}
-          </ListGroup>
-        ) : null}
         {starting && startIds.length ? (
           <div className="mt-3 grid grid-cols-[1fr_auto] items-end gap-2">
             <Text label={updating ? `Update the starter ${naming.trim()}, or type a new name` : "Save these as a starter"} value={naming} maxLength={60} placeholder={starters.length ? "A name, e.g. Shoulder pain" : "A name, e.g. Back pain"} onChange={(e) => setNaming(e.target.value)} />
@@ -836,7 +839,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
             {plan.reviews.length ? <SwitchRow title={plan.reviews.length === 1 ? `${dayText(plan.reviews[0].date)} · ${plan.reviews[0].start_time}` : plan.reviews.map((x) => dayText(x.date)).join(", ")} facts={[...new Set(plan.reviews.map((x) => x.staff_name))].join(", ")} on={withReview} set={setWithReview} /> : null}
             {plan.reviews_missing.map((m) => <Row key={m.date} title={long ? `Review ${dayText(m.date)}` : "A week on"} flag={`${m.why}: book it from Next days`} />)}
           </ListGroup>
-        ) : null}
+        ) : long && !plan.consulted ? <ListGroup title="Weekly reviews"><Row title="None planned" flag="They have not seen a doctor this week: book a consultation first, or add the reviews from Next days" /></ListGroup> : null}
       </>)}
     </BottomSheet>
   );

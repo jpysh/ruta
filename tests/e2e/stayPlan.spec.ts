@@ -24,7 +24,7 @@ test('a whole stay is booked from a starter in four taps, and one Undo takes it 
     await sheet.getByRole('button', { name: 'Plan next week' }).click();
     await sheet.getByRole('button', { name: 'Whole stay', exact: true }).click();
     await sheet.getByRole('button', { name: /^Gentle detox, 13 days/ }).click();
-    await expect(sheet.getByText('General sattvic plan').last()).toBeVisible();
+    await expect(sheet.getByRole('combobox', { name: 'Diet' })).not.toHaveValue('');
     await sheet.getByRole('button', { name: /^Book all \d+/ }).click();
     // A full seeded day is named with its reason, and the rest is one tap more.
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Booked \d+ treatments/ });

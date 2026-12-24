@@ -126,6 +126,12 @@ async function main() {
     assert.equal(rest.count, 11);
     await undo(rest.ids);
 
+    // Eleven of the twelve open days: the one with no therapist gives way to the one left over.
+    const moved = await call('POST', `/patients/${long}/next-week`, { ...body, lines: [line(shiro, 11)] });
+    assert.deepEqual(await of(long, shiro.id), upTo(14).filter((d) => ![4, 6, 9].map(day).includes(d)));
+    await undo(moved.ids);
+    await prisma.timeOff.deleteMany({ where: { description: `${TAG} Leave` } });
+
     // A purification is once, after its preparation, and never spread (#365, #375).
     const pure = await guest('Pure', 20);
     const course = await call('POST', `/patients/${pure}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(vire, 14), line(sneha, 3)] });
@@ -149,7 +155,7 @@ async function main() {
     assert.deepEqual((await segments()).map((g) => g.slice(1, 4)), [[sattvic.id, REVIEW, REVIEW], [weightDiet.id, day(1), day(20)]], 'the segment points at its plan, to the leaving day');
     const patient = () => prisma.patient.findUniqueOrThrow({ where: { id: ate } });
     assert.equal((await patient()).food_limits, 'No dairy');
-    assert.match((await patient()).doctor_plan!, new RegExp(`^Rest after lunch\\nBooked plan: Weight, Thu 6 Jun to Wed 19 Jun\\. ${TAG} Abhyanga ×14\\. Diet: Weight and metabolism \\(sthaulya\\)\\. Prescribed by ${TAG} Dr Rao, entered by .+ on `));
+    assert.match((await patient()).doctor_plan!, new RegExp(`^Rest after lunch\\nBooked plan: Weight, Thu 6 Jun to Wed 19 Jun\\. ${TAG} Abhyanga ×13\\. Diet: Weight and metabolism \\(sthaulya\\)\\. Prescribed by ${TAG} Dr Rao, entered by .+ on `));
     await call('POST', `/patients/${ate}/next-week/undo`, { undo_id: booked.undo_id });
     assert.deepEqual(await segments(), before, 'Undo puts the diet back, with what was written for them alone');
     assert.equal((await patient()).doctor_plan, 'Rest after lunch');
