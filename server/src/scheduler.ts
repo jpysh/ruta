@@ -14,7 +14,7 @@ const inputSchema = z.object({
   preview_only: z.boolean().optional(),
   preferred_room_id: z.string().uuid().optional(),
   preferred_staff_id: z.string().uuid().optional(),
-  max_ms: z.number().int().positive().optional(),
+  max_ms: z.number().int().positive().max(10_000).optional(),
   now: z.string().optional(),
 });
 
