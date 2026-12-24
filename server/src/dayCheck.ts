@@ -30,6 +30,7 @@ import { PrismaClient } from '@prisma/client';
 import { DEFAULT_MAX_PER_DAY, findConflict, loadDay, type Action, type Candidate, type DayContext } from './appointmentGuard.js';
 import { planDay, offClosedDay, type Move, type Pin } from './replan.js';
 import { centreClock, closureOn, coversRequiredEvent, eventHitsDay, startedBefore, toMinutes, type Clock, type RequiredEventRow } from './availability.js';
+import { inWords } from './words.js';
 
 export type Fix = {
   label: string;
@@ -163,7 +164,7 @@ const fixFromMove = (m: Move, sameDay: boolean): Fix => ({
   choice: m.choice,
   cancel: m.cancel,
   choices: m.choices?.map((c) => fixFromMove(c, c.to.date === m.from.date)),
-  cost_note: sameDay || m.cancel ? null : "changes the patient's diet day",
+  cost_note: sameDay || m.cancel ? null : inWords("changes the patient's diet day"),
   pinned: Boolean(m.pinned),
   appointment_id: m.appointment_id,
   staff_id: m.to.staff_id,
@@ -195,7 +196,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
 
   const nameOfPatient = (id: string | null) => ctx.patients.find((p) => p.id === id)?.name || 'Unknown';
   const nameOfTherapy = (id: string) => ctx.therapies.find((t) => t.id === id)?.name || 'Treatment';
-  const nameOfStaff = (id: string | null) => ctx.staff.find((s) => s.id === id)?.name || 'A therapist';
+  const nameOfStaff = (id: string | null) => ctx.staff.find((s) => s.id === id)?.name || inWords('A therapist');
   const appointments = [...ctx.appointments].sort((a, b) => toMinutes(a.start_time) - toMinutes(b.start_time));
 
   type Raw = DayProblem & { cost: number; group_label: string };
@@ -272,9 +273,9 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
         id: `NO_THERAPIST:${a.id}`,
         kind: 'NO_THERAPIST',
         problem_class: 'blocking',
-        what: 'No therapist is on this treatment.',
+        what: inWords('No therapist is on this treatment.'),
         group_key: 'NO_THERAPIST',
-        group_label: 'Treatments with no therapist',
+        group_label: inWords('Treatments with no therapist'),
         staff_id: null,
         cost: COST.NO_THERAPIST,
       });
@@ -326,7 +327,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
   const key = day.toISOString().slice(0, 10);
   // A day either side in UTC covers the centre's day in any time zone; the date check below picks it out.
   const issues = await prisma.linkIssue.findMany({ where: { seen: false, OR: [{ appointment_id: { in: appointments.map((a) => a.id) } }, { appointment_id: null, created_at: { gte: new Date(day.getTime() - 86400000), lt: new Date(day.getTime() + 2 * 86400000) } }] }, orderBy: { created_at: 'asc' } });
-  const ISSUE: Record<string, string> = { room: 'Room not usable', co_therapist: 'Co-therapist not here', patient_absent: 'Patient not here', permission: 'Needs permission', note: 'A note', sos: 'SOS: needs help now', missing: 'Something is missing', unwell: 'Guest unwell', reading: 'Unusual reading' };
+  const ISSUE: Record<string, string> = { room: 'Room not usable', co_therapist: inWords('Co-therapist not here'), patient_absent: inWords('Patient not here'), permission: 'Needs permission', note: 'A note', sos: 'SOS: needs help now', missing: 'Something is missing', unwell: 'Guest unwell', reading: 'Unusual reading' };
   // These wait on the admin before the treatment can go ahead (#978): counted and first, like an SOS.
   const COUNTS = ['sos', 'missing', 'unwell', 'reading'];
   for (const i of issues) {
@@ -352,7 +353,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
       id: `FEEDBACK:${a.id}`, kind: 'FEEDBACK', problem_class: 'worth_knowing',
       who: `${nameOfPatient(a.patient_id)} — ${nameOfTherapy(a.therapy_id)}`, start_time: a.start_time,
       what: `👎 ${r.feedback_note || 'Did not like it'}`,
-      group_key: 'FEEDBACK', group_label: 'Patients not happy',
+      group_key: 'FEEDBACK', group_label: inWords('Patients not happy'),
       appointment_id: null, patient_id: a.patient_id, patient_name: nameOfPatient(a.patient_id), staff_id: a.staff_id,
       fix: null, choices: [], no_fix_reason: null, cost: COST.IDLE_RESIDENT,
     });
@@ -377,7 +378,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
       start_time: null,
       what: 'Nothing is booked for them.',
       group_key: 'IDLE_RESIDENT',
-      group_label: 'Patients in house with nothing booked',
+      group_label: inWords('Patients in house with nothing booked'),
       appointment_id: null,
       patient_id: stay.patient_id,
       patient_name: nameOfPatient(stay.patient_id),
@@ -416,7 +417,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
       id: `DAY_FULL:${stay.patient_id}`, kind: 'DAY_FULL', problem_class: 'worth_knowing',
       who: nameOfPatient(stay.patient_id), start_time: null,
       what: `${n} treatments, more than the usual ${max}.`,
-      group_key: 'DAY_FULL', group_label: 'Patients with a long day',
+      group_key: 'DAY_FULL', group_label: inWords('Patients with a long day'),
       appointment_id: null, patient_id: stay.patient_id, patient_name: nameOfPatient(stay.patient_id), staff_id: null,
       fix: null, choices: [], no_fix_reason: null, cost: COST.IDLE_RESIDENT,
     });
@@ -548,9 +549,9 @@ export function headlineFor(all: DayProblem[]): string | null {
   const head = worst.kind === 'CENTER_HOLIDAY'
     ? `${worst.what} ${sameKind.length} treatment${sameKind.length === 1 ? ' is' : 's are'} booked on it`
     : worst.kind === 'IDLE_RESIDENT'
-    ? `${names.length} patient${names.length === 1 ? '' : 's'} in house with nothing booked: ${who}`
+    ? inWords(`${names.length} patient${names.length === 1 ? '' : 's'} in house with nothing booked: ${who}`)
     : worst.kind === 'NO_THERAPIST'
-      ? `${sameKind.length} treatment${sameKind.length === 1 ? '' : 's'} with no therapist: ${who}`
+      ? inWords(`${sameKind.length} treatment${sameKind.length === 1 ? '' : 's'} with no therapist: ${who}`)
       : `${worst.what.replace(/\.$/, '')} — ${who}`;
   return `${head}${tail}`;
 }
@@ -610,9 +611,9 @@ async function whyWaiting(waiting: { appointment_id: string | null }[], prisma: 
   const two = names((t) => (t.staff_required ?? 1) > 1 && !(gendered && t.requires_gender_match));
   const same = names((t) => (t.staff_required ?? 1) <= 1 && gendered && t.requires_gender_match);
   const needs = [
-    pair.length ? `${list(pair)} need${pair.length === 1 ? 's' : ''} two trained therapists of the guest's gender` : '',
-    two.length ? `${list(two)} need${two.length === 1 ? 's' : ''} two trained therapists together` : '',
-    same.length ? `${list(same)} need${same.length === 1 ? 's' : ''} a therapist of the guest's gender` : '',
+    pair.length ? inWords(`${list(pair)} need${pair.length === 1 ? 's' : ''} two trained therapists of the guest's gender`) : '',
+    two.length ? inWords(`${list(two)} need${two.length === 1 ? 's' : ''} two trained therapists together`) : '',
+    same.length ? inWords(`${list(same)} need${same.length === 1 ? 's' : ''} a therapist of the guest's gender`) : '',
   ].filter(Boolean);
-  return `No other trained therapist is free for ${waiting.length === 1 ? 'it' : `these ${waiting.length}`} that day${needs.length ? `: ${needs.join('; ')}` : ''}.`;
+  return inWords(`No other trained therapist is free for ${waiting.length === 1 ? 'it' : `these ${waiting.length}`} that day${needs.length ? `: ${needs.join('; ')}` : ''}.`);
 }

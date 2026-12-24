@@ -21,7 +21,7 @@ import { printStreak } from './printStreak.js';
 import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow, NO_TREATMENTS } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
-import { BOOKED_PLAN, starterCourses } from './starters.js';
+import { BOOKED_PLAN, chosenPlan, starterCourses } from './starters.js';
 import { historyOf } from './history.js';
 import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
@@ -33,7 +33,9 @@ import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
 import { firstFreeRoom, guestRoomRefusal, guestRoomsFor, lockStays, moveRooms, nightsEnd, ownStayOverlap, roomOn, strangerRoommates } from './guestRooms.js';
 import { checkResidentRows, patientSchema, staySchema } from './residentImport.js';
-import { listIn, oneAtATime, passportIn, readable } from './readPicture.js';
+import { couldBe } from './prescription.js';
+import { bareJpeg, isPdf, listIn, MAX_PAGES, oneAtATime, pagesOf, paperIn, passportIn, readable } from './readPicture.js';
+import { inWords } from './words.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
@@ -596,9 +598,9 @@ async function hasRecord(id: string, today: { gte: Date }) {
 app.delete('/patients/:id', async (req: Request, res: Response) => {
   const id = req.params.id;
   const patient = await prisma.patient.findUnique({ where: { id }, select: { created_at: true } });
-  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+  if (!patient) return res.status(404).json({ error: inWords('Patient not found') });
   if (Date.now() - patient.created_at.getTime() > 10 * 60_000 || await hasRecord(id, await fromToday())) {
-    return res.status(409).json({ error: 'This patient has a record now and cannot be removed.' });
+    return res.status(409).json({ error: inWords('This patient has a record now and cannot be removed.') });
   }
   await prisma.$transaction(async (tx) => {
     const prev = await tx.patient.findUnique({ where: { id } });
@@ -623,7 +625,7 @@ app.post('/patients/:id/remove', requireAdmin, async (req: Request, res: Respons
   const { check } = z.object({ check: z.boolean().optional() }).parse(req.body ?? {});
   const id = String(req.params.id);
   const patient = await prisma.patient.findUnique({ where: { id } });
-  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+  if (!patient) return res.status(404).json({ error: inWords('Patient not found') });
   const today = await fromToday();
   const [kept, ahead] = await Promise.all([
     hasRecord(id, today),
@@ -654,7 +656,7 @@ app.post('/patients/:id/remove', requireAdmin, async (req: Request, res: Respons
 app.post('/patients/:id/restore', requireAdmin, async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const { count } = await prisma.patient.updateMany({ where: { id, archived_at: { not: null } }, data: { archived_at: null } });
-  if (!count) return res.status(404).json({ error: 'No removed patient by that id' });
+  if (!count) return res.status(404).json({ error: inWords('No removed patient by that id') });
   res.status(204).end();
 });
 
@@ -668,8 +670,10 @@ app.get('/log', async (req: Request, res: Response) => {
 app.get('/patients/:id/day', async (req: Request, res: Response) => {
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date);
   const out = await residentDay(String(req.params.id), date, prisma);
-  if (!out) { res.status(404).json({ error: 'Patient not found' }); return; }
-  res.json(out);
+  if (!out) { res.status(404).json({ error: inWords('Patient not found') }); return; }
+  // Which pages there are is the admin's to know, like the pages themselves (#1428).
+  const prescriptions = req.user?.role === 'admin' ? await prisma.prescriptionPage.count({ where: { patient_id: out.id, stay_id: (out.stay ?? out.coming)?.id ?? '' } }) : undefined;
+  res.json({ ...out, prescriptions });
 });
 
 // Arrival (#219): the first reading, what they came about, tests asked for.
@@ -875,7 +879,7 @@ app.put('/patients/:id/stays/:stayId', async (req: Request, res: Response) => {
     const overlap = await ownStayOverlap(tx, id, dates.start_date, dates.end_date, stay.id);
     if (overlap) return { refused: overlap };
     // A day patient sleeps at home (#1189): no guest room, so no bed taken without a check.
-    if (roomId && !stay.on_site && extras.guest_room_id) return { refused: { reason: 'NOT_ON_SITE', message: 'A day patient has no guest room. Mark them as staying here first.' } };
+    if (roomId && !stay.on_site && extras.guest_room_id) return { refused: { reason: 'NOT_ON_SITE', message: inWords('A day patient has no guest room. Mark them as staying here first.') } };
     if (roomId && stay.on_site) {
       const refused = await guestRoomRefusal(tx, roomId, checkFrom, dates.end_date, stay.id, extras.group_name === undefined ? stay.group_name : extras.group_name);
       if (refused) return { refused };
@@ -1411,6 +1415,67 @@ for (const [path, photos, guard] of [
     res.json({ ok: true });
   });
 }
+/**
+ * The doctor's paper, kept with the stay (#1428). Admin only, on every verb: a therapist's account, a private link and
+ * the public API never reach it. A photo is kept without what the phone wrote in it; a PDF as pictures of its pages.
+ */
+const MOST_KEPT = 20;
+app.get('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: Response) => {
+  const pages = await prisma.prescriptionPage.findMany({ where: { patient_id: String(req.params.id) }, select: { id: true, stay_id: true, added_by: true, created_at: true }, orderBy: { created_at: 'asc' } });
+  res.json(pages);
+});
+app.post('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: Response) => {
+  const { stay } = z.object({ stay: z.string().uuid() }).parse(req.query);
+  const patient_id = String(req.params.id);
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  if (!isPdf(file) && file.length > 3_000_000) { res.status(413).json({ error: 'That photo is too large: 3 MB at most.' }); return; }
+  if (!(await prisma.patientStay.count({ where: { id: stay, patient_id } }))) { res.status(404).json({ error: 'Stay not found' }); return; }
+  const got = isPdf(file) ? await oneAtATime(() => pagesOf(file)).catch(() => undefined) : { done: [bareJpeg(file)].filter((x) => x !== null) };
+  if (got === null) { res.status(409).json({ reason: 'BUSY', error: 'Another file is being read. Try again in a moment.' }); return; }
+  if (typeof got?.done === 'number' && got.done > MAX_PAGES) { res.status(400).json({ error: `That PDF has ${got.done} pages. ${MAX_PAGES} at most.` }); return; }
+  const pages = Array.isArray(got?.done) ? got.done : [];
+  if (!pages.length) { res.status(422).json({ error: 'That file could not be opened.' }); return; }
+  if ((await prisma.prescriptionPage.count({ where: { patient_id, stay_id: stay } })) + pages.length > MOST_KEPT) { res.status(409).json({ error: `${MOST_KEPT} pages are kept for one stay. Remove one first.` }); return; }
+  const added_by = req.user?.name || req.user?.email || 'the admin';
+  const ids = pages.map(() => randomUUID());
+  // A moment apart, so the pages of one PDF stay in order.
+  const now = Date.now();
+  await prisma.prescriptionPage.createMany({ data: pages.map((image, i) => ({ id: ids[i], patient_id, stay_id: stay, image, added_by, created_at: new Date(now + i) })) });
+  res.status(201).json({ ids });
+});
+/** What a printed one says, for the sheet to fill and a person to check (#1428). Saves nothing, says nothing in the logs. */
+app.post('/patients/:id/prescriptions/read', requireAdmin, async (req: Request, res: Response) => {
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const [patient, therapies, diets] = await Promise.all([
+    prisma.patient.findUnique({ where: { id: String(req.params.id) }, select: { name: true } }),
+    prisma.therapy.findMany({ where: { is_active: true, is_consultation: false }, select: { id: true, name: true, once_per_course: true, before_purification: true } }),
+    // A purification's diets are dated by its course, never by a paper.
+    prisma.dietTemplate.findMany({ where: { is_active: true, OR: [{ purpose: null }, { purpose: 'everyday' }] }, select: { id: true, name: true } }),
+  ]);
+  if (!patient) { res.status(404).json({ error: inWords('Patient not found') }); return; }
+  const read = await oneAtATime(() => paperIn(file, therapies.map((t) => ({ id: t.id, name: t.name, by_doctor: t.once_per_course || t.before_purification })), diets)).catch(() => undefined);
+  if (read === null) { res.status(409).json({ reason: 'BUSY', error: 'Another file is being read. Try again in a moment.' }); return; }
+  if (!read) { res.status(422).json({ error: 'That could not be read.' }); return; }
+  const { named, ...paper } = read.done;
+  res.json({ ...paper, not_theirs: named && !couldBe(named, patient.name) ? named : null });
+});
+app.get('/patients/:id/prescriptions/:page', requireAdmin, async (req: Request, res: Response) => {
+  const page = await prisma.prescriptionPage.findFirst({ where: { id: String(req.params.page), patient_id: String(req.params.id) } });
+  if (!page) { res.status(404).json({ error: 'No page kept.' }); return; }
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(Buffer.from(page.image));
+});
+app.delete('/patients/:id/prescriptions/:page', requireAdmin, async (req: Request, res: Response) => {
+  const { count } = await prisma.prescriptionPage.deleteMany({ where: { id: String(req.params.page), patient_id: String(req.params.id) } });
+  if (!count) { res.status(404).json({ error: 'No page kept.' }); return; }
+  res.json({ ok: true });
+});
 app.post('/patients/:id/link', requireAdmin, async (req: Request, res: Response) => {
   const p = await prisma.patient.findUniqueOrThrow({ where: { id: String(req.params.id) } });
   const token = p.link_token && req.query.renew !== '1' && !(await linkLapsed(p.id, prisma)) ? p.link_token : (await prisma.patient.update({ where: { id: p.id }, data: { link_token: newLinkToken() } })).link_token;
@@ -1753,7 +1818,7 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
   const shown = lines.slice(0, 5).join('; ');
   const more = lines.length > 5 ? `; and ${lines.length - 5} more` : '';
   return {
-    error: `This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`,
+    error: inWords(`This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`),
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
@@ -2118,7 +2183,7 @@ app.get('/appointments/who', async (req: Request, res: Response) => {
 app.get('/appointments/options', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), patient_id: z.string().uuid(), therapy_id: z.string().uuid(), staff_id: z.string().uuid().optional(), at: z.string().regex(/^\d\d:\d\d$/).optional(), now: z.string().regex(/^\d\d:\d\d$/).optional() }).parse(req.query);
   const out = await bookingOptions(q.date, q.now ? Number(q.now.slice(0, 2)) * 60 + Number(q.now.slice(3)) : null, q, q.at, prisma);
-  if (!out) { res.status(404).json({ error: 'Patient or therapy not found' }); return; }
+  if (!out) { res.status(404).json({ error: inWords('Patient or therapy not found') }); return; }
   res.json(out);
 });
 
@@ -2133,21 +2198,24 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   // `days`: 7, or up to 28 for the whole stay (#1428); never past the day before leaving.
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7),
     // A first plan as ticked, `therapy:sessions` in the sheet's order, to show where Book all would put it (#1441).
-    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true') }).parse(req.query);
+    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true'),
+    // A standard plan in place of this week's therapies.
+    fresh: z.enum(['true', 'false']).default('false') }).parse(req.query);
   const start = q.start?.split(',').map((x) => x.split(':'));
-  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
-  if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
+  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', fresh: q.fresh === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
+  if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
   const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
-  const [doctors, seen, who, diet] = await Promise.all([
+  const [doctors, seen, who, diet, chosen] = await Promise.all([
     prisma.staff.findMany({ where: { role: 'doctor', is_active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.appointment.findFirst({ where: { patient_id: id, scheduled_date: { lte: new Date(`${q.date}T00:00:00.000Z`) }, ...HAPPENING, Therapy: { is_consultation: true } }, orderBy: { scheduled_date: 'desc' }, select: { staff_id: true } }),
     prisma.patient.findUnique({ where: { id }, select: { food_limits: true } }),
     planDiet(id, plan.from, today, null, prisma),
+    chosenPlan(id, plan.brief, today, prisma),
   ]);
-  const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
-  res.json({ ...plan, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
+  const prescriber_id = doctors.find((d) => d.id === chosen?.staff_id)?.id ?? doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
+  res.json({ ...plan, chosen, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
@@ -2161,11 +2229,13 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     diet_template_id: z.string().uuid().nullable().optional(),
     prescriber_id: z.string().uuid().nullable().optional(),
     name: z.string().trim().max(60).optional(),
+    // A standard plan in place of this week's therapies, not a repeat of them.
+    fresh: z.boolean().default(false),
   }).parse(req.body);
   const id = String(req.params.id);
   const sessions = Object.fromEntries(b.lines.filter((l) => l.sessions).map((l) => [l.from_therapy_id, l.sessions!]));
-  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days });
-  if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
+  const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days, fresh: b.fresh });
+  if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   // One line, never a day-by-day list (#1022): the team's reason when that is the cause, else one entry per therapy.
   const known = (therapy_id: string, date: string) => b.leave_out.some((x) => x.therapy_id === therapy_id && x.date === date);
@@ -2243,6 +2313,8 @@ app.put('/starter-courses', requireAdmin, async (req: Request, res: Response) =>
 // The consultation a new patient is pre-booked into (#285 story 4): the next free doctor and room.
 app.get('/consultations/next', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), now: z.string().regex(/^\d\d:\d\d$/).optional() }).parse(req.query);
+  // No doctor sees guests: there is nothing to offer and nothing to say is missing.
+  if ((await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { doctor_sees_guests: true } }))?.doctor_sees_guests === false) { res.json({ slots: [], off: true }); return; }
   const slots = await nextConsultations(q.date, q.now ? Number(q.now.slice(0, 2)) * 60 + Number(q.now.slice(3)) : null, prisma);
   res.json({ slots, why: slots.length ? undefined : await whyNoConsultation(prisma) });
 });
@@ -2260,7 +2332,7 @@ app.post('/appointments/one', async (req: Request, res: Response) => {
   if (!therapy) { res.status(404).json({ error: 'Therapy not found' }); return; }
   const scheduled_date = new Date(`${b.date}T00:00:00.000Z`);
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: b.patient_id, start_date: { lte: scheduled_date }, end_date: { gte: scheduled_date } } });
-  if (!stay) { res.status(409).json({ reason: 'NOT_STAYING', ...(await notStaying(b.patient_id, scheduled_date, prisma)), message: 'This patient is not staying on that day.' }); return; }
+  if (!stay) { res.status(409).json({ reason: 'NOT_STAYING', ...(await notStaying(b.patient_id, scheduled_date, prisma)), message: inWords('This patient is not staying on that day.') }); return; }
   const candidate = { scheduled_date, start_time: b.start_time, duration_minutes: therapy.duration_minutes, staff_id: b.staff_id, co_staff_ids: b.co_staff_ids, room_id: b.room_id, patient_id: b.patient_id, therapy_id: b.therapy_id };
   const ctx = await loadDay(scheduled_date, prisma);
   const conflict = findConflict(candidate, ctx);

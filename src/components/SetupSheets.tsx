@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import type { UiRoom, UiStaff, UiTherapy } from "@/pages/tabs/shared";
+import { inWords, example } from '@/lib/words';
 
 /**
  * One sheet each to add or change a therapist, a room or a therapy (#285 session 6):
@@ -183,7 +184,7 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
   const editOk = !!edit && edit.days.length > 0 && (edit.off || edit.to > edit.from);
   const apply = () => { if (!edit) return; setWeek(Object.fromEntries(WEEK.map((d) => [d, edit.days.includes(d) ? (edit.off ? "" : `${edit.from}-${edit.to}`) : week[d]]))); setTouched(true); setEdit(null); };
   return (
-    <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title={edit ? (edit.bulk ? "Several days" : edit.days[0][0].toUpperCase() + edit.days[0].slice(1)) : hoursPage ? `${name.trim() || "Their"} hours` : person ? person.name : "Add therapist or doctor"}
+    <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title={edit ? (edit.bulk ? "Several days" : edit.days[0][0].toUpperCase() + edit.days[0].slice(1)) : hoursPage ? `${name.trim() || "Their"} hours` : person ? person.name : inWords("Add therapist or doctor")}
       note={edit ? (edit.bulk ? "Pick the days, then their hours." : "The same every week on this day.") : hoursPage ? "The same every week. A one-off change is leave for part of the day." : person ? "Change anything, then save." : "Name, role and gender are needed. The rest can wait."}
       onBack={edit ? () => setEdit(null) : hoursPage ? () => setHoursPage(false) : undefined}
       foot={<SheetFoot busy={busy} ok={edit ? editOk : many !== null && !hoursPage ? manyOk : !!name.trim() && !!gender} save={edit ? apply : many !== null && !hoursPage ? saveMany : save} label={edit ? "Apply" : hoursPage && person ? "Save the hours" : person ? "Save" : many !== null && !hoursPage ? (!names.length ? "Type their names first" : !manyOk ? "Choose each one's gender" : `Add ${plural(names.length, role === "doctor" ? "doctor" : "therapist")}`) : `Add ${name.trim() || "them"}`} remove={person && !hoursPage ? () => { onClose(); remove(person); } : undefined} removeLabel="Delete this person" />}>
@@ -207,16 +208,16 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
         <ChangeLine label="Set several days at once" value="" onClick={() => setEdit({ days: [...WEEK.slice(0, 5)], bulk: true, off: false, from: centre.opening, to: centre.closing })} />
         {WEEK.map((d) => <ChangeLine key={d} label={d[0].toUpperCase() + d.slice(1)} value={shown(week[d])} faint={!week[d]} onClick={() => openDay(d)} />)}
         {outside ? <Consequence>{outside.length === 0 ? "Nothing booked falls outside these hours."
-          : `${outside.length} booked treatment${outside.length === 1 ? " falls" : "s fall"} outside these hours: ${outside.slice(0, 3).map((a) => `${dayText(a.date)} ${a.start_time} ${a.patient_name}`).join(", ")}${outside.length > 3 ? ` and ${outside.length - 3} more` : ""}. What needs you will offer a new therapist or time.`}</Consequence> : null}
+          : inWords(`${outside.length} booked treatment${outside.length === 1 ? " falls" : "s fall"} outside these hours: ${outside.slice(0, 3).map((a) => `${dayText(a.date)} ${a.start_time} ${a.patient_name}`).join(", ")}${outside.length > 3 ? ` and ${outside.length - 3} more` : ""}. What needs you will offer a new therapist or time.`)}</Consequence> : null}
       </div> : <>
       {many !== null ? <Area label="Names, one a line" id="person-names" rows={6} autoFocus value={many} onChange={(e) => setMany(e.target.value)} />
         : <Text label="Name" id="person-name" value={name} onChange={(e) => setName(e.target.value)} />}
       {person ? null : <Btn kind="quiet" inline className="-ml-2" onClick={() => setMany(many === null ? (name.trim() ? `${name.trim()}\n` : "") : null)}>{many === null ? "Add several at once" : "Add one"}</Btn>}
-      <Group label="Role"><Seg<"therapist" | "doctor"> options={[["therapist", "Therapist"], ["doctor", "Doctor"]]} value={role} onChange={setRole} /></Group>
-      {many !== null ? (names.length ? <Group label="Gender" note="Used when a therapy needs a therapist of the patient's gender.">
+      <Group label="Role"><Seg<"therapist" | "doctor"> options={[["therapist", inWords("Therapist")], ["doctor", "Doctor"]]} value={role} onChange={setRole} /></Group>
+      {many !== null ? (names.length ? <Group label="Gender" note={inWords("Used when a therapy needs a therapist of the patient's gender.")}>
         <div className="grid gap-2">{names.map((n) => <div key={n} role="group" aria-label={n} className="grid grid-cols-[1fr_auto] items-center gap-2"><span className="min-w-0 truncate font-semibold">{n}</span>
           <Seg<"Female" | "Male" | ""> options={[["Female", "Female"], ["Male", "Male"]]} value={genders[n] ?? ""} onChange={(g) => g && setGenders({ ...genders, [n]: g })} /></div>)}</div>
-      </Group> : null) : <Group label="Gender" note={gender ? "Used when a therapy needs a therapist of the patient's gender." : "Choose their gender. A therapy that needs the patient's gender uses it."}><Seg<"Female" | "Male" | ""> options={[["Female", "Female"], ["Male", "Male"]]} value={gender} onChange={setGender} /></Group>}
+      </Group> : null) : <Group label="Gender" note={gender ? inWords("Used when a therapy needs a therapist of the patient's gender.") : inWords("Choose their gender. A therapy that needs the patient's gender uses it.")}><Seg<"Female" | "Male" | ""> options={[["Female", "Female"], ["Male", "Male"]]} value={gender} onChange={setGender} /></Group>}
       <div className="mt-3"><ChangeLine label="Hours" value={weekText(week)} onClick={() => setHoursPage(true)} /></div>
       {role === "therapist" && many === null && (hasCheck || checks) ? <Switch label="Does the morning check" note="Their private link lists every guest to check. For a nurse, tick no therapies: they are then not booked for any." on={checks} set={setChecks} /> : null}
       {role === "therapist" ? (
@@ -232,7 +233,7 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
 
 // ---- Therapies ----
 export const VITALS: [string, string][] = [["bp", "BP"], ["pulse", "Pulse"], ["weight", "Weight"], ["temp", "Temperature"], ["spo2", "SpO₂"], ["sugar", "Blood sugar"]];
-export const therapySub = (t: UiTherapy) => [`${t.duration} min`, (t.staffRequired ?? 1) > 1 ? `${t.staffRequired} therapists` : "", t.amenities.length ? `needs ${t.amenities.map(say).join(", ")}` : "", t.genderMatch ? "same gender" : "", t.once ? "once a stay" : "", t.purification ? "a purification" : "", t.before ? "before a purification" : ""].filter(Boolean).join(" · ");
+export const therapySub = (t: UiTherapy) => [`${t.duration} min`, (t.staffRequired ?? 1) > 1 ? inWords(`${t.staffRequired} therapists`) : "", t.amenities.length ? `needs ${t.amenities.map(say).join(", ")}` : "", t.genderMatch ? "same gender" : "", t.once ? "once a stay" : "", t.purification ? "a purification" : "", t.before ? "before a purification" : ""].filter(Boolean).join(" · ");
 
 export function TherapySheet({ therapy, open, onClose, amenityOptions, onSaved, remove, out }: {
   out?: (id: string) => React.ReactNode;
@@ -273,22 +274,22 @@ export function TherapySheet({ therapy, open, onClose, amenityOptions, onSaved, 
     <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title={therapy ? therapy.name : "Add therapy"} note={ask && therapy ? `${plural(ask, "treatment")} already booked at ${therapy.duration} min. A clash the new length makes shows in the day check.` : therapy ? "Change anything, then save." : "Name and length are needed. The rest can wait."}
       foot={ask ? <TwoFoot busy={busy} main={`Also change the ${plural(ask, "booked treatment")}`} onMain={() => save("change")} alt="Only new bookings" onAlt={() => save("keep")} />
         : <SheetFoot busy={busy} ok={!!name.trim() && mins > 0} save={() => save()} label={therapy ? "Save the therapy" : "Add the therapy"} remove={therapy ? () => { onClose(); remove(therapy); } : undefined} removeLabel="Delete this therapy" />}>
-      <Text label="Name" id="therapy-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Abhyanga" />
+      <Text label="Name" id="therapy-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. ${example("therapy", "Abhyanga")}`} />
       <Dropdown label="How long, with cleaning the room" value={String(mins)} onChange={(e) => setMins(Number(e.target.value))}>
         {[...new Set([15, 20, 30, 45, 60, 75, 90, 105, 120, mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} minutes</option>)}
       </Dropdown>
-      <Group label="Therapists needed"><Seg<number> options={[[1, "1"], [2, "2"], [3, "3"]]} value={staff} onChange={setStaff} /></Group>
+      <Group label={inWords("Therapists needed")}><Seg<number> options={[[1, "1"], [2, "2"], [3, "3"]]} value={staff} onChange={setStaff} /></Group>
       <Group label="What the room needs (optional)"><Chips options={amenityOptions} value={needs} onChange={setNeeds} addLabel="Something else…" /></Group>
-      <Switch label="Therapist of the patient's gender" on={same} set={setSame} />
+      <Switch label={inWords("Therapist of the patient's gender")} on={same} set={setSame} />
       <Switch label={purifies ? "Once a stay, like Virechana" : "Once a stay"} on={once} set={(on) => { setOnce(on); setPurge(on && purifies); }} />
       {once && (purifies || therapy?.purification) ? <Switch label="It is a purification, with its own diets" on={purge} set={setPurge} /> : null}
       {purifies || therapy?.before ? <Switch label="Before a purification, like Snehapana" on={before} set={setBefore} /> : null}
       {therapy && out ? out(String(therapy.id)) : null}
       <More hint="readings, checks (optional)">
-        <Group label="Readings the therapist takes">
+        <Group label={inWords("Readings the therapist takes")}>
           <Chips options={vitalNames} value={vitals.map((k) => VITALS.find(([v]) => v === k)?.[1] || k)} onChange={(v) => setVitals(v.map((l) => VITALS.find(([, x]) => x === l)?.[0] || l))} />
         </Group>
-        <Group label="Checks the therapist ticks">
+        <Group label={inWords("Checks the therapist ticks")}>
           <div className="grid gap-2">
             {checks.map((c, i) => (
               <div key={i} className="flex items-center gap-2">

@@ -15,6 +15,7 @@ import { useShareLink } from "@/components/ShareLink";
 import { Callout, saveError, ChangeLine, Empty, ListGroup, Row, dayText, plural } from "@/components/kit";
 import { roomKind } from "@/components/SetupSheets";
 import type { UiRoom, UiStaff } from "@/pages/tabs/shared";
+import { inWords } from '@/lib/words';
 
 type Pick = { kind: "staff" | "room"; id: string; name: string } | null;
 
@@ -143,10 +144,10 @@ export function TeamRooms({ kind, staff, rooms, q, today, nowHM, opening, closin
       </> : <PageHead title="Rooms" note={`${plural(rooms.filter(roomActive).length, "room")}${roomsOut ? ` · ${roomsOut} out` : ""}`} />}
       {/* With nobody on the list yet, "No staff yet" below already says it. */}
       {isTeam && on >= 0 && week!.gaps[on].length && !ql && staff.some(staffActive) ? (
-        <div className="mt-3"><Callout tone="notice" title="Too few therapists in">{week!.gaps[on].map((g) => `${g.start}–${g.end} · ${g.in ? `only ${g.in} in` : "no one in"}`).join("; ")}</Callout></div>
+        <div className="mt-3"><Callout tone="notice" title={inWords("Too few therapists in")}>{week!.gaps[on].map((g) => `${g.start}–${g.end} · ${g.in ? `only ${g.in} in` : "no one in"}`).join("; ")}</Callout></div>
       ) : null}
       {none ? <Empty text={ql ? (isTeam ? "No one matches." : "No room matches.") : isTeam ? "No staff yet. Tap + to add someone." : "No rooms yet. Tap + to add one."} help={!ql && isTeam ? "s6-share-with-staff" : undefined} /> : null}
-      {([["Doctors", doctors], ["Therapists", therapists]] as const).map(([title, list]) => list.length ? (
+      {([["Doctors", doctors], [inWords("Therapists"), therapists]] as const).map(([title, list]) => list.length ? (
         <ListGroup key={title} title={title} count={list.length}>
           {list.map((s) => {
             const d = dayOf(s);

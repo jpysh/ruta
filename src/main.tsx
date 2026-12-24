@@ -1,3 +1,4 @@
+import { syncWords } from "@/lib/words";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import { toast } from "sonner";
@@ -83,6 +84,7 @@ if (typeof window !== "undefined") {
   };
 }
 
+void syncWords();
 createRoot(document.getElementById("root")!).render(<App />);
 
 if (typeof window !== "undefined") {

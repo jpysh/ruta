@@ -9,6 +9,7 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { app } from './server.js';
 import { prisma } from './server.js';
+import { setWords } from './words.js';
 import { authRouter, requireAuth, warnIfDefaultAdminUnchanged, loadJwtSecret } from './auth.js';
 import { settingsRouter, publicSettingsRouter, resetDemo } from './settings.js';
 import { DEMO, demoGuard, scheduleDemoResets } from './demo.js';
@@ -57,6 +58,8 @@ expressApp.use((req: Request, res: Response, next: NextFunction) => {
   if (req.method === 'PUT' && /^\/api\/patients\/[^/]+\/(passport|face)-photo$/.test(req.path)) return express.raw({ type: 'image/*', limit: '3mb' })(req, res, next);
   // A photo or PDF to read patients from (#1426).
   if (req.method === 'POST' && req.path === '/api/patients/read') return express.raw({ type: ['image/jpeg', 'application/pdf'], limit: '8mb' })(req, res, next);
+  // A prescription to keep (#1428). Whether the sender may is asked by the route; nothing is kept before that.
+  if (req.method === 'POST' && /^\/api\/patients\/[^/]+\/prescriptions(\/read)?$/.test(req.path)) return express.raw({ type: ['image/jpeg', 'application/pdf'], limit: '8mb' })(req, res, next);
   if (req.path.startsWith('/api/settings') || req.path.startsWith('/api/staff')) return express.json({ limit: '2mb' })(req, res, next);
   return express.json({ limit: '100kb' })(req, res, next);
 });
@@ -158,6 +161,11 @@ expressApp.post('/api/auth/login', (req: Request, res: Response, next: NextFunct
   });
   next();
 });
+// The centre's words, read once per request so every message and sheet uses them.
+expressApp.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+  setWords(await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { centre_kind: true, word_patient: true, word_therapist: true, word_leaving: true } }));
+  next();
+});
 expressApp.use('/api/auth', authRouter);
 // Private links (#219) carry their own key in the path, like the public settings.
 expressApp.use('/api/public/link', linkRouter);
@@ -184,7 +192,7 @@ expressApp.use('/api', (req: Request, res: Response, next: NextFunction) => {
 // ponytail: in-process queue; a second app process would need a database lock.
 let writing: Promise<void> = Promise.resolve();
 expressApp.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.path === '/day-check' || req.path === '/patients/read') return next();
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.path === '/day-check' || req.path === '/patients/read' || /^\/patients\/[^/]+\/prescriptions(\/read)?$/.test(req.path)) return next();
   const before = writing;
   writing = new Promise<void>((done) => { before.then(() => { res.on('close', () => done()); next(); }); });
 });
@@ -228,12 +236,16 @@ if (fs.existsSync(staticDir)) {
     if (enc) res.set('Content-Encoding', enc);
     res.send(enc === 'br' ? p.br : enc === 'gzip' ? p.gz : p.raw);
   });
-  expressApp.use(express.static(staticDir));
+  expressApp.use(express.static(staticDir, { index: false }));
   expressApp.get('/api/{*path}', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Not Found' });
   });
-  expressApp.get('/{*path}', (_req: Request, res: Response) => {
-    res.sendFile(path.join(staticDir, 'index.html'));
+  // A shared link's title and description name Ayurveda only for an Ayurveda centre.
+  const page = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
+  const neutral = page.replace(/Ayurvedic therapy centers/g, 'wellness centres').replace(/Ayurvedic Therapy Centre/g, 'Wellness Centre');
+  expressApp.get('/{*path}', async (_req: Request, res: Response) => {
+    const s = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { centre_kind: true } }).catch(() => null);
+    res.set('Cache-Control', 'no-cache').type('html').send((s?.centre_kind ?? 'ayurveda') === 'ayurveda' ? page : neutral);
   });
 }
 if (!fs.existsSync(staticDir)) {

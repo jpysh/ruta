@@ -22,7 +22,7 @@ async function main() {
     const counts = async () => ({
       patients: await prisma.patient.count(), appointments: await prisma.appointment.count(), stays: await prisma.patientStay.count(),
       discharges: await prisma.patientStay.count({ where: { discharge: { not: Prisma.DbNull } } }), users: await prisma.user.count(),
-      sheets: await prisma.printedSheet.count(), photos: await prisma.patientPhoto.count(), faces: await prisma.patientFace.count(), settings: JSON.stringify((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.letterhead),
+      sheets: await prisma.printedSheet.count(), photos: await prisma.patientPhoto.count(), faces: await prisma.patientFace.count(), pages: await prisma.prescriptionPage.count(), settings: JSON.stringify((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.letterhead),
     });
     await fetch(`${API_BASE}/daily-schedule-pdf?date=2030-06-03`, { headers: auth }); // one printed sheet, with bytes, in the file
     // A passport photo (#510): only a JPEG is taken, it reads back as sent, and it moves with the centre.
@@ -44,6 +44,8 @@ async function main() {
     assert.equal((await face(gone.id, { method: 'PUT', body: new Uint8Array(jpeg) })).status, 200);
     await prisma.patient.delete({ where: { id: gone.id } });
     assert.equal(await prisma.patientFace.count({ where: { patient_id: gone.id } }), 0, 'the face goes with the patient');
+    // A kept prescription (#1428) moves with the centre too.
+    const page = await prisma.prescriptionPage.create({ data: { patient_id: someone.id, stay_id: someone.id, image: jpeg, added_by: 'E2E' } });
     const before = await counts();
     const file = Buffer.from(await (await fetch(`${API_BASE}/settings/export`, { headers: auth })).arrayBuffer());
     const parsed = JSON.parse(gunzipSync(file).toString());
@@ -61,12 +63,14 @@ async function main() {
     assert.equal(Buffer.from(sheet.pdf).subarray(0, 4).toString(), '%PDF', 'a printed sheet came back as a PDF');
     assert.equal(Buffer.from(await (await fetch(photoUrl, { headers: auth })).arrayBuffer()).equals(jpeg), true, 'the photo came back with the centre');
     assert.equal(Buffer.from(await (await face(someone.id)).arrayBuffer()).equals(jpeg), true, 'the face came back with the centre');
+    assert.equal(Buffer.from((await prisma.prescriptionPage.findUniqueOrThrow({ where: { id: page.id } })).image).equals(jpeg), true, 'the prescription came back with the centre');
     assert.equal((await face(someone.id, { method: 'DELETE' })).status, 200);
     assert.equal((await fetch(photoUrl, { method: 'DELETE', headers: auth })).status, 200);
     assert.equal((await fetch(photoUrl, { headers: auth })).status, 404, 'removed');
     assert.equal((await fetch(`${API_BASE}/settings/export`)).status, 401, 'signed out, nothing');
     console.log(`transfer: ${file.length} bytes, ${before.patients} residents, ${before.appointments} treatments round-tripped`);
   } finally {
+    await prisma.prescriptionPage.deleteMany({ where: { added_by: 'E2E' } });
     await prisma.printedSheet.deleteMany({ where: { date: '2030-06-03' } });
     await prisma.$disconnect();
   }

@@ -5,6 +5,7 @@ import { inHouseNote } from "@/lib/inHouse";
 import { outNow } from "@/lib/outNow";
 import { Menu, Plus, Share } from "lucide-react";
 import { BottomSearch, BottomSheet, DateRow, dayText, Group, ListGroup, plural, Row, Seg, Btn, Tile } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 /**
  * The phone frame from docs/design/DESIGN.md (#66): one bar at the bottom, in
@@ -13,7 +14,7 @@ import { BottomSearch, BottomSheet, DateRow, dayText, Group, ListGroup, plural, 
  */
 
 export const SCREENS = [
-  ["patients", "Patients", "Who is staying"],
+  ["patients", inWords("Patients"), "Who is staying"],
   ["guestrooms", "Guest rooms", "Who sleeps where"],
   ["team", "Staff", "Who is in today"],
   ["rooms", "Rooms", "Where treatments happen"],
@@ -157,7 +158,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, share
         {share ? <p className="mb-2 text-sm text-muted-foreground">These hold health details. Share them only with your team.</p> : null}
         {printProblems.count ? <div className="mb-3"><ListGroup><Row title={`⚠ ${plural(printProblems.count, "problem")} on the day`} trailing="Fix first ›" onClick={close(printProblems.fix)} /></ListGroup></div> : null}
         <ListGroup title="One sheet">
-          {([["patient", "Patient sheet"], ["therapist", "Therapist sheet"], ["doctor", "Doctor sheet"], ["kitchen", "Kitchen sheet"], ...(hasGuestRooms ? [["rooms", "Guest rooms sheet"]] : [])] as [PrintKind, string][]).map(([kind, name]) => (
+          {([["patient", inWords("Patient sheet")], ["therapist", inWords("Therapist sheet")], ["doctor", "Doctor sheet"], ["kitchen", "Kitchen sheet"], ...(hasGuestRooms ? [["rooms", "Guest rooms sheet"]] : [])] as [PrintKind, string][]).map(([kind, name]) => (
             <div key={kind} className="flex border-b border-border last:border-b-0 [&>button]:border-b-0">
               <Row title={name} trailing="Print ›" onClick={close(() => { if (!printing) print(kind); })} />
               {share ? <button type="button" aria-label={`Share the ${name.toLowerCase()}`} className="grid w-14 flex-none place-items-center border-l border-border text-primary" onClick={close(() => { if (!printing) share(kind); })}><Share className="h-5 w-5" /></button> : null}

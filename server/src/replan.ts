@@ -20,6 +20,7 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { centreClock, centreClosed, coversRequiredEvent, type RequiredEventRow, gives, offOnDay, staffAwayOnDay, stayOn, overlaps, startedBefore, roomEventBusy, staffEventBusy, teamOf, toMinutes, type Clock, type EventRow, type OffRow } from './availability.js';
 import { HAPPENING, findConflict, loadDay, type Action, type Conflict } from './appointmentGuard.js';
+import { inWords } from './words.js';
 
 /** Which of the tier 4 choices a move is. */
 export type Choice = 'this_time_only' | 'next_free_day' | 'cancel';
@@ -413,12 +414,12 @@ export async function planDay(
     // someone else, and a later day with their own is offered beside it (#1043).
     const ownAway = Boolean(own && appt.staff_id === own && here && !here.team.includes(own));
     const back = ownAway ? await laterSlot(30, own) : null;
-    const ownName = staffById.get(own || '')?.name || 'their therapist';
+    const ownName = staffById.get(own || '')?.name || inWords('their therapist');
     if (here && back) {
       hold(here);
       const n = daysLater(back.date);
-      const keep = moveOf(here, { choice: 'this_time_only', note: `this time only; ${ownName} stays their therapist` });
-      const later = moveOf(back, { choice: 'next_free_day', note: `their therapist, ${n} day${n === 1 ? '' : 's'} later` });
+      const keep = moveOf(here, { choice: 'this_time_only', note: inWords(`this time only; ${ownName} stays their therapist`) });
+      const later = moveOf(back, { choice: 'next_free_day', note: inWords(`their therapist, ${n} day${n === 1 ? '' : 's'} later`) });
       proposed.push({ ...keep, choices: [keep, later, cancel] });
       continue;
     }
@@ -464,16 +465,16 @@ export async function planDay(
     const trained = staff.filter((s) => qualified(s, false));
     const inThen = trained.filter((s) => s.id !== staffId && !staffAwayOnDay(timeOff, s, date).some((b) => overlaps(b.s, b.e, start, start + duration)));
     const listed = (xs: typeof staff) => xs.map((s) => s.name).join(' and ');
-    const gendered = enforceGender && therapy?.requires_gender_match ? " of the patient's gender" : '';
-    const hands = needed === 1 ? `a therapist${gendered}` : `${["", "one", "two", "three"][needed] ?? needed} therapists${gendered}`;
+    const gendered = enforceGender && therapy?.requires_gender_match ? inWords(" of the patient's gender") : '';
+    const hands = needed === 1 ? inWords(`a therapist${gendered}`) : inWords(`${["", "one", "two", "three"][needed] ?? needed} therapists${gendered}`);
     const short = trained.length < needed
       ? `${names.therapy_name} needs ${hands}, and ${trained.length ? `only ${listed(trained)} ${trained.length === 1 ? 'is' : 'are'} trained in it` : 'nobody here is trained in it'}.`
       : inThen.length < needed
         ? `${names.therapy_name} needs ${hands}, and ${inThen.length ? `only ${listed(inThen)} ${inThen.length === 1 ? 'is' : 'are'} in that day` : 'nobody trained in it is in that day'}.`
         : null;
     const actions: Action[] = short ? [
-      { kind: 'add_staff', label: `Add a therapist for ${names.therapy_name}`, therapy_id: appt.therapy_id, ...(gendered && patient ? { gender: patient.gender } : {}) },
-      ...(needed > 1 && inThen.length >= 1 ? [{ kind: 'allow_fewer' as const, label: `Let ${inThen.length === 1 ? 'one therapist' : `${inThen.length} therapists`} give ${names.therapy_name}`, therapy_id: appt.therapy_id, count: inThen.length }] : []),
+      { kind: 'add_staff', label: inWords(`Add a therapist for ${names.therapy_name}`), therapy_id: appt.therapy_id, ...(gendered && patient ? { gender: patient.gender } : {}) },
+      ...(needed > 1 && inThen.length >= 1 ? [{ kind: 'allow_fewer' as const, label: `Let ${inThen.length === 1 ? inWords('one therapist') : inWords(`${inThen.length} therapists`)} give ${names.therapy_name}`, therapy_id: appt.therapy_id, count: inThen.length }] : []),
     ] : [];
     unplaced.push({
       appointment_id: appt.id,
@@ -483,8 +484,8 @@ export async function planDay(
       choices,
       actions,
       reason: short ?? (candidates.length === 0
-        ? `No other therapist is trained in ${names.therapy_name}${enforceGender && therapy?.requires_gender_match ? ` and matches the patient's gender` : ''}. It can be cancelled.`
-        : `Every therapist trained in ${names.therapy_name} is booked for the next 30 days. It can be cancelled.`),
+        ? inWords(`No other therapist is trained in ${names.therapy_name}${enforceGender && therapy?.requires_gender_match ? ` and matches the patient's gender` : ''}. It can be cancelled.`)
+        : inWords(`Every therapist trained in ${names.therapy_name} is booked for the next 30 days. It can be cancelled.`)),
     });
   }
 
@@ -518,7 +519,7 @@ export async function planDay(
     batch_id = row.id;
   }
 
-  return { batch_id, staff_name: absent?.name || 'Therapist', date: ymd(date), moved, proposed, unplaced };
+  return { batch_id, staff_name: absent?.name || inWords('Therapist'), date: ymd(date), moved, proposed, unplaced };
 }
 
 /**
@@ -720,5 +721,5 @@ export async function undoReplan(batchId: string, prisma: PrismaClient, opts: { 
   const summary = row.new_value as unknown as { staff_name?: string; moved?: Move[]; unplaced?: Unplaced[] };
   const restored = (summary.moved || []).length + (summary.unplaced || []).length;
   await prisma.auditLog.update({ where: { id: batchId }, data: { action: 'replan_undone' } });
-  return { staff_name: summary.staff_name || 'The therapist', restored };
+  return { staff_name: summary.staff_name || inWords('The therapist'), restored };
 }

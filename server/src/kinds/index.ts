@@ -4,9 +4,10 @@ import { EXAMPLE } from '../catalogueSeed.js';
 import { ayurveda } from './ayurveda.js';
 import { fasting } from './fasting.js';
 import { naturopathy } from './naturopathy.js';
+import { spa } from './spa.js';
 import type { Kind, StarterDiet } from './kind.js';
 
-export const KINDS = { ayurveda, naturopathy, fasting } satisfies Record<string, Kind>;
+export const KINDS = { ayurveda, naturopathy, spa, fasting } satisfies Record<string, Kind>;
 export type KindId = keyof typeof KINDS;
 export const KIND_IDS = Object.keys(KINDS) as [KindId, ...KindId[]];
 /** The example centre every install opens on. */
@@ -26,7 +27,7 @@ const sameDiet = (row: Record<string, unknown>, d: StarterDiet) =>
 export async function setKind(tx: Prisma.TransactionClient, id: KindId) {
   const settings = await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } });
   if (settings.centre_kind === id) return;
-  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_kind: id, ...KINDS[id].facts } });
+  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_kind: id, ...KINDS[id].facts, ...KINDS[id].words } });
   const was = kindOf(settings.centre_kind), next = KINDS[id];
   const inCourses = new Set(((settings.starter_courses ?? []) as { diet_template_id?: string | null }[]).map((c) => c.diet_template_id));
   for (const row of await tx.dietTemplate.findMany({ where: { name: { in: was.diets.map((d) => d.name) }, Segments: { none: {} } } })) {

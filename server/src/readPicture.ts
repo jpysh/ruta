@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { passportName, prints, readPassport, type Passport } from './passport.js';
 import { readLine } from './residentImport.js';
+import { agree, readPaper, type Paper, type PaperDiet, type PaperTherapy } from './prescription.js';
 
 const run = (cmd: string, args: string[], input: Buffer): Promise<Buffer> => new Promise((ok, no) => {
   const child = execFile(cmd, args, { encoding: 'buffer', timeout: 20_000, killSignal: 'SIGKILL', maxBuffer: 20 * 1024 * 1024, env: { PATH: process.env.PATH, OMP_THREAD_LIMIT: '1' } },
@@ -15,7 +16,7 @@ const run = (cmd: string, args: string[], input: Buffer): Promise<Buffer> => new
   child.stdin!.end(input);
 });
 // The local threshold copes with a shadow across the page.
-const words = async (image: Buffer, psm: '6' | '11' = '6', ...more: string[]) => (await run('tesseract', ['stdin', 'stdout', '-l', 'eng', '--dpi', '200', '--psm', psm, '-c', 'thresholding_method=2', ...more], image)).toString('utf8');
+const words = async (image: Buffer, psm: '4' | '6' | '11' = '6', ...more: string[]) => (await run('tesseract', ['stdin', 'stdout', '-l', 'eng', '--dpi', '200', '--psm', psm, '-c', 'thresholding_method=2', ...more], image)).toString('utf8');
 
 /** A JPEG's width and height from its own header, so a small file that unpacks to a huge picture is refused before it is opened. */
 export function jpegSize(b: Buffer): [number, number] | null {
@@ -29,7 +30,7 @@ export function jpegSize(b: Buffer): [number, number] | null {
   }
   return null;
 }
-const isPdf = (b: Buffer) => b.subarray(0, 5).toString('latin1') === '%PDF-';
+export const isPdf = (b: Buffer) => b.subarray(0, 5).toString('latin1') === '%PDF-';
 /** What this can read: a JPEG the phone has shrunk, or a PDF. */
 export const readable = (b: unknown): b is Buffer => {
   if (!(b instanceof Buffer)) return false;
@@ -37,6 +38,38 @@ export const readable = (b: unknown): b is Buffer => {
   const size = jpegSize(b);
   return !!size && size.every((n) => n > 0 && n <= 4000);
 };
+
+/** The picture without what the phone wrote beside it: place, time, model (APP1 to APP15 and comments). Null when it is not a whole JPEG. */
+export function bareJpeg(b: Buffer): Buffer | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  const keep = [b.subarray(0, 2)];
+  for (let i = 2; i + 4 <= b.length;) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    const end = i + 2 + b.readUInt16BE(i + 2);
+    if (end > b.length) return null;
+    if (m === 0xda) {
+      // The picture itself, to its first end mark and no further: a phone may hide a second photo, with its own data, after the first.
+      const stop = b.indexOf(Buffer.from([0xff, 0xd9]), end);
+      return stop < 0 ? null : Buffer.concat([...keep, b.subarray(i, stop + 2)]);
+    }
+    if (!((m >= 0xe1 && m <= 0xef) || m === 0xfe)) keep.push(b.subarray(i, end));
+    i = end;
+  }
+  return null;
+}
+
+/** The most pages one PDF may add. */
+export const MAX_PAGES = 5;
+/** A PDF's pages as JPEGs, or how many it has when that is too many. Drawn afresh, so nothing hidden in the file is kept. */
+export async function pagesOf(file: Buffer): Promise<Buffer[] | number> {
+  const pages = Number(/^Pages:\s+(\d+)/m.exec((await run('pdfinfo', ['-'], file)).toString('utf8'))?.[1] ?? 0);
+  if (pages < 1 || pages > MAX_PAGES) return pages;
+  const out: Buffer[] = [];
+  for (let n = 1; n <= pages; n++) out.push(await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=70', '-f', `${n}`, '-l', `${n}`, '-scale-to', '1600', '-'], file));
+  return out;
+}
 
 let busy = false;
 /** Runs it unless another picture is being read: then null, and the phone asks again. */
@@ -56,6 +89,20 @@ export async function passportIn(image: Buffer, today: string): Promise<Passport
   // A number that needed a swap must be printed letter for letter.
   if (!prints(printed, passport.number, !swapped)) return null;
   return { ...passport, name: passportName(line1, printed) };
+}
+
+/**
+ * A printed prescription, up to five pages of a PDF or one photo (#1428). A PDF's own words are exact; a picture is read
+ * twice, in two ways, and only what both say is filled, because nothing on the paper proves a number.
+ */
+export async function paperIn(file: Buffer, therapies: PaperTherapy[], diets: PaperDiet[]): Promise<Paper> {
+  const read = (text: string) => readPaper(text, therapies, diets);
+  const twice = async (image: Buffer) => [await words(image), await words(image, '4', '-c', 'thresholding_method=0')];
+  if (!isPdf(file)) { const [a, b] = await twice(file); return agree(read(a), read(b)); }
+  const text = (await run('pdftotext', ['-layout', '-l', `${MAX_PAGES}`, '-', '-'], file)).toString('utf8').replace(/\f/g, '\n');
+  if (text.trim()) return read(text);
+  const [a, b] = await twice(await run('pdftoppm', ['-jpeg', '-gray', '-f', '1', '-l', '1', '-scale-to', '2200', '-'], file));
+  return agree(read(a), read(b));
 }
 
 /** The words of a printed list, and how many of its lines read as a patient: the phone turns the picture until some do. */

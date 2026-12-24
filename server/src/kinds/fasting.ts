@@ -1,4 +1,4 @@
-import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet } from './kind.js';
+import { PLAIN_EXAMPLES, T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet } from './kind.js';
 
 /**
  * What a residential, medically supervised fasting centre starts from (#1453). Treatments,
@@ -93,4 +93,5 @@ const classes: StarterClass[] = [
   { name: 'Evening talk', start: '19:00', end: '19:45', optional: true },
 ];
 
-export const fasting: Kind = { label: 'Supervised fasting', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: true } };
+export const fasting: Kind = { label: 'Supervised fasting', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: true }, words: { word_patient: 'Guest', word_therapist: 'Therapist', word_leaving: 'Departure' },
+  examples: { ...PLAIN_EXAMPLES, therapy: 'Liver Pack', centre: 'Green Valley Clinic', qualification: 'MD' } };

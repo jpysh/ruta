@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 import { BottomSheet, Btn, ChangeLine, Chips, Empty, Foot, Group, ItemRow, ListGroup, LinkRow, Loading, Row, Seg, Text, dayText, noteText } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 type Type = { id: string; name: string; is_active: boolean; price_per_day?: number };
 type Room = { id: string; name: string; accommodation_id: string; beds: number; is_active: boolean; tags: string[] };
@@ -72,7 +73,7 @@ export function AddGuestRooms({ open, onOpenChange, typeId, onChanged, openTypes
   };
   const noTypes = types !== null && !types.length;
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="Add guest rooms" note="The rooms patients sleep in. One name, or a range: T1–T6 adds six."
+    <BottomSheet open={open} onOpenChange={onOpenChange} title="Add guest rooms" note={inWords("The rooms patients sleep in. One name, or a range: T1–T6 adds six.")}
       foot={noTypes ? undefined : <Foot label="Add the guest rooms" ok={!!names.trim() && !!type} busy={busy} save={add} />}>
       {types === null ? <Loading rows={2} /> : noTypes ? (
         <Empty text="A guest room belongs to a type of accommodation, and there is none yet." action={<Btn kind="primary" inline onClick={() => { onOpenChange(false); openTypes(); }}>Add an accommodation type</Btn>} />
@@ -85,7 +86,7 @@ export function AddGuestRooms({ open, onOpenChange, typeId, onChanged, openTypes
                 {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>} />
           ) : <p className={noteText}>In {types[0].name}.</p>}
-          <Group label="Beds in each" note="How many patients may share one."><Seg<number> options={BEDS} value={beds} onChange={setBeds} /></Group>
+          <Group label="Beds in each" note={inWords("How many patients may share one.")}><Seg<number> options={BEDS} value={beds} onChange={setBeds} /></Group>
         </div>
       )}
     </BottomSheet>
@@ -129,7 +130,7 @@ export function ManageGuestRooms({ open, onOpenChange, typeId, onChanged, openTy
   };
   return (
     <>
-      <BottomSheet open={open} onOpenChange={onOpenChange} title="Guest rooms" note={typeId ? `In ${typeName(typeId)}. A tap changes one.` : "The rooms patients sleep in, by type. A tap changes one."}>
+      <BottomSheet open={open} onOpenChange={onOpenChange} title="Guest rooms" note={typeId ? `In ${typeName(typeId)}. A tap changes one.` : inWords("The rooms patients sleep in, by type. A tap changes one.")}>
         <ListGroup><LinkRow label="Add guest rooms" value="T1–T6 adds six" onClick={() => setAdding(true)} /></ListGroup>
         {rooms === null ? <Loading rows={4} /> : groups.length ? groups.map((g) => (
           <ListGroup key={g.id} title={typeName(g.id)} count={g.rooms.length}>
@@ -138,7 +139,7 @@ export function ManageGuestRooms({ open, onOpenChange, typeId, onChanged, openTy
         )) : <Empty text="No guest rooms yet. Add the first." />}
       </BottomSheet>
       <AddGuestRooms open={adding} onOpenChange={setAdding} typeId={typeId} onChanged={changed} openTypes={() => { onOpenChange(false); openTypes(); }} />
-      <BottomSheet open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }} title={edit ? `Guest room ${edit.name}` : ""} note={edit ? `${typeName(edit.accommodation_id)}. Beds is how many patients may share it.` : undefined}
+      <BottomSheet open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }} title={edit ? `Guest room ${edit.name}` : ""} note={edit ? inWords(`${typeName(edit.accommodation_id)}. Beds is how many patients may share it.`) : undefined}
         foot={<Foot label="Save changes" ok={!!edit?.name.trim()} busy={busy} save={save} remove={ahead && !ahead.length ? remove : undefined} removeLabel={edit ? `Remove ${edit.name}` : "Remove"} />}>
         {edit ? <div className="grid gap-3">
           <Text label="Name" autoComplete="off" maxLength={20} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />

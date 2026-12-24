@@ -6,6 +6,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { describer } from './history.js';
+import { inWords } from './words.js';
 
 export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest' | 'the doctor'; text: string; undo: string | null; undone: boolean; how?: 'rest' | 'plan'; patient_id?: string };
 
@@ -13,7 +14,7 @@ type Snap = Record<string, unknown>;
 type Batch = { writes?: { appointment_id: string; before: Snap; after: Snap }[] };
 type ReplanSummary = { staff_name?: string; moved?: { to: { staff_name: string } }[]; proposed?: unknown[]; unplaced?: unknown[] };
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const plural = (n: number, one: string) => `${n} ${inWords(one)}${n === 1 ? '' : 's'}`;
 const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 const first = (name: string) => name.split(' ')[0];
 
@@ -47,7 +48,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
   /** "Nisha Gupta's Abhyanga", from the treatment as it is now, or as it was when deleted. */
   const whose = (id: string, fallback?: Snap | null) => {
     const a = apptById.get(id) || (fallback as { patient_id?: string; therapy_id?: string } | null) || {};
-    const who = name(patients, a.patient_id) || 'A patient';
+    const who = name(patients, a.patient_id) || inWords('A patient');
     return `${who}'s ${name(therapies, a.therapy_id) || 'treatment'}`;
   };
 
@@ -70,14 +71,14 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     let text = '';
     if (r.action.startsWith('stay_plan')) {
       const kept = (r.old_value || {}) as { ids?: string[]; date?: string; to?: string };
-      text = `${plural(kept.ids?.length ?? 0, 'treatment')} booked for ${name(patients, r.entity_id) || 'a patient'}${kept.date ? `, ${day(kept.date)}${kept.to && kept.to !== kept.date ? ` to ${day(kept.to)}` : ''}` : ''}`;
+      text = `${plural(kept.ids?.length ?? 0, 'treatment')} booked for ${name(patients, r.entity_id) || inWords('a patient')}${kept.date ? `, ${day(kept.date)}${kept.to && kept.to !== kept.date ? ` to ${day(kept.to)}` : ''}` : ''}`;
     } else if (r.action === 'write') {
       text = wrote((r.new_value || {}) as Wrote, { patients, staff, rooms, therapies }, whose);
     } else if (r.action === 'round') {
-      text = `${(r.new_value as { by?: string } | null)?.by || 'The doctor'} changed ${name(patients, r.entity_id) || 'a patient'}'s plan on the round`;
+      text = `${(r.new_value as { by?: string } | null)?.by || 'The doctor'} changed ${name(patients, r.entity_id) || inWords('a patient')}'s plan on the round`;
     } else if (r.entity_type === 'patient') {
       const p = (r.old_value || {}) as { name?: string };
-      text = r.action === 'delete' ? `${p.name || 'A patient'} removed` : `${name(patients, r.entity_id) || p.name || 'A patient'}'s details changed`;
+      text = r.action === 'delete' ? `${p.name || inWords('A patient')} removed` : `${name(patients, r.entity_id) || p.name || inWords('A patient')}'s details changed`;
     } else if (r.action === 'delete') {
       const a = (r.old_value || {}) as Snap;
       text = `${whose(r.entity_id, a)} at ${a.start_time || ''} on ${String(a.scheduled_date || '').slice(0, 10)} deleted`;
@@ -93,7 +94,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       const s = (r.new_value || {}) as ReplanSummary;
       const to = [...new Set((s.moved || []).map((m) => first(m.to.staff_name)))];
       const left = (s.proposed || []).length + (s.unplaced || []).length;
-      text = `${s.staff_name || 'A therapist'} not in: ${plural((s.moved || []).length, 'treatment')} given to ${listed(to) || 'nobody'}${left ? `, ${left} left to decide` : ''}`;
+      text = `${s.staff_name || inWords('A therapist')} not in: ${plural((s.moved || []).length, 'treatment')} given to ${listed(to) || 'nobody'}${left ? `, ${left} left to decide` : ''}`;
     } else {
       const writes = ((r.old_value || {}) as Batch).writes || [];
       const one = writes[0];
@@ -147,6 +148,8 @@ export const logWrites = (prisma: PrismaClient) => async (req: Request, res: Res
   // Read now: a router mounted under /api rewrites req.path before the write finishes.
   const path = req.path;
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || OWN_ROW.some((x) => x.test(`${req.method} ${path}`))) return next();
+  // Reading a prescription's photo changes nothing (#1428).
+  if (/\/prescriptions\/read$/.test(path)) return next();
   // Sharing a link hands out the one there is; only a renewal changes anything (#461).
   if (/\/link$/.test(path) && req.query.renew !== '1') return next();
   const [, kind = '', id] = path.split('/');
@@ -190,7 +193,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
     return `${whose(w.made || '', b)} booked${typeof on === 'string' ? ` for ${day(on)}` : ''}${typeof at === 'string' ? ` at ${at}` : ''}`;
   }
   if (kind === 'patients' && sub) {
-    const who = named(id) || 'A patient';
+    const who = named(id) || inWords('A patient');
     const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': `Next week booked for ${who}` };
     const [, , , , , tail] = (w.path || '').split('/');
     if (sub === 'stays' && tail === 'form-c') return `${who}'s Form C marked ${b.filed === false ? 'not filed' : 'filed'}`;
@@ -206,9 +209,10 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
       if (parts.length) return `${who}'s stay: ${parts.join(', ')}`;
     }
     if (sub === 'passport-photo' || sub === 'face-photo') return `${who}'s ${sub === 'face-photo' ? 'photo' : 'passport photo'} ${w.method === 'DELETE' ? 'removed' : 'kept'}`;
+    if (sub === 'prescriptions') return `${who}'s prescription ${w.method === 'DELETE' ? 'photo removed' : 'photo kept'}`;
     if (sub === 'details') return `${who} filled in their own details: ${(Array.isArray(b.fields) ? b.fields as string[] : []).map((f) => f.replace(/_/g, ' ')).join(', ') || 'nothing new'}`;
     if ((w.path || '').endsWith('/arrival')) return `${who}'s arrival recorded`;
-    if ((w.path || '').endsWith('/discharge')) return `${who}'s discharge recorded`;
+    if ((w.path || '').endsWith('/discharge')) return inWords(`${who}'s discharge recorded`);
     if ((w.path || '').endsWith('/follow-up')) return `${who}'s follow-up marked ${b.done ? 'done' : 'not done'}`;
     return what[sub] || `${who} changed`;
   }

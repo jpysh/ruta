@@ -246,10 +246,11 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const stillHere = who.kind === 'patient' ? await prisma.patientStay.findFirst({ where: { patient_id: who.id, end_date: { gt: new Date(`${today}T00:00:00.000Z`) } }, select: { id: true } }) : null;
   const anyStay = who.kind === 'patient' && !stillHere ? await prisma.patientStay.findFirst({ where: { patient_id: who.id }, select: { id: true } }) : null;
   const details = who.kind === 'patient' && (stillHere || !anyStay) ? await prisma.patient.findUnique({ where: { id: who.id }, select: DETAILS }) : null;
-  // What this person told the centre on the day shown, and whether anyone has seen it: said on the page, not only in a message that fades.
+  // What this person told the centre on the day shown (or today, when closing has turned the page to tomorrow),
+  // and whether anyone has seen it: said on the page, not only in a message that fades.
   const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, patient_id: null, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
     .map((i) => ({ kind: i.kind, note: i.kind === 'reading' ? i.note : null, appointment_id: i.appointment_id, seen: i.seen, clock: centreClock(settings?.timezone || 'Asia/Kolkata', i.created_at) }))
-    .filter((i) => i.clock.date === date).map(({ clock: c, ...i }) => ({ ...i, at: c.time }));
+    .filter((i) => i.clock.date === date || (closed && date === tomorrow && i.clock.date === today)).map(({ clock: c, ...i }) => ({ ...i, at: c.time }));
   res.json({
     who: { kind: who.kind, name: who.name },
     morning_check: await checksMornings(who, settings?.morning_check),

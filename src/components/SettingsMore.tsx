@@ -9,6 +9,7 @@ import { PRODUCT, PLANS, SALES_WHATSAPP } from "../../server/src/product";
 import { API_BASE } from "@/lib/apiBase";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import { Area, BottomSheet, ChangeLine, Empty, Foot, LineSelect, ListGroup, Row, SheetFoot, Switch, Tick, dayText, noteText, say, wide, Btn } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 export type Backups = { count: number; latest: { name: string; size: number; at: string } | null; /** None yet, and none expected yet: the app has only just started. */ due?: boolean };
 export type Trial = { ends_at: string | null; read_only: boolean; plan: string | null; paid_until: string | null };
@@ -16,7 +17,7 @@ export type Trial = { ends_at: string | null; read_only: boolean; plan: string |
 export const planHint = (t: Trial) => {
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   if (t.plan) return `${PLANS.find((p) => p.id === t.plan)?.name ?? t.plan}${t.paid_until ? `, paid until ${day(t.paid_until)}` : ""}${t.read_only ? " (overdue)" : ""}`;
-  if (!t.ends_at) return "Free trial: 30 days start with your first patient or printed sheet";
+  if (!t.ends_at) return inWords("Free trial: 30 days start with your first patient or printed sheet");
   if (t.read_only) return "Free trial ended: read-only, nothing deleted";
   const d = Math.ceil((Date.parse(t.ends_at) - Date.now()) / 86400000);
   return `Free trial: ${d} ${d === 1 ? "day" : "days"} left`;
@@ -88,7 +89,7 @@ export function BackupsSheet({ open, onOpenChange, backups }: { open: boolean; o
 }
 
 type Printed = { date: string; kind: string; printed_at: string };
-const KIND: Record<string, string> = { residents: "Patients", therapist: "Therapists", doctor: "Doctors", kitchen: "Kitchen", rooms: "Guest rooms" };
+const KIND: Record<string, string> = { residents: inWords("Patients"), therapist: inWords("Therapists"), doctor: "Doctors", kitchen: "Kitchen", rooms: "Guest rooms" };
 
 export function PrintedSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [printed, setPrinted] = useState<Printed[] | null>(null);
@@ -130,7 +131,7 @@ export function PrintedSheet({ open, onOpenChange }: { open: boolean; onOpenChan
   );
 }
 
-const KEEPS: [string, string][] = [["therapies", "Therapies"], ["rooms", "Rooms"], ["team", "Therapists, doctors and their leave"], ["events", "Classes, events and holidays"]];
+const KEEPS: [string, string][] = [["therapies", "Therapies"], ["rooms", "Rooms"], ["team", inWords("Therapists, doctors and their leave")], ["events", "Classes, events and holidays"]];
 
 /** Help and plan: report a problem, invite a centre, the plan, and the demo data only while it exists. */
 export function HelpSheet({ open, onOpenChange, centre, supportWhatsapp, trial, demo, admin, showFooter, setShowFooter, saveFooter }: {
@@ -155,18 +156,18 @@ export function HelpSheet({ open, onOpenChange, centre, supportWhatsapp, trial, 
 
   const clear = async () => {
     const going = KEEPS.filter(([k]) => !keep.includes(k)).map(([, t]) => t.toLowerCase());
-    if (!(await confirmSheet(`Delete the demo patients and bookings${going.length ? `, and ${going.join(", ")}` : ""}?\n\nYour account and centre settings are kept. This cannot be undone.`, "Delete"))) return;
+    if (!(await confirmSheet(inWords(`Delete the demo patients and bookings${going.length ? `, and ${going.join(", ")}` : ""}?\n\nYour account and centre settings are kept. This cannot be undone.`), "Delete"))) return;
     setWorking(true);
     try {
       const res = await fetch(`${API_BASE}/settings/clear-demo-data`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(data?.error || "Could not clear demo data"); return; }
-      toast.success(`Removed ${data.deleted?.patients ?? 0} patients and ${data.deleted?.appointments ?? 0} appointments`);
+      toast.success(inWords(`Removed ${data.deleted?.patients ?? 0} patients and ${data.deleted?.appointments ?? 0} appointments`));
       setTimeout(() => window.location.reload(), 900);
     } finally { setWorking(false); }
   };
   const reset = async () => {
-    if (!(await confirmSheet("Replace the demo data with a fresh four months starting today?\n\nAny changes made to demo patients and bookings are lost. Your account and centre settings are kept.", "Replace"))) return;
+    if (!(await confirmSheet(inWords("Replace the demo data with a fresh four months starting today?\n\nAny changes made to demo patients and bookings are lost. Your account and centre settings are kept."), "Replace"))) return;
     setWorking(true);
     try {
       const res = await fetch(`${API_BASE}/settings/reset-demo-data`, { method: "POST" });
@@ -200,9 +201,9 @@ export function HelpSheet({ open, onOpenChange, centre, supportWhatsapp, trial, 
           <Btn kind="primary" className="mt-3" onClick={saveFooter}>Save</Btn></> : null}
       </BottomSheet>
 
-      <BottomSheet open={demoOpen} onOpenChange={setDemoOpen} title="Demo data" note="Example patients, therapists, rooms and bookings so you could try the app. Clear it when you are ready to enter your centre's own; reset it to get four fresh months from today. Your account and settings are kept."
+      <BottomSheet open={demoOpen} onOpenChange={setDemoOpen} title="Demo data" note={inWords("Example patients, therapists, rooms and bookings so you could try the app. Clear it when you are ready to enter your centre's own; reset it to get four fresh months from today. Your account and settings are kept.")}
         foot={<SheetFoot busy={working} save={clear} label="Clear the demo data" tone="destructive" remove={reset} removeLabel="Reset it from today instead" />}>
-        <p className={`${noteText} mb-1`}>Keep when clearing. Patients and bookings always go; standard therapies can be brought back from the library.</p>
+        <p className={`${noteText} mb-1`}>{inWords("Keep when clearing. Patients and bookings always go; standard therapies can be brought back from the library.")}</p>
         {KEEPS.map(([k, t]) => <Tick key={k} label={say(t)} on={keep.includes(k)} set={(v) => setKeep(v ? [...keep, k] : keep.filter((x) => x !== k))} />)}
       </BottomSheet>
     </BottomSheet>

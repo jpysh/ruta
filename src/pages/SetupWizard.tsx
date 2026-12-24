@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { useTrial } from "@/lib/centreName";
+import { inWords, example } from '@/lib/words';
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 
@@ -111,7 +112,7 @@ const SetupWizard = () => {
       {step === 1 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
           {kinds.length ? <KindPick kinds={kinds} value={form.centre_kind} onChange={(k) => set("centre_kind", k)} note="Which therapies, diets and packages you start from." /> : null}
-          <Text label="Centre name" autoFocus value={form.centre_name} onChange={(e) => set("centre_name", e.target.value)} placeholder="e.g. Green Valley Ayurveda" note="Appears in the app and on the printed daily schedule." />
+          <Text label="Centre name" autoFocus value={form.centre_name} onChange={(e) => set("centre_name", e.target.value)} placeholder={`e.g. ${example("centre", "Green Valley Ayurveda")}`} note="Appears in the app and on the printed daily schedule." />
           <Area label="Address (optional)" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} />
           {next(trial ? 0 : -1, !!form.centre_name.trim())}
         </form>
@@ -124,7 +125,7 @@ const SetupWizard = () => {
             <TimeList label="Closes" value={form.closing_time} onChange={(t) => set("closing_time", t)} times={timesBetween("12:00", "23:30", 30)} after={form.opening_time} />
           </div>
           <Group label="Treatments can start every"><Seg options={[[15, "15 min"], [20, "20 min"], [30, "30 min"], [60, "60 min"]]} value={form.slot_minutes} onChange={(m) => set("slot_minutes", m)} /></Group>
-          <Group label="Working days" note="A centre with patients staying treats them every day, weekends included."><Days value={form.working_days} onChange={(v) => set("working_days", v)} /></Group>
+          <Group label="Working days" note={inWords("A centre with patients staying treats them every day, weekends included.")}><Days value={form.working_days} onChange={(v) => set("working_days", v)} /></Group>
           <Dropdown label="Timezone" value={form.timezone} onChange={(e) => set("timezone", e.target.value)} note={form.timezone === phoneZone ? `This phone is in ${phoneZone.replace(/_/g, " ")}. Change it if the centre is elsewhere.` : "The centre's, not this phone's."}>
             <ZoneOptions also={form.timezone} />
           </Dropdown>

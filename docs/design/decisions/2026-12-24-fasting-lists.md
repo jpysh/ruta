@@ -10,6 +10,7 @@ starting point the centre edits.
 
 ## Decided
 - **Facts:** guests have their own treatments, a doctor sees guests, and a morning check. All three change in Settings.
+- **Words:** Guest, Therapist, Departure.
 - **Lengths** are the published ones, rounded up to the app's quarter hours (20 becomes 30, 40 becomes 45). The packs, baths, affusion, enema and colon treatment have none we found and say "Example length".
 - **Diets:** Preparation and Fast have no days and go on until the doctor dates what follows. Building up has four example days, then the everyday diet; its description says a longer fast needs more.
 - **Starters and packages** never name a fast or its days, and hold no diet, colon treatment or enema. Choosing a course in the middle of a fast must not change what the guest is given.

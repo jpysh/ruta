@@ -7,6 +7,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
 import { HAPPENING, beforeConsultation, findConflict, loadDay, oncePerCourse, softWarnings, type Action, type Candidate, type Soft, type TreatmentLimits } from './appointmentGuard.js';
+import { inWords } from './words.js';
 
 export type Kind = 'time' | 'staff' | 'room' | 'therapy';
 /** `now` marks the treatment as it stands, listed first so the admin sees what they change from (#201). */
@@ -121,7 +122,7 @@ export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes:
   }
 
   // The list's first row: the treatment as it stands (#201).
-  if (kind === 'staff') out.push({ label: [a.staff_id, ...a.co_staff_ids].map((id) => nameOf(ctx.staff, id)).filter(Boolean).join(' and ') || 'No therapist', now: true, change: {} });
+  if (kind === 'staff') out.push({ label: [a.staff_id, ...a.co_staff_ids].map((id) => nameOf(ctx.staff, id)).filter(Boolean).join(' and ') || inWords('No therapist'), now: true, change: {} });
   if (kind === 'room') out.push({ label: nameOf(ctx.rooms, a.room_id) || 'No room', now: true, change: {} });
   if (kind === 'therapy') {
     const t = ctx.therapies.find((x) => x.id === a.therapy_id);
@@ -232,7 +233,7 @@ function whyNotThen(ctx: Ctx, day: Date, team: Ctx['staff'], base: Candidate, lo
   const both = starts.filter((t) => team.every((x) => inAt(x, t)));
   if (!both.length) return `No time ${part}: ${names} are not in together.`;
   const free = both.filter((t) => !findConflict({ ...base, start_time: hm(t), room_id: null, staff_id: null, co_staff_ids: [] }, ctx));
-  if (!free.length) return `No time ${part}: the patient is not free.`;
+  if (!free.length) return inWords(`No time ${part}: the patient is not free.`);
   if (!free.some((t) => !findConflict({ ...base, start_time: hm(t), room_id: null }, ctx))) return `No time ${part}: ${team.length > 1 ? `${names} are never free together` : `${names} is booked`}.`;
   return `No time ${part}: no room is free.`;
 }
@@ -437,7 +438,7 @@ function fewIn(ctx: Ctx, day: Date, therapy: Ctx['therapies'][number], patient: 
   });
   if (inThen.length >= needed) return null;
   const first = patient.name.split(' ')[0];
-  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? 'a therapist' : `${needed} therapists`}${gendered ? ` of ${first}'s gender` : ''}`;
+  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? inWords('a therapist') : inWords(`${needed} therapists`)}${gendered ? ` of ${first}'s gender` : ''}`;
   return `${therapy.name} needs ${who}, and ${inThen.length ? `only ${inThen.map((s) => s.name).join(' and ')} ${inThen.length === 1 ? 'is' : 'are'} in` : 'nobody who gives it is in'} that day.`;
 }
 
@@ -452,12 +453,12 @@ async function noTimeWhy(ctx: Ctx, day: Date, nowMinutes: number | null, therapy
     // The gender rule is the cause when, without it, there would be enough hands.
     if (gendered && able >= needed) {
       return { why: team, actions: [
-        { kind: 'add_staff', label: `Add a ${patient.gender === 'female' ? 'female' : 'male'} therapist`, gender: patient.gender, therapy_id: therapy.id },
+        { kind: 'add_staff', label: inWords(`Add a ${patient.gender === 'female' ? 'female' : 'male'} therapist`), gender: patient.gender, therapy_id: therapy.id },
         { kind: 'allow_any_gender', label: `Allow any gender for ${therapy.name.replace(/_/g, ' ')}`, therapy_id: therapy.id },
         other,
       ] };
     }
-    return { why: team, actions: [{ kind: 'add_staff', label: therapy.is_consultation ? 'Add a doctor' : 'Add a therapist', therapy_id: therapy.id }, other] };
+    return { why: team, actions: [{ kind: 'add_staff', label: therapy.is_consultation ? 'Add a doctor' : inWords('Add a therapist'), therapy_id: therapy.id }, other] };
   }
   // No room has everything the therapy needs: the cause, and the fix filled in (#544). A consultation needs a BP monitor and an examination bed, which a therapy room rarely has.
   const needs = therapy.required_amenities ?? [];
@@ -561,7 +562,7 @@ export async function whyNoTime(dayISO: string, pick: { patient_id: string; ther
   const needed = therapy.staff_required ?? 1;
   if (able >= needed) return undefined;
   // A consultation is given by a doctor (#460): naming a therapist sent the admin to add the wrong role.
-  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? 'a therapist' : `${needed} therapists together`}${sameGender ? ` of ${patient.name.split(' ')[0]}'s gender` : ''}`;
+  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? inWords('a therapist') : inWords(`${needed} therapists together`)}${sameGender ? ` of ${patient.name.split(' ')[0]}'s gender` : ''}`;
   return `${therapy.name} needs ${who}, and ${able === 0 ? 'nobody here gives it yet' : `only ${able} here ${able === 1 ? 'gives' : 'give'} it`}. Add one in Staff.`;
 }
 
@@ -623,6 +624,8 @@ export type WeekPlan = {
   consulted: boolean;
   /** Why a first plan does not start on the day of a consultation still ahead (#1461). */
   starts_why?: string;
+  /** Treatments already booked in these days, so a standard plan over them can say what stays (#1428). */
+  booked: { therapy_name: string; count: number }[];
   /** Therapies the doctor ruled out for this patient. */
   not_for: { therapy_id: string; why?: string }[];
 };
@@ -655,15 +658,17 @@ export function block(n: number, load: number[]): number[] {
  * where the guard allows, else the nearest free time. It covers the next seven
  * days, or with `days` up to 28 (#1428), never past the day before leaving; a
  * review stays every seventh day. `swaps` replaces a line's therapy; `only` keeps
- * just the ticked lines. Proposing and booking both call this, so the sheet never
+ * just the ticked lines; `fresh` leaves this week out, for a standard plan that takes
+ * its place mid-stay. Proposing and booking both call this, so the sheet never
  * shows what Book all would refuse.
  */
-export async function planNextWeek(patientId: string, reviewISO: string, prisma: PrismaClient, opts: { swaps?: Record<string, string>; only?: string[]; review?: boolean; sessions?: Record<string, number>; days?: number } = {}): Promise<WeekPlan | null> {
+export async function planNextWeek(patientId: string, reviewISO: string, prisma: PrismaClient, opts: { swaps?: Record<string, string>; only?: string[]; review?: boolean; sessions?: Record<string, number>; days?: number; fresh?: boolean } = {}): Promise<WeekPlan | null> {
   const review = new Date(`${reviewISO}T00:00:00.000Z`);
   const patient = await prisma.patient.findUnique({ where: { id: patientId } });
   if (!patient) return null;
   const length = Math.min(opts.days ?? 7, LONGEST_PLAN);
-  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: review }, end_date: { gte: review } } });
+  // Read from the day before arriving, for a centre with no consultation to start from, the plan is that stay's.
+  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: new Date(`${shift(reviewISO, 1)}T00:00:00.000Z`) }, end_date: { gte: review } }, orderBy: { start_date: 'asc' } });
   // The leaving day is left empty: patients go in the morning, and the card already marks it.
   const last = stay ? shift(isoOf(stay.end_date), -1) : reviewISO;
   let to = shift(reviewISO, length) < last ? shift(reviewISO, length) : last;
@@ -737,6 +742,8 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     e.dates.add(isoOf(a.scheduled_date));
     byTherapy.set(a.therapy_id, e);
   }
+  // A standard plan instead of this week: its counts decide, not this week's weekdays. What is booked already stays booked.
+  if (opts.fresh) byTherapy.clear();
   const consult = [...past].reverse().find((a) => a.Therapy?.is_consultation);
   type Pref = { staff_id: string | null; room_id: string | null };
   type Building = WeekLine & { _pref: Pref; _dates: string[]; /** Placed by a count, so a day can give way to another. */ _moves?: boolean };
@@ -755,7 +762,9 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const prep = Math.max(0, ...starting.filter((x) => x.t.before_purification).map((x) => x.n));
   const load = open.map(() => 0);
   for (const { id, t, n } of starting) {
-    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
+    // One they already have keeps its hour, therapist and room.
+    const usual = [...past].reverse().find((a) => a.therapy_id === t.id);
+    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: usual?.start_time ?? settings?.opening_time ?? '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: usual?.staff_id ?? null, room_id: usual?.room_id ?? null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
     else if (t.once_per_course) l._dates = open.length ? [open[Math.min(t.is_purification ? prep : 0, open.length - 1)]] : [];
@@ -809,7 +818,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
       if (a) l.sessions.push(sessionOn(d, a));
       else {
         const ruledOut = limits?.not_for?.find((n) => n.therapy_id === l.therapy_id);
-        l.missing.push({ date: d, why: ruledOut ? `Not for this patient${ruledOut.why ? `: ${ruledOut.why}` : ''}` : fewIn(ctx, day, therapies.find((x) => x.id === l.therapy_id)!, patient)?.replace(/\.$/, '') ?? 'No therapist or room is free that day' });
+        l.missing.push({ date: d, why: ruledOut ? inWords(`Not for this patient${ruledOut.why ? `: ${ruledOut.why}` : ''}`) : fewIn(ctx, day, therapies.find((x) => x.id === l.therapy_id)!, patient)?.replace(/\.$/, '') ?? inWords('No therapist or room is free that day') });
       }
     }
   }
@@ -828,7 +837,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     from: first, to, starts_why, brief: patient.doctor_plan ?? null,
     review: reviews.find((r) => r.date === reviewDates[0]) ?? null, review_missing: reviewsMissing.find((r) => r.date === reviewDates[0])?.why, reviews, reviews_missing: reviewsMissing,
     days_left: Math.max(0, Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1),
-    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], consulted: !!consult,
+    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], booked: [...new Set(ahead.map((a) => a.Therapy.name))].map((therapy_name) => ({ therapy_name, count: ahead.filter((a) => a.Therapy.name === therapy_name).length })), consulted: !!consult || settings?.doctor_sees_guests === false,
     lines: lines.map(({ _pref, _dates, _moves, ...l }) => ({ ...l, start_time: l.sessions[0]?.start_time || l.start_time, staff_name: l.sessions[0] ? nameOfStaff(l.sessions[0].staff_id, l.sessions[0].co_staff_ids) : nameOfStaff(_pref.staff_id || '', []) })),
   };
 }

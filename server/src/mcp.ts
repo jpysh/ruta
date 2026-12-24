@@ -7,6 +7,7 @@
  * Tools are grouped by what they act on, each with an `action`, so the list
  * stays short as later issues add writes (#120, #121, #124, #125).
  */
+import { centreKind } from './words.js';
 import { PRODUCT } from './product.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -350,7 +351,7 @@ export function buildServer() {
     { name: 'ayurcalm', version: '1.0.0' },
     {
       instructions:
-        `${PRODUCT} runs one residential Ayurveda centre. Dates are the centre's, never yours: ask centre/today first. ` +
+        `${PRODUCT} runs one residential ${centreKind() === 'ayurveda' ? 'Ayurveda' : 'wellness'} centre. Dates are the centre's, never yours: ask centre/today first. ` +
         'Repeat refusals and reasons to the admin as they are written. Names and ids always come back together; never invent an id.',
     },
   );

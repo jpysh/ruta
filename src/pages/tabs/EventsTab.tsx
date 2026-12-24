@@ -5,6 +5,7 @@ import { BottomSheet } from "@/components/BottomBar";
 import PageHead from "@/components/PageHead";
 import { DateRow, Days, dayText, Dropdown, Empty, ListGroup, plural, Row, Seg, SheetFoot, Text, TimeList, timesBetween, Group } from "@/components/kit";
 import { API_TOKEN, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
+import { inWords } from '@/lib/words';
 
 /**
  * Classes and events (#227): a list, and one labelled form for adding and
@@ -142,7 +143,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
           <option value="">No room (outdoors, the hall)</option>
           {roomsList.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </Dropdown>
-        <Group label="Patients" note="A treatment that would miss all of it is flagged on the day.">
+        <Group label={inWords("Patients")} note="A treatment that would miss all of it is flagged on the day.">
           <Seg options={[["all", "Everyone attends"], ["optional", "Optional"]]} value={form.is_optional ? "optional" : "all"} onChange={(v) => set({ is_optional: v === "optional" })} />
         </Group>
       </>) : null}

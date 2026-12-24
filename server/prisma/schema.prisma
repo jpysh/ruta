@@ -57,6 +57,7 @@ model Patient {
   Stays            PatientStay[]
   Photo            PatientPhoto?
   Face             PatientFace?
+  Prescriptions    PrescriptionPage[]
 }
 
 /// A photo of the guest's passport or ID, kept apart from the patient so no list loads it (#510).
@@ -73,6 +74,21 @@ model PatientFace {
   image      Bytes
   updated_at DateTime @default(now()) @updatedAt
   Patient    Patient  @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+}
+
+/// A page of the paper a doctor prescribed on, kept with the stay as proof (#1428). Admin only: never on a link, a sheet or a list.
+model PrescriptionPage {
+  id         String   @id @default(uuid())
+  patient_id String
+  /// The stay it was written for. No relation on purpose: "did not arrive" deletes a stay and its Undo makes it again under the same id, and the paper must still be there.
+  stay_id    String
+  /// A JPEG with its own data (place, phone, time) taken out; a PDF is stored as its pages.
+  image      Bytes
+  added_by   String
+  created_at DateTime @default(now())
+  Patient    Patient  @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+
+  @@index([patient_id])
 }
 
 model PatientStay {
@@ -477,6 +493,10 @@ model Settings {
   doctor_sees_guests       Boolean  @default(true)
   /// Someone checks every guest each morning: the list on their link and the doctor's (src/morningCheck.ts).
   morning_check            Boolean  @default(false)
+  // What the centre calls its patients, therapists and leaving: wording only (words.ts).
+  word_patient             String   @default("Patient")
+  word_therapist           String   @default("Therapist")
+  word_leaving             String   @default("Discharge")
   /// Product support for the people running this software (admins and staff).
   /// International format, no plus sign or leading zero (e.g. 420777558262).
   support_whatsapp         String?
