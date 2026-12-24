@@ -113,10 +113,12 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
   // Guests whose stay starts in the next week, nearest first.
   const soon = (inHouse || []).filter((p) => !stayOf(p)).map((p) => ({ p, s: p.Stays.filter((x) => x.start_date.slice(0, 10) > today).sort((x, y) => x.start_date.localeCompare(y.start_date))[0] })).filter((x) => x.s).sort((x, y) => x.s.start_date.localeCompare(y.s.start_date));
   const people = (inHouse || []).map((p) => ({ p, s: stayOf(p) })).filter((x) => x.s).sort((a, b) => byName(a.p, b.p));
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
   const groups: [string, typeof people][] = [
     ['Arriving today', people.filter((x) => x.s!.start_date.slice(0, 10) === today)],
     ['Leaving today', people.filter((x) => x.s!.end_date.slice(0, 10) === today && x.s!.start_date.slice(0, 10) !== today)],
-    ['Staying', people.filter((x) => x.s!.start_date.slice(0, 10) !== today && x.s!.end_date.slice(0, 10) !== today)],
+    ['Leaving tomorrow', people.filter((x) => x.s!.end_date.slice(0, 10) === tomorrow && x.s!.start_date.slice(0, 10) !== today)],
+    ['Staying', people.filter((x) => x.s!.start_date.slice(0, 10) !== today && x.s!.end_date.slice(0, 10) !== today && x.s!.end_date.slice(0, 10) !== tomorrow)],
   ];
   // A flag only when something needs doing: the first thing the rules found, in its own words.
   const flagOf = (id: string | number) => [...needs.filter((i) => i.patient_id === String(id)).map((i) => i.what), away(String(id))].filter(Boolean).join(' · ') || undefined;
