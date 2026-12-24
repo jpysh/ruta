@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
+import { nextConsultations } from '../cardChoices.js';
+import { autoSchedule } from '../scheduler.js';
 import { wipeDemo, makeItMine, EXAMPLE_ADDRESS, exampleLogo } from '../demoData.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
@@ -118,7 +120,7 @@ async function main() {
         centre_name: 'Mine Test Centre',
         team: [{ name: 'Dr Asha', gender: 'female', doctor: true }, { name: 'Ravi', gender: 'male', doctor: false }, { name: 'Lata', gender: 'female', doctor: false }],
         rooms: [{ id: rooms[0].id, name: 'Lotus' }, { id: rooms[1].id, name: rooms[1].name }], consult_room: 'OPD',
-        therapy_ids: therapies.slice(0, 3).map((t) => t.id), new_therapies: ['Kati Basti'],
+        therapy_ids: therapies.slice(0, 3).map((t) => t.id), new_therapies: ['Kati Basti'], opening_time: '07:00', closing_time: '19:00',
       });
       assert.equal(await tx.patient.count(), 0, 'Make it mine kept the example residents');
       assert.deepEqual((await tx.staff.findMany({ orderBy: { name: 'asc' } })).map((s) => `${s.name} ${s.role}`), ['Dr Asha doctor', 'Lata therapist', 'Ravi therapist']);
@@ -131,6 +133,15 @@ async function main() {
       assert.deepEqual([...(ravi?.specializations ?? [])].sort(), active.filter((t) => !t.is_consultation).map((t) => t.id).sort(), 'A new therapist cannot give the ticked and pasted therapies');
       const s = await tx.settings.findUnique({ where: { id: 'singleton' } });
       assert.equal(s?.demo_data, false); assert.equal(s?.setup_complete, true); assert.equal(s?.centre_name, 'Mine Test Centre');
+      assert.deepEqual([s?.opening_time, s?.closing_time], ['07:00', '19:00'], 'The hours asked for in setup were not kept (#1418)');
+      // Hours asked for are hours offered: staff and rooms with none of their own keep the centre's, not 09:00 to 18:00.
+      const client = tx as unknown as typeof prisma;
+      assert.equal((await nextConsultations('2030-01-16', null, client))[0]?.start_time, '07:00', 'A centre open at 07:00 is not offered a consultation then (#1418)');
+      const early = await tx.patient.create({ data: { name: 'Early Test', gender: 'male', Stays: { create: { start_date: new Date('2030-01-16'), end_date: new Date('2030-01-20'), duration_days: 5 } } } });
+      const planned = await autoSchedule({ patient_id: early.id, therapy_id: active.find((t) => t.name === 'Kati Basti')!.id, total_sessions: 1, start_date: '2030-01-16', end_date: '2030-01-20', preferred_time_range: { start: '07:00', end: '08:30' }, now: '2030-01-01T00:00:00.000Z', preview_only: true }, client) as { success: boolean };
+      assert.equal(planned.success, true, `The planner has no time before 09:00 in a centre open at 07:00: ${JSON.stringify(planned)}`);
+      assert.deepEqual((await tx.therapyRoom.findMany({ where: { is_active: true } })).map((r) => r.weekly_schedule).filter((w) => Object.keys(w as object).length), [], "A kept room still has the example's hours (#1418)");
+      assert.equal(await tx.accommodationType.count({ where: { name: { in: ['Trishul House', 'Nanda House'] }, notes: { startsWith: 'Example' } } }), 0, "The example's house names stayed (#1418)");
       assert.deepEqual([s?.address, s?.logo], [null, null], "The new centre kept the example's address or logo (#1412)");
       assert.equal(await tx.timeOff.count({ where: { entity_type: 'room' } }), 0, 'A kept room is still out of use from the example (#1412)');
       throw ROLLBACK;

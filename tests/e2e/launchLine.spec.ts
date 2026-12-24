@@ -72,7 +72,7 @@ test("@smoke a therapist's leave is recorded from the menu", async ({ page, requ
   await sheet.getByRole('button', { name: 'Some days', exact: true }).click();
   await sheet.locator('input[type=date]').first().fill('2030-03-06');
   await sheet.locator('input[type=date]').nth(1).fill('2030-03-06');
-  await sheet.getByRole('button', { name: 'Save, fix later' }).click();
+  await sheet.getByRole('button', { name: /^Save(, fix later)?$/ }).click();
   const res = await made;
   expect(res.ok(), await res.text()).toBeTruthy();
   const { id } = await res.json();

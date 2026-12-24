@@ -129,7 +129,9 @@ async function main() {
     assert.equal(rest.count, 11);
     await undo(rest.ids);
 
-    // Eleven of the twelve open days: the one with no therapist gives way to the one left over.
+    // Eleven of the twelve open days: the one with no therapist gives way to the one left over, and the sheet is told before booking.
+    const told = await call('GET', `/patients/${long}/next-week?date=${REVIEW}&days=14&review=false&start=${shiro.id}:11`);
+    assert.deepEqual(told.lines[0].moved, [{ from: day(9), to: day(14) }]);
     const moved = await call('POST', `/patients/${long}/next-week`, { ...body, lines: [line(shiro, 11)] });
     assert.deepEqual(await of(long, shiro.id), upTo(14).filter((d) => ![4, 6, 9].map(day).includes(d)));
     await undo(moved.ids);
@@ -151,7 +153,7 @@ async function main() {
     const before = await segments();
     const sheet = await call('GET', `/patients/${ate}/next-week?date=${REVIEW}&days=14`);
     assert.equal(sheet.prescriber_id, doc.id, 'the doctor they last saw is offered');
-    assert.deepEqual(sheet.diet, { now: 'General sattvic plan', purification: false, food_limits: 'No dairy' });
+    assert.deepEqual(sheet.diet, { from: day(1), now: 'General sattvic plan', purification: false, food_limits: 'No dairy' });
     const order = { date: REVIEW, days: 14, name: 'Weight', diet_template_id: weightDiet.id, prescriber_id: doc.id, lines: [line(abhy, 14)] };
     const booked = await call('POST', `/patients/${ate}/next-week`, order);
     assert.equal(booked.diet, weightDiet.name);
@@ -176,6 +178,15 @@ async function main() {
     assert.deepEqual([keeps.diet, keeps.diet_kept], [null, true]);
     assert.deepEqual(await segments(), held);
     await call('POST', `/patients/${ate}/next-week/undo`, { undo_id: keeps.undo_id });
+
+    // No diet on the day the plan is made: it starts that day, never before they arrive, so the arrival day has meals (#1445).
+    const fresh = await guest('Fresh', 20);
+    const eats = async () => (await prisma.dietPlanSegment.findMany({ where: { patient_id: fresh } })).map((g) => [g.template_id, g.start_date.toISOString().slice(0, 10), g.end_date.toISOString().slice(0, 10)]);
+    assert.equal((await call('GET', `/patients/${fresh}/next-week?date=${REVIEW}&days=14`)).diet.from, REVIEW);
+    const first = await call('POST', `/patients/${fresh}/next-week`, order);
+    assert.deepEqual(await eats(), [[weightDiet.id, REVIEW, day(20)]], 'from the arrival day to the leaving day');
+    await call('POST', `/patients/${fresh}/next-week/undo`, { undo_id: first.undo_id });
+    assert.deepEqual(await eats(), [], 'Undo leaves them with no diet again');
 
     console.log('PASS stayPlan');
   } finally {

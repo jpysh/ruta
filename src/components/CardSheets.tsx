@@ -612,18 +612,23 @@ export function DischargeSheet({ patient, stay, onClose, openField, write, print
 
 /* ------------------------------ Story 14: plan next week (#354) ------------------------------ */
 
-type WeekLine = { from_therapy_id: string; therapy_id: string; therapy_name: string; start_time: string; staff_name: string; sessions: { date: string }[]; missing: { date: string; why: string }[]; skipped?: { date: string; why: string }[] };
+type WeekLine = { from_therapy_id: string; therapy_id: string; therapy_name: string; start_time: string; staff_name: string; sessions: { date: string }[]; missing: { date: string; why: string }[]; skipped?: { date: string; why: string }[]; moved?: { from: string; to: string }[] };
 type NamedDay = { date: string; why: string };
 type Starter = { name: string; days: number; diet_template_id: string | null; example?: boolean; lines: { therapy_id: string; sessions: number }[]; blocked?: string[] };
 type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[]; review: { date: string; start_time: string; staff_name: string } | null; review_missing?: string;
   reviews: { date: string; start_time: string; staff_name: string }[]; reviews_missing: (NamedDay & { therapy_id: string })[];
   consulted: boolean; days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
-  doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { now: string | null; purification: boolean; food_limits: string | null };
+  doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { from: string; now: string | null; purification: boolean; food_limits: string | null };
 };
 type Gap = NamedDay & { therapy_id: string; name: string };
-const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { now: null, purification: false, food_limits: null } };
+const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { from: "", now: null, purification: false, food_limits: null } };
 const LENGTHS = [7, 14, 21, 28];
+/** "3 sessions moved to Sat 1, Sun 2 and Mon 3 Jan: those days had no free time". */
+const movedLine = (moved: { to: string }[]) => {
+  const to = moved.map((m) => m.to).sort().map(dayText);
+  return `${plural(to.length, "session")} moved to ${to.length > 1 ? `${to.slice(0, -1).join(", ")} and ` : ""}${to[to.length - 1]}: ${to.length > 1 ? "those days" : "that day"} had no free time`;
+};
 /** Days with the same reason on one line: "Sun 9, Sun 16 Jun: the centre is closed on Sundays". */
 const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${/^(The|A|No|Not|Given|Away)\b/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}`);
 
@@ -684,6 +689,17 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const isOnce = (id: string) => !!therapies.find((t) => t.id === id)?.once_per_course;
   const sessionsOf = (id: string) => (isOnce(id) ? Math.min(1, openDays) : Math.min(counts[id] || openDays, openDays));
   const long = days > 7;
+  // Where Book all would put a first plan: the server places it, and only the moves are said (#1441).
+  const startKey = startIds.filter((id) => sessionsOf(id)).map((id) => `${id}:${sessionsOf(id)}`).join(",");
+  const [moves, setMoves] = useState<{ key: string; lines: WeekLine[] }>({ key: "", lines: [] });
+  const movesKey = patient && startKey ? `${patient.id}/next-week?date=${review}&days=${days}&review=${withReview}&start=${startKey}` : "";
+  useEffect(() => {
+    if (!movesKey) return;
+    let gone = false;
+    fetchJsonWithTimeout<WeekPlan>(`${API_BASE}/patients/${movesKey}`).then((p) => { if (!gone) setMoves({ key: movesKey, lines: p.lines }); }).catch(() => {});
+    return () => { gone = true; };
+  }, [movesKey]);
+  const movedOf = (id: string) => { const m = moves.key === movesKey ? moves.lines.find((l) => l.from_therapy_id === id)?.moved : undefined; return m?.length ? movedLine(m) : undefined; };
   // What the sheet already names as left out of a longer plan; a swapped line has not been placed yet, so nothing of it is known.
   const shownGaps: Gap[] = long && !starting ? ticked.filter((l) => !swaps[l.from_therapy_id]).flatMap((l) => l.missing.map((m) => ({ ...m, therapy_id: l.therapy_id, name: l.therapy_name }))) : [];
   const reviewGaps: Gap[] = long && withReview && plan ? plan.reviews_missing.map((m) => ({ ...m, name: "Review" })) : [];
@@ -800,7 +816,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
           <ListGroup title="Prescription">
             {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
             {plan.diet.purification ? <TextRow label="Diet">Their purification diet stays as it is.</TextRow>
-              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
+              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.diet.from || plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
             {diet && plan.diet.food_limits ? <TextRow label="Food limits still come first">{plan.diet.food_limits}</TextRow> : null}
             {doctor ? <TextRow label="Kept in the doctor's plan" faint>Prescribed by {doctor.name}, entered by you. The doctor sees it on their round.</TextRow> : null}
           </ListGroup>
@@ -820,7 +836,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
             );
           }) : therapies.length ? <>
             {listed.map((t) => ruledOut(t.id) ? <Row key={t.id} faint title={t.name} facts={`The doctor ruled it out${ruledOut(t.id)!.why ? `: ${ruledOut(t.id)!.why}` : ""}`} /> : (
-              <SwitchRow key={t.id} title={t.name} on={!!starts[t.id]} set={(v) => setStarts({ ...starts, [t.id]: v })} facts={starts[t.id] ? (t.once_per_course ? "Once a stay" : `${sessionsOf(t.id)} of ${plural(openDays, "day")}`) : undefined}>
+              <SwitchRow key={t.id} title={t.name} on={!!starts[t.id]} set={(v) => setStarts({ ...starts, [t.id]: v })} facts={starts[t.id] ? (t.once_per_course ? "Once a stay" : `${sessionsOf(t.id)} of ${plural(openDays, "day")}`) : undefined} flag={starts[t.id] ? movedOf(t.id) : undefined}>
                 {starts[t.id] && openDays > 1 && !t.once_per_course ? <ChangeLine label="Sessions" value={`${sessionsOf(t.id)} of ${openDays} days`} select={<LineSelect label={`Sessions of ${t.name}`} value={String(sessionsOf(t.id))} onChange={(v) => setCounts({ ...counts, [t.id]: Number(v) })} free={dayChoices} />} /> : null}
               </SwitchRow>
             ))}

@@ -595,6 +595,9 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
       if (e instanceof Error && e.name === 'Error' && e.message) toast.error(e.message);
     }
   };
+  // Two people may share a name, so it is said, never refused (#1418).
+  const sameName = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
+  const namesake = newPatient.name.trim() ? patients.find((x) => sameName(x.name) === sameName(newPatient.name)) : undefined;
   const saveNewPatient = async () => {
     const n = newPatient;
     // A companion is not booked one, so the message must not say so either.
@@ -739,7 +742,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
 
       <ResidentsFromSheet open={fromSheet} onClose={() => setFromSheet(false)} onAdded={(created) => setPatients((prev) => [...prev, ...created.map((c) => toRow(c as Parameters<typeof toRow>[0]))])} onUndone={(ids) => setPatients((prev) => prev.filter((x) => !ids.includes(String(x.id))))} />
       <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title="New patient" note="Only name and gender are needed. Everything else can wait."
-        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob) || !birthOk(newPatient.passportUntil) || passportSays === 'reading'} onClick={saveNewPatient}>{passportSays === "reading" ? "Reading the passport…" : !newPatient.name.trim() ? "Type a name first" : !newPatient.gender ? "Choose a gender first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : !birthOk(newPatient.passportUntil) ? "Finish the passport's date first" : "Add patient"}</Btn>
+        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob) || !birthOk(newPatient.passportUntil) || passportSays === 'reading'} onClick={saveNewPatient}>{passportSays === "reading" ? "Reading the passport…" : !newPatient.name.trim() ? "Type a name first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !newPatient.gender ? "Choose a gender first" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : !birthOk(newPatient.passportUntil) ? "Finish the passport's date first" : "Add patient"}</Btn>
           {typed(newPatient) ? <Btn kind="destructive" onClick={() => { doneWithNew(); setShowAddPatient(false); }}>Discard</Btn> : null}</div>}>
         {inline ? null : <Btn kind="quiet" inline className="-ml-1" onClick={() => { setShowAddPatient(false); setFromSheet(true); }}>Many at once? A list, message or Excel ›</Btn>}
         {/* The passport first (#1426): it fills the fields under it, and nothing is saved until Add. */}
@@ -753,7 +756,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
           {newPatient.photo ? <Switch label="Keep the photo" note="With the patient, for Form C. Only you see it." on={newPatient.keepPhoto} set={(keepPhoto) => setNewPatient({ ...newPatient, keepPhoto })} /> : null}
         </Group>
         {/* A long name wraps rather than scrolling out of sight; a pasted line break becomes a space (#1132). */}
-        <Area label="Name" className="resize-none" {...properNoun} rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
+        <Area label="Name" className="resize-none" {...properNoun} rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : namesake ? `There is already a ${namesake.name}${namesake.actualStart ? `, ${stayRange({ start_date: namesake.actualStart, end_date: namesake.actualEnd })}` : ""}. Add this one only if it is someone else.` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
         {/* Nothing chosen to start with (#283): a list that opened on Male made every resident one until corrected. */}
         <Group label="Gender" note={newPatient.name.trim() && !newPatient.gender ? "Choose one to add them." : undefined}>
           <Seg options={[["Female", "Female"], ["Male", "Male"], ["Other", "Other"]]} value={newPatient.gender} onChange={(gender) => setNewPatient({ ...newPatient, gender })} />

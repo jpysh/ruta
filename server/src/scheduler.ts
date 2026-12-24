@@ -14,7 +14,7 @@ const inputSchema = z.object({
   preview_only: z.boolean().optional(),
   preferred_room_id: z.string().uuid().optional(),
   preferred_staff_id: z.string().uuid().optional(),
-  max_ms: z.number().int().positive().optional(),
+  max_ms: z.number().int().positive().max(10_000).optional(),
   now: z.string().optional(),
 });
 
@@ -108,7 +108,8 @@ export async function autoSchedule(raw: unknown, prisma: PrismaClient) {
   const preferredDays = input.preferred_days.length > 0 ? input.preferred_days : ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
   const reqStart = input.preferred_time_range.start;
   const reqEnd = input.preferred_time_range.end;
-  const defaultDay = { start: '09:00', end: '18:00' } as const;
+  // Someone with no hours of their own works the centre's (#1418), as the guard has it.
+  const defaultDay = { start: settings?.opening_time || '09:00', end: settings?.closing_time || '18:00' };
   const staffDay = (sched: unknown, wd: Weekday) => (sched && Object.keys(sched as object).length ? getDay(sched, wd) : defaultDay);
 
   const appointments: Appointment[] = [];

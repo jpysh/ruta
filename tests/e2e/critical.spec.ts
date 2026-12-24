@@ -77,7 +77,7 @@ test('@smoke admin signs in with Enter and every tab shows its content', async (
     ['Therapies', 'Therapies'],
     ['Diet plans', 'Plans'],
     ['Availability', 'Centre closed days'],
-    ['Events', 'Events'],
+    ['Events', 'Classes and events'],
     ['Patients', 'in house'],
     ['Settings', 'Centre and letterhead'],
     // The day the app opens on may be one of the centre's closed days (Dussehra, 20 Oct 2026).
@@ -460,7 +460,7 @@ test('leave for a day ahead is marked from Team, and a whole day carries no hour
   await sheet.getByLabel('Until', { exact: true }).fill('2030-03-05');
   const [req] = await Promise.all([
     page.waitForRequest((r) => r.url().endsWith('/timeoff') && r.method() === 'POST'),
-    sheet.getByRole('button', { name: 'Save, fix later' }).click(),
+    sheet.getByRole('button', { name: /^Save(, fix later)?$/ }).click(),
   ]);
   const body = req.postDataJSON();
   // Whole-day leave used to be saved as 09:00–18:00, leaving 07:00 yoga and 18:30 treatments on.

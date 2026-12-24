@@ -25,13 +25,17 @@ test('a whole stay is booked from a starter in four taps, and one Undo takes it 
     await sheet.getByRole('button', { name: 'Whole stay', exact: true }).click();
     await sheet.getByRole('button', { name: /^Gentle detox, 13 days/ }).click();
     await expect(sheet.getByRole('combobox', { name: 'Diet' })).not.toHaveValue('');
-    await sheet.getByRole('button', { name: /^Book all \d+/ }).click();
+    const all = sheet.getByRole('button', { name: /^Book all \d+/ });
+    let said = await all.innerText();
+    await all.click();
     // A full seeded day is named with its reason, and the rest is one tap more.
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: /^Booked \d+ treatments/ });
     const others = sheet.getByRole('button', { name: /^Book the other \d+/ });
     await expect(toast.or(others)).toBeVisible({ timeout: 15000 });
-    if (await others.isVisible()) { await expect(sheet.getByText(/^Nothing is booked yet/)).toBeVisible(); await others.click(); }
+    if (await others.isVisible()) { await expect(sheet.getByText(/^Nothing is booked yet/)).toBeVisible(); said = await others.innerText(); await others.click(); }
     await expect(toast).toContainText('on General sattvic plan', { timeout: 15000 });
+    // The button's number is the toast's (#1418): the review is counted in both.
+    await expect(toast).toContainText(`Booked ${said.match(/\d+/)![0]} treatments`);
     expect(await booked()).toBeGreaterThan(before + 15);
     expect(await diet()).not.toBe(dietBefore);
     await toast.getByRole('button', { name: 'Undo' }).click();

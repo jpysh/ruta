@@ -1,9 +1,9 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Area, Btn, FullPage, Group, Seg, Text, Tick, noteText, plural } from "@/components/kit";
+import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, plural, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
-import { FromFile, ResidentRows, checkResidents, type Resident } from "@/components/ResidentImport";
+import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
 
 type Sex = "" | "female" | "male";
 type Named = { name: string; gender: Sex };
@@ -36,7 +36,7 @@ function WhoIs({ people, set }: { people: Named[]; set: Dispatch<SetStateAction<
 /**
  * Make it mine (#729): three steps from the example centre to tomorrow's day.
  * The team, the rooms and therapies they give, and tomorrow's residents, each
- * booked a consultation. Hours, prices and the rest stay as the example has
+ * booked a consultation. Prices and the rest stay as the example has
  * them and are changed in Settings when the centre wants.
  */
 export default function MakeItMine() {
@@ -45,6 +45,9 @@ export default function MakeItMine() {
   const [busy, setBusy] = useState(false);
   const [centre, setCentre] = useState("");
   const [tz, setTz] = useState("Asia/Kolkata");
+  // Asked, not assumed: treatments are only offered inside these (#1418).
+  const [opens, setOpens] = useState("09:00");
+  const [closes, setCloses] = useState("20:00");
   const [whatsapp, setWhatsapp] = useState("");
   const [doctorsText, setDoctorsText] = useState("");
   const [therapistsText, setTherapistsText] = useState("");
@@ -60,7 +63,7 @@ export default function MakeItMine() {
   const [sheet, setSheet] = useState<Resident[]>([]);
   const readResidents = async (text: string, file = false) => {
     setResidentsText(text);
-    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(await checkResidents(text)); } else { setSheet([]); setResidents(names(text, residents, false)); }
+    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(redFirst(await checkResidents(text))); } else { setSheet([]); setResidents(names(text, residents, false)); }
   };
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export default function MakeItMine() {
       // The example's own name is not the centre's; a trial's sign-up already gave the real one.
       if (s?.centre_name && s.centre_name !== "Himalaya Ayurveda Retreat") setCentre(s.centre_name);
       if (s?.timezone) setTz(s.timezone);
+      if (s?.opening_time && s?.closing_time) { setOpens(s.opening_time); setCloses(s.closing_time); }
       setWhatsapp(s?.support_whatsapp || "");
     }).catch(() => {});
     // The consultation room is asked for on its own (#1147), so the treatment rooms leave out any a consultation fits.
@@ -97,7 +101,7 @@ export default function MakeItMine() {
       const res = await fetch(`${API_BASE}/settings/make-it-mine`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          centre_name: centre.trim(), team,
+          centre_name: centre.trim(), team, opening_time: opens, closing_time: closes,
           rooms: rooms.filter((r) => r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
           consult_room: opd.trim(),
           therapy_ids: kept.map((t) => t.id), new_therapies: fresh,
@@ -139,12 +143,16 @@ export default function MakeItMine() {
   const TITLES = ["", "Who works here?", "Your rooms and therapies", "Who arrives tomorrow?"];
 
   return (
-    <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; hours and the rest are in Settings.`}>
+    <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; the rest is in Settings.`}>
       {step === 1 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
           {/* The link's padding makes it 44 high to a thumb without spacing out the sentence's lines. */}
           {whatsapp ? <p className={`mt-3 ${noteText}`}>Rather we set it up? <a className="py-3.5 font-semibold underline" href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>Send us your list on WhatsApp</a>, free during the trial.</p> : null}
           <Text label="Centre name" value={centre} onChange={(e) => setCentre(e.target.value)} note="On the app and the printed day sheet." />
+          <div className={pair}>
+            <TimeList label="Opens" value={opens} onChange={(t) => { setOpens(t); if (closes <= t) setCloses("23:30"); }} times={timesBetween("04:00", "14:00", 30)} />
+            <TimeList label="Closes" value={closes} onChange={setCloses} times={timesBetween("12:00", "23:30", 30)} after={opens} />
+          </div>
           <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note="They see each new patient first."
             onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
           <WhoIs people={doctors} set={setDoctors} />

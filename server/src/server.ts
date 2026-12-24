@@ -2111,19 +2111,23 @@ app.get('/appointments/therapies', async (req: Request, res: Response) => {
 // Story 14 (#354): next week, proposed from this week. Book all books every line or none, so the week is never half planned.
 app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   // `days`: 7, or up to 28 for the whole stay (#1428); never past the day before leaving.
-  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7) }).parse(req.query);
-  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days });
+  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7),
+    // A first plan as ticked, `therapy:sessions` in the sheet's order, to show where Book all would put it (#1441).
+    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true') }).parse(req.query);
+  const start = q.start?.split(',').map((x) => x.split(':'));
+  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
+  const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
   const [doctors, seen, who, diet] = await Promise.all([
     prisma.staff.findMany({ where: { role: 'doctor', is_active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.appointment.findFirst({ where: { patient_id: id, scheduled_date: { lte: new Date(`${q.date}T00:00:00.000Z`) }, ...HAPPENING, Therapy: { is_consultation: true } }, orderBy: { scheduled_date: 'desc' }, select: { staff_id: true } }),
     prisma.patient.findUnique({ where: { id }, select: { food_limits: true } }),
-    planDiet(id, plan.from, null, prisma),
+    planDiet(id, plan.from, today, null, prisma),
   ]);
   const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
-  res.json({ ...plan, doctors, prescriber_id, diet: { now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
+  res.json({ ...plan, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
@@ -2164,7 +2168,8 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const ids = rows.map(() => randomUUID());
   const template = b.diet_template_id ? await prisma.dietTemplate.findUnique({ where: { id: b.diet_template_id } }) : null;
   if (b.diet_template_id && !template) { res.status(400).json({ message: 'Nothing was booked: that diet plan no longer exists.' }); return; }
-  const diet = await planDiet(id, plan.from, template?.id ?? null, prisma);
+  const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
+  const diet = await planDiet(id, plan.from, today, template?.id ?? null, prisma);
   const dieted = !!diet.writes.length;
   const doctor = b.prescriber_id ? await prisma.staff.findFirst({ where: { id: b.prescriber_id, role: 'doctor' } }) : null;
   if (b.prescriber_id && !doctor) { res.status(400).json({ message: 'Nothing was booked: that doctor is no longer here.' }); return; }
