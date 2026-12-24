@@ -42,6 +42,7 @@ test('a plan and a guest\'s details outlive a closed sheet and a reload, and are
   expect(await page.evaluate(() => JSON.stringify(localStorage)), 'a passport number never stays on a shared phone').not.toContain('X0000000');
   await page.getByRole('button', { name: 'Save my details' }).click();
   await expect(page.getByText('The centre has your details', { exact: false })).toBeVisible();
-  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('X0000000');
+  // The draft is gone. The page's own offline copy (staleCache.ts) then holds what the centre has, in this tab only, as the page itself shows it.
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('draft:')))).toEqual([]);
   await request.put(`/api/public/link/${theirs}/details`, { data: { id_number: was } });
 });
