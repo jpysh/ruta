@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BottomSheet, saveError, deleteAll, Btn, Callout, ChangeLine, Consequence, EntryRow, Area, Empty, Group, LineDate, LineSelect, ListGroup, Loading, Picker, Row, SearchField, SheetFoot, Seg, Tag, TwoFoot, WhoPicker, dayText, say, undoBatch, refusalHelp, HelpLink } from "@/components/kit";
+import type { Fixed } from "@/components/NewDay";
 import { API_BASE } from "@/lib/apiBase";
 import { StaySheet, type StayTarget } from "@/components/CardSheets";
 import { VITALS } from "@/components/SetupSheets";
@@ -58,6 +59,8 @@ type Props = {
   therapyNameById: Record<string, string>;
   refresh: () => Promise<void>;
   /** Not in from now, and out of use from now: the same actions as the day's headings. */
+  /** Says what a fix did, and whose day it changed (#1427). */
+  tell: (f: Fixed) => Promise<void>;
   staffNotIn: (staffId: string, name: string) => Promise<void>;
   roomOut: (roomId: string, name: string) => Promise<void>;
   /** Set when opened from search: go to the treatment's day. */
@@ -68,7 +71,7 @@ type Props = {
   problem?: { what: string; short: string; blocking: boolean; fixes: { label: string; move: Record<string, unknown> }[] } | null;
 };
 
-export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem }: Props) {
+export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem, tell }: Props) {
   const [page, setPage] = useState<Page>("card");
   const [choices, setChoices] = useState<Choice[] | null>(null);
   /** Of two therapists, the one being replaced (#873); null lists the two. */
@@ -149,7 +152,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
       if (!res.ok) { toast.error(body.message || "The day changed; open the card again for a new answer."); return; }
       onClose();
       await refresh();
-      toast(`${first}: ${f.label}`, { duration: 8000, action: body.batch_id ? { label: "Undo", onClick: () => { void undoBatch(body.batch_id, refresh); } } : undefined });
+      await tell({ text: `${first}: ${f.label}`, duration: 8000, batches: body.batch_id ? [body.batch_id] : [], undo: body.batch_id ? () => undoBatch(body.batch_id, refresh) : undefined });
     } finally {
       setBusy(false);
     }

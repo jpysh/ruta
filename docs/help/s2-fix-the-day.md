@@ -6,7 +6,7 @@
 1. ☰ Menu → **Availability**, then tap ＋.
 2. Tick the therapist and tap **Next**. Choose **From now**, **Part of a day** or **Some days**. The app says how many treatments are affected.
 3. Tap **Save and fix the day**. **The plan** shows who takes each treatment, and when.
-4. Tap **Accept the plan**. Or tap **Save, fix later** at step 3 to record it now and decide later.
+4. Tap **Accept the plan**. **Send the new day** then lists each therapist whose day changed: tap a name to open WhatsApp with their link, and send it yourself. Anyone still without a therapist is named there, with the reason. Or tap **Save, fix later** at step 3 to record it now and decide later.
 
 **Quicker, from the day:** tap one of their treatments → **Something wrong?** → **… is on leave**.
 
