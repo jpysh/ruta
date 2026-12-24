@@ -22,8 +22,8 @@ test('Undo over another phone\'s change says so and offers Undo anyway', async (
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^\d\d:\d\d/ }).filter({ hasNotText: "didn't come" }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: /^Something wrong/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /didn't come$/ }).click();
-  await page.locator('[data-sonner-toast]').filter({ hasText: "didn't come" }).getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /wants to cancel$/ }).click();
+  await page.locator('[data-sonner-toast]').filter({ hasText: 'cancelled' }).getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText('It was changed since, on another phone or link.')).toBeVisible();
   expect(sent[1].if_unchanged_since).toBe('2030-01-01T10:00:00.000Z');
   await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo anyway' }).click();

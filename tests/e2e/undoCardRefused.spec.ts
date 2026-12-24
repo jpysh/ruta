@@ -20,7 +20,7 @@ test('a refused Undo on the treatment card says why', async ({ page, request }) 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^\d\d:\d\d/ }).filter({ hasNotText: "didn't come" }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: /^Something wrong/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /didn't come$/ }).click();
-  await page.locator('[data-sonner-toast]').filter({ hasText: "didn't come" }).getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /wants to cancel$/ }).click();
+  await page.locator('[data-sonner-toast]').filter({ hasText: 'cancelled' }).getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText('Undo refused here')).toBeVisible();
 });
