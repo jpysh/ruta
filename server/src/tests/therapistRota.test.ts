@@ -170,6 +170,13 @@ console.log('therapistRota: ok');
   assert.equal(rows[0].cells[at10][0].text, 'NO THERAPIST · Abhyanga 60m · Sarah Smith · Room 1');
 }
 
+// A partner who is off is marked on the line of the one still in (walk of 24 Dec 2026).
+{
+  const { rows } = buildRota({ ...base, appts: [{ staff_id: 's3', co_staff_ids: ['s2'], patient_id: 'p1', therapy_id: 't1', room_id: null, start_time: '10:00', duration_minutes: 60 }], timeOff: [off({ entity_id: 's2', date: day, description: 'Leave' })] });
+  const priya = rows.find((r) => r.name === 'Priya Menon')!.cells.flat().map((l) => l.text);
+  assert.ok(priya.includes('with Kumar Nair (OFF: needs someone)'), priya.join(' | '));
+}
+
 // #1163: on the doctor rota the mark names a doctor.
 {
   const { slots, rows } = buildRota({ ...base, person: 'doctor', timeOff: [off({ entity_id: 's2', date: day, description: 'Leave' })] });

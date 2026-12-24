@@ -7,7 +7,7 @@
  * that check, on the server, where it cannot be skipped.
  */
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, staffEventBusy, teamOf, toMinutes, type EventRow } from './availability.js';
+import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, roomEventBusy, staffEventBusy, teamOf, toMinutes, type EventRow } from './availability.js';
 
 export type Conflict = { reason: string; message: string; details?: Record<string, unknown> };
 
@@ -116,6 +116,11 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
     if (clash) {
       const room = ctx.rooms.find((r) => r.id === c.room_id);
       return { reason: 'ROOM_BUSY', message: `${room?.name || 'That room'} is in use at ${clash.start_time}.`, details: { start_time: clash.start_time } };
+    }
+    const event = roomEventBusy(ctx.events, c.room_id, ctx.day).find((b) => overlaps(b.s, b.e, start, end));
+    if (event) {
+      const room = ctx.rooms.find((r) => r.id === c.room_id);
+      return { reason: 'ROOM_BUSY', message: `${room?.name || 'That room'} has ${event.label} from ${minutesToTime(event.s)} to ${minutesToTime(event.e)}.`, details: { start_time: minutesToTime(event.s) } };
     }
     const off = offOnDay(ctx.timeOff, 'room', c.room_id, ctx.day).find((b) => overlaps(b.s, b.e, start, end));
     if (off) {

@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { InboxSheet, saveError, dayText, ItemRow, ListGroup, Row, Btn, undoBatch, toastUndo } from "@/components/kit";
 import type { Fixed } from "@/components/NewDay";
-import { fixAction, type AttentionItem } from "@/lib/attention";
+import { fixAction, needCount, type AttentionItem } from "@/lib/attention";
 
 export type Fix = {
   label: string;
@@ -119,7 +119,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   const urgent = problems.filter((p) => p.urgent && !dismissed.includes(p.id));
   const notes = problems.filter((p) => p.problem_class === "worth_knowing" && p.kind !== "IDLE_RESIDENT" && !p.urgent && !dismissed.includes(p.id) && !(dayOver && p.kind === "CONSULTED"));
   const patientAll = items.filter((i) => i.section === "Patients" && i.kind === "action");
-  const GROUPED = ["round_plan", "no_diet", "arrival_open"];
+  const GROUPED = ["round_plan", "no_room", "no_diet", "arrival_open"];
   const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= (g.rule === "round_plan" ? 2 : 3) && !shown.includes(g.rule));
   // A plan the doctor changed (#1436) keeps its own row, first, so one tap opens the week to book, whatever else that patient needs.
   const planRows = groups.some((g) => g.rule === "round_plan") ? [] : patientAll.filter((i) => i.rule === "round_plan");
@@ -297,7 +297,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
           {teamInfo.filter((i) => i.rule !== "on_leave").map((i) => <Row key={i.id} title={i.what} />)}
         </ListGroup> : null,
       }, {
-        name: "Patients", count: new Set(patientAll.map((i) => i.patient_id ?? i.id)).size,
+        name: "Patients", count: needCount(patientAll),
         body: patientRows.length + planRows.length + patientInfo.length + groups.length ? <ListGroup>{planRows.map((i) => (
           <Row key={i.id} title={i.who} facts={i.what} trailing={i.action === "week" ? "Plan next week ›" : "Open card ›"} onClick={() => onItem(i)} />
         ))}{groups.map((g) => {
@@ -313,7 +313,8 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
             </select>
             <button type="button" data-main className={tb(true)} disabled={!plan || busy !== null} onClick={() => setDietForAll()}>{busy === "diet" ? "Setting…" : `Set diet for ${n}`}</button>
             {showBtn}
-          </>, true) : item(g.rule, `Arrival notes not written · ${n} guests`, null, showBtn);
+          </>, true) : g.rule === "no_room" ? item(g.rule, `No guest room tonight · ${n} guests`, "Show them to choose a room on each card.", showBtn)
+            : item(g.rule, `Arrival notes not written · ${n} guests`, null, showBtn);
         })}{patientRows.map((g) => {
           // Two things for one patient are one row; their card reaches both.
           const i = g.length > 1 ? { ...g[0], action: "card" as const, move: undefined } : g[0];

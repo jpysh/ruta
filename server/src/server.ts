@@ -18,9 +18,10 @@ import { randomUUID } from 'node:crypto';
 import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
-import { centreClock, eventClashes, gives, outsideHours, type EventRow } from './availability.js';
+import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
+import { BOOKED_PLAN, starterCourses } from './starters.js';
 import { historyOf } from './history.js';
 import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
@@ -1694,29 +1695,24 @@ app.delete('/dietplans/segments/:id', async (req: Request, res: Response) => {
 
 // Program Events (Daily Program)
 app.get('/program-events', async (req: Request, res: Response) => {
-  const date = req.query.date as string | undefined;
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().parse(req.query.date || undefined);
   if (!date) {
     const all = await prisma.programEvent.findMany();
     res.json(all);
     return;
   }
   const d = new Date(date);
-  const dayKey = ymdInTZ(d);
-  const weekday = weekdayNameInTZ(d) as 'sunday'|'monday'|'tuesday'|'wednesday'|'thursday'|'friday'|'saturday';
   const all = await prisma.programEvent.findMany();
   const items = all.filter((e) => {
-    const isExact = e.date ? ymdInTZ(new Date(e.date)) === dayKey : false;
-    const inRange = e.start_date || e.end_date ? (!e.start_date || ymdInTZ(new Date(e.start_date)) <= dayKey) && (!e.end_date || ymdInTZ(new Date(e.end_date)) >= dayKey) : false;
-    const weekly = e.recurrence === 'weekly' && Array.isArray(e.weekdays) && e.weekdays.includes(weekday);
     const s = e.start_time || '';
     const inHours = s >= '07:00' && s <= '19:00';
-    return inHours && (isExact || inRange || weekly);
+    return inHours && eventHitsDay(e, d);
   }).sort((a, b) => (a.start_time < b.start_time ? -1 : a.start_time > b.start_time ? 1 : 0));
   res.json(items);
 });
 
 /**
- * Refuses an event that would put a therapist in two places at once. Only
+ * Refuses an event that would put a therapist in two places at once, or two things in one room. Only
  * clashes the save would add count, so editing the name or notes of an event
  * never fails over something that was already there.
  */
@@ -1734,7 +1730,7 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
   const shown = lines.slice(0, 5).join('; ');
   const more = lines.length > 5 ? `; and ${lines.length - 5} more` : '';
   return {
-    error: `This would double-book a therapist: ${shown}${more}. Move those treatments first, or change the therapist or time.`,
+    error: `This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`,
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
@@ -1767,7 +1763,7 @@ app.post('/program-events', async (req: Request, res: Response) => {
     end_date: body.end_date ? new Date(body.end_date) : null,
     start_time: body.start_time, end_time: body.end_time, activity_name: body.activity_name,
     recurrence: body.recurrence || null, weekdays: body.weekdays || [],
-    staff_id: body.staff_id || null, staff_scope: body.staff_scope || null, staff_ids: body.staff_ids || [],
+    staff_id: body.staff_id || null, staff_scope: body.staff_scope || null, staff_ids: body.staff_ids || [], room_id: body.room_id || null,
   }, null);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.create({ data: {
@@ -1832,6 +1828,7 @@ app.put('/program-events/:id', async (req: Request, res: Response) => {
     staff_id: pick(body.staff_id, before.staff_id) || null,
     staff_scope: pick(body.staff_scope, before.staff_scope),
     staff_ids: pick(body.staff_ids, before.staff_ids),
+    room_id: pick(body.room_id, before.room_id) || null,
   }, before);
   if (refusal) { res.status(409).json(refusal); return; }
   const data = await prisma.programEvent.update({ where: { id }, data: {
@@ -2128,8 +2125,6 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
   res.json({ ...plan, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
-/** The one line a booked plan keeps in the doctor's plan (#1428): the round shows it, and the next plan replaces it. */
-const BOOKED_PLAN = /^Booked plan: .*$/m;
 app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const b = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -2212,23 +2207,7 @@ app.post('/patients/:id/next-week/undo', async (req: Request, res: Response) => 
   res.json({ ok: true });
 });
 
-app.get('/starter-courses', async (_req: Request, res: Response) => {
-  const [settings, diets, therapies, staff, rooms] = await Promise.all([prisma.settings.findUnique({ where: { id: 'singleton' } }), prisma.dietTemplate.findMany({ where: { is_active: true }, select: { id: true, name: true } }), prisma.therapy.findMany({ where: { is_active: true } }), prisma.staff.findMany({ where: { is_active: true } }), prisma.therapyRoom.findMany({ where: { is_active: true } })]);
-  // A starter the centre cannot give stays listed with every reason, so the admin sees what to add (#1022).
-  const why = (id: string) => {
-    const t = therapies.find((x) => x.id === id)!;
-    const needed = t.staff_required ?? 1;
-    const out = staff.filter((s) => gives(s, t)).length < needed ? [`${t.name} needs ${needed > 1 ? `${needed} trained therapists` : 'a trained therapist'}`] : [];
-    if (!rooms.some((r) => t.required_amenities.every((a) => r.amenities.includes(a)))) out.push(`${t.name} needs a room${t.required_amenities.length ? ` with ${t.required_amenities.map((a) => a.replace(/_/g, ' ')).join(' and ')}` : ''}`);
-    return out;
-  };
-  const saved = settings?.starter_courses as { name: string; days?: number; diet_template_id?: string | null; lines: { therapy_id: string; sessions: number }[] }[] | null | undefined;
-  // One saved before lengths and diets (#1428) is a week with no diet. A therapy or diet retired since drops out of it.
-  const courses = saved
-    ? saved.map((c) => ({ ...c, days: c.days ?? 7, diet_template_id: diets.find((d) => d.id === c.diet_template_id)?.id ?? null, example: false, lines: c.lines.filter((l) => therapies.some((t) => t.id === l.therapy_id)) }))
-    : ayurveda.starters.map(({ name, days, diet, lines }) => ({ name, days, diet_template_id: diets.find((d) => d.name === diet)?.id ?? null, example: true, lines: lines.flatMap(([n, sessions]) => { const t = therapies.find((x) => x.name.toLowerCase() === n.toLowerCase()); return t ? [{ therapy_id: t.id, sessions }] : []; }) })).filter((c) => c.lines.length >= 2);
-  res.json(courses.filter((c) => c.lines.length).map((c) => ({ ...c, blocked: [...new Set(c.lines.flatMap((l) => why(l.therapy_id)))] })));
-});
+app.get('/starter-courses', async (_req: Request, res: Response) => { res.json(await starterCourses(prisma)); });
 
 /** The starter courses offered for a new guest (#984), replaced whole. */
 app.put('/starter-courses', requireAdmin, async (req: Request, res: Response) => {
@@ -2304,4 +2283,3 @@ const ymdInTZ = (date: Date) => {
   const d = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
-const weekdayNameInTZ = (date: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(date).toLowerCase();

@@ -365,7 +365,8 @@ export const Tile = ({ title, facts, onClick, href }: { title: ReactNode; facts?
 export const Row = ({ title, facts, trailing, flag, onClick, href, faint, action }: { title: ReactNode; facts?: ReactNode; trailing?: ReactNode; flag?: ReactNode; /** One button beside the row that settles it without opening it (#1436); under the name at large text. */ action?: ReactNode; onClick?: () => void; /** A row that leaves the app (WhatsApp) is a link, so it can be opened in a new tab. */ href?: string; /** Listed but not available: greyed out, and with no onClick it cannot be tapped. */ faint?: boolean }) => {
   const body = (
     <>
-      <span className="min-w-[min(100%,11rem)] flex-1">
+      {/* An arrow alone needs no line of its own at large text; words do. */}
+      <span className={trailing === "›" ? "min-w-0 flex-1" : "min-w-[min(100%,11rem)] flex-1"}>
         <span className="line-clamp-3 text-row font-semibold">{title}</span>
         {facts ? <span className="block text-sm text-muted-foreground">{facts}</span> : null}
         {flag ? <span className="block text-sm font-semibold text-destructive">{flag}</span> : null}
