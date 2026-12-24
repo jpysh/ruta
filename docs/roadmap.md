@@ -8,7 +8,7 @@ finishes a line. Last reviewed 24 Dec 2026.
 ## Now
 | Work | Where |
 |---|---|
-| Classes by day of stay, and a yoga and meditation pack | Programmes, below |
+| A group's own timetable, copied from an earlier group | Programmes, below |
 | Release 0.7.0: spa and fasting packs, the centre's own words, morning check, prescription photo | [releases](https://github.com/jpysh/ruta/releases) |
 
 ## Next, in order
@@ -19,7 +19,7 @@ finishes a line. Last reviewed 24 Dec 2026.
    nor mark the move; "Co-therapist not here" is listed last on the admin's day; a room is a bare name ("Ganesha"); a
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
-2. **Programmes:** classes by day of stay, and a centre whose guests share its classes and have no treatments of their own, are built; the yoga and meditation pack is next, then a group's own timetable copied from an earlier one ([decision](design/decisions/2026-12-24-programmes.md)).
+2. **Programmes:** classes by day of stay, and a centre whose guests share its classes and have no treatments of their own, are built, with a yoga and meditation starter pack; next is a group's own timetable copied from an earlier one ([decision](design/decisions/2026-12-24-programmes.md)).
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
 3. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay

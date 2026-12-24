@@ -48,11 +48,11 @@ if (!ours) {
 }
 const at = (n) => new Date(Date.now() + 5.5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
 const nila = (await api('/patients')).find((x) => x.name === 'Specimen Nila');
-await step('Tomorrow', async () => { await go(`/admin/schedule?date=${at(1)}`); const t = await see('4-tomorrow'); assert.match(t, /Welcome circle/); assert.doesNotMatch(t, /0 treatments/); });
+await step('Tomorrow', async () => { await go(`/admin/schedule?date=${at(1)}`); const t = await see('4-tomorrow'); assert.doesNotMatch(t, /not at/); assert.match(t, /Welcome circle/); assert.doesNotMatch(t, /0 treatments/); });
 await step('Card', async () => { await go('/admin/patients'); await p.getByText('Specimen Nila').first().click(); await p.waitForTimeout(900); await see('5-card'); });
 await step('Print sheet', async () => { await go(`/admin/schedule?date=${at(1)}`); await p.getByRole('button', { name: /^(Print|Menu|More)/ }).first().click(); await see('6-menu'); });
-for (const [n, path] of [['7-events', '/admin/events'], ['8-team', '/admin/team'], ['9-patients', '/admin/patients'], ['10-settings', '/admin/settings']]) await step(n, async () => { await go(path); await see(n); });
-await step('Guest link', async () => { const { token: t } = await api(`/patients/${nila.id}/link`, 'POST'); await go(`/l/${t}`); if (!(await p.getByText('Back to today').count())) await p.getByRole('button', { name: 'Day after' }).click(); const x = await see('11-guest', true); assert.match(x, /Day 1 of 7/); assert.match(x, /Welcome circle/); assert.doesNotMatch(x, /Evening meditation/); });
+for (const [n, path] of [['7-events', '/admin/events'], ['8-team', '/admin/team'], ['9-patients', '/admin/patients'], ['10-settings', '/admin/settings']]) await step(n, async () => { await go(path); assert.doesNotMatch(await see(n), /Free all day/); });
+await step('Guest link', async () => { const { token: t } = await api(`/patients/${nila.id}/link`, 'POST'); await go(`/l/${t}`); if (!(await p.getByText('Back to today').count())) await p.getByRole('button', { name: 'Day after' }).click(); const x = await see('11-guest', true); assert.match(x, /Day 1 of 7/); assert.match(x, /Welcome circle/); });
 await step('Teacher link', async () => { const s = (await api('/staff'))[0]; const { token: t } = await api(`/staff/${s.id}/link`, 'POST'); await go(`/l/${t}`); if (!(await p.getByText('Back to today').count())) await p.getByRole('button', { name: 'Day after' }).click(); const x = await see('12-teacher', true); assert.match(x, /3 guests/); });
 for (const [n, d, view] of [['sheet-first', 1], ['sheet-middle', 3], ['sheet-last', 7], ['teachers', 1, 'therapist'], ['kitchen', 1, 'kitchen']]) await step(n, async () => {
   const r = await raw(`/daily-schedule-pdf?date=${at(d)}${view ? `&view=${view}` : ''}`); assert.equal(r.status, 200); const f = `${PDF}/yoga-${n}.pdf`; writeFileSync(f, Buffer.from(await r.arrayBuffer()));

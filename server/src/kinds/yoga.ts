@@ -41,10 +41,10 @@ const classes: StarterClass[] = [
   { name: 'Evening yoga', start: '17:00', end: '18:15', room: 'Yoga Hall' },
   { name: 'Dinner', start: '18:30', end: '19:30' },
   { name: 'Evening meditation', start: '20:00', end: '20:45', room: 'Meditation Hall' },
-  { name: 'Welcome circle', start: '20:00', end: '21:00', room: 'Yoga Hall', stay: [1, 1] },
+  { name: 'Welcome circle', start: '19:30', end: '20:00', room: 'Yoga Hall', stay: [1, 1] },
   { name: 'Silence begins', start: '21:00', end: '21:15', room: 'Yoga Hall', stay: [1, 1] },
   { name: 'Silence ends', start: '09:45', end: '10:00', room: 'Yoga Hall', stay: [-2, -2] },
-  { name: 'Closing circle', start: '10:30', end: '11:30', room: 'Yoga Hall', stay: [-1, -1] },
+  { name: 'Closing circle', start: '11:15', end: '12:00', room: 'Yoga Hall', stay: [-1, -1] },
 ];
 
 export const yoga: Kind = {
