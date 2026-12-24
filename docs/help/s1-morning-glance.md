@@ -9,6 +9,6 @@
 4. Tap the button to accept the fix, or **Open ›** to look first.
 
 **Good to know**
-- *For your action* needs a decision. *For your information* is just to know.
+- **To fix** comes first and needs a decision. What is only good to know sits below it and is not counted.
 - **Nothing else needs you.** means you are done.
-- Every fix can be undone from the treatment's history.
+- Every fix has **Undo** on the message at the bottom, and later in ☰ Menu → **Settings** → **Log**.
