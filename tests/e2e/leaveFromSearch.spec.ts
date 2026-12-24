@@ -32,7 +32,8 @@ test('leave from a searched treatment is saved on that treatment\'s day', async 
   await page.getByRole('dialog').getByRole('button', { name: /^Search/ }).click();
   await page.keyboard.type(found!.who);
   const heading = new Date(`${found!.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
-  const row = page.locator('section, div').filter({ has: page.getByText(heading, { exact: false }) }).last().getByRole('button').filter({ hasText: found!.time }).first();
+  // The treatments of that day, listed under its own heading.
+  const row = page.locator('section').filter({ has: page.getByText(heading, { exact: false }) }).last().getByRole('button').filter({ hasText: found!.time }).first();
   await row.click();
   await page.getByRole('dialog').getByRole('button', { name: /^Something wrong/ }).click();
   // Nobody can have missed a treatment that is still to come (#1414).
