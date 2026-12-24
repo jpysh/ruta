@@ -352,7 +352,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   // On the last day the discharge comes first and nothing more is booked (#406).
   const leavingToday = !!d?.stay && d.stay.day === d.stay.days;
   // The summary is written in the last days; before them it is a line under Records, not a bar at the top.
-  const leavingSoon = !!d?.stay && d.stay.days - d.stay.day < 3;
+  // A stay of three days or fewer starts with its arrival, and turns to leaving on the last day.
+  const leavingSoon = !!d?.stay && d.stay.days - d.stay.day < (d.stay.day > 3 ? 3 : 1);
   const bar = d?.stay?.discharge ? <div className="mt-3"><ChecklistBar label={inWords("Discharge summary")} done={d.stay.discharge.done} total={d.stay.discharge.total} onClick={() => setChecklist(true)} /></div> : null;
   // Story s18 (#422): what a new patient needs, on the arrival days, each step opening its own line.
   const up = d?.stay ?? d?.coming ?? null;

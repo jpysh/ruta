@@ -273,6 +273,8 @@ test('search finds a resident on other days and opens the card with Show this da
   await passSetupIfShown(page);
   // Search covers every day, not the one on screen (#165): a resident from the
   // chips has treatments listed under day headings, and a result opens its card.
+  // The chips are for a day nobody comes or goes; otherwise Search opens with those guests (searchOpens.spec.ts).
+  await page.route('**/api/patients?resident_on=*', (r) => r.fulfill({ json: [] }));
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Search/ }).click();
   await expect(page.getByText('Patients', { exact: true }).first()).toBeVisible({ timeout: 15000 });
