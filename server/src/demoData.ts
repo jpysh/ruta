@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
+
+/** The example centre's own address and logo: seeded, and taken off again when the centre becomes real (#1412). */
+export const EXAMPLE_ADDRESS = 'Near the golf course, Ranikhet, Uttarakhand';
+export const exampleLogo = () => `data:image/png;base64,${readFileSync(new URL('../assets/demo-logo.png', import.meta.url)).toString('base64')}`;
 
 /** What an admin may keep when clearing the demo (#108). Residents and bookings always go. */
 export const KEEPABLE = ['therapies', 'rooms', 'team', 'events'] as const;
@@ -26,7 +31,8 @@ export async function wipeDemo(tx: Prisma.TransactionClient, keep: Keep[] = []) 
     await tx.timeOff.deleteMany({ where: { entity_type: 'center' } });
   }
   if (!kept('team')) await tx.timeOff.deleteMany({ where: { entity_type: 'staff' } });
-  if (!kept('rooms')) await tx.timeOff.deleteMany({ where: { entity_type: 'room' } });
+  // Kept rooms are the centre's; the example's burst pipe is not (#1412).
+  await tx.timeOff.deleteMany({ where: { entity_type: { in: ['room', 'guest_room'] } } });
   await tx.timeOff.deleteMany({ where: { entity_type: 'therapy' } });
   if (kept('events')) await tx.programEvent.updateMany({ data: { patient_ids: [] } });
   await tx.groupHold.deleteMany({});
@@ -45,6 +51,9 @@ export async function wipeDemo(tx: Prisma.TransactionClient, keep: Keep[] = []) 
   await tx.auditLog.deleteMany({});
   // The demo centre's letterhead is not the real centre's.
   await tx.settings.updateMany({ data: { demo_data: false, letterhead: Prisma.DbNull } });
+  // An address or logo the admin has already put in their place stays.
+  await tx.settings.updateMany({ where: { address: EXAMPLE_ADDRESS }, data: { address: null } });
+  await tx.settings.updateMany({ where: { logo: exampleLogo() }, data: { logo: null } });
   return { appointments: appointments.count, patients: patients.count, staff: staff.count, rooms: rooms.count, therapies: therapies.count };
 }
 

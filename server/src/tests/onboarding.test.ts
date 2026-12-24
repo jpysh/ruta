@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
-import { wipeDemo, makeItMine } from '../demoData.js';
+import { wipeDemo, makeItMine, EXAMPLE_ADDRESS, exampleLogo } from '../demoData.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
 const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL || 'admin@example.com';
@@ -112,6 +112,8 @@ async function main() {
     await prisma.$transaction(async (tx) => {
       const rooms = await tx.therapyRoom.findMany({ where: { is_active: true }, take: 3 });
       const therapies = await tx.therapy.findMany({ where: { is_active: true, is_consultation: false }, take: 5 });
+      await tx.settings.update({ where: { id: 'singleton' }, data: { address: EXAMPLE_ADDRESS, logo: exampleLogo() } });
+      await tx.timeOff.create({ data: { entity_type: 'room', entity_id: rooms[0].id, date: new Date('2030-01-16'), description: 'Plumbing repair' } });
       await makeItMine(tx, {
         centre_name: 'Mine Test Centre',
         team: [{ name: 'Dr Asha', gender: 'female', doctor: true }, { name: 'Ravi', gender: 'male', doctor: false }, { name: 'Lata', gender: 'female', doctor: false }],
@@ -129,6 +131,8 @@ async function main() {
       assert.deepEqual([...(ravi?.specializations ?? [])].sort(), active.filter((t) => !t.is_consultation).map((t) => t.id).sort(), 'A new therapist cannot give the ticked and pasted therapies');
       const s = await tx.settings.findUnique({ where: { id: 'singleton' } });
       assert.equal(s?.demo_data, false); assert.equal(s?.setup_complete, true); assert.equal(s?.centre_name, 'Mine Test Centre');
+      assert.deepEqual([s?.address, s?.logo], [null, null], "The new centre kept the example's address or logo (#1412)");
+      assert.equal(await tx.timeOff.count({ where: { entity_type: 'room' } }), 0, 'A kept room is still out of use from the example (#1412)');
       throw ROLLBACK;
     }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
     // One treatment room kept: the doctor still has an OPD room, and the treatment room is left as it was (#1147).
