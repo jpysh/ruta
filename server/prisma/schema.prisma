@@ -33,6 +33,8 @@ model Patient {
   /// For Form C (#415), a foreign guest's visa: its number and last valid day (YYYY-MM-DD).
   visa_number       String?
   visa_valid_until  String?
+  /// The passport's last valid day (YYYY-MM-DD), for Form C; read from its photo (#1426).
+  passport_valid_until String?
   registration_number String?
   medical_notes     String?
   created_at        DateTime  @default(now())

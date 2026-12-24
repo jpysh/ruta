@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { BottomSheet } from "@/components/BottomBar";
 import { Area, Btn, ListGroup, Seg, Tag, dayYear, noteText, plural, properNoun, saveError } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
+import { readList } from "@/lib/readPhoto";
 
 /** A resident row from a spreadsheet, as the server read it (#741). An empty `problems` is ready to save. */
 export type Resident = { name: string; gender: "" | "female" | "male" | "other"; arriving: string; leaving: string; phone: string; problems: string[] };
@@ -34,22 +35,25 @@ async function excelText(file: File): Promise<string> {
   return (await readSheet(file)).map((r) => r.map(cell).join("\t")).join("\n");
 }
 
-/** A spreadsheet from the phone: Excel, or a CSV from Google Sheets. */
+/** A printed list photographed, a PDF, an Excel file or a CSV: whatever the list came as (#1426). */
 export function FromFile({ onText }: { onText: (text: string) => unknown }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const read = async (f: File) => {
     setBusy(true);
     try {
-      const text = /\.xlsx$/i.test(f.name) ? await excelText(f) : await f.text();
-      if (!text.trim()) toast.error("That file has no rows in its first sheet."); else await onText(text);
-    } catch { toast.error("That file could not be read. Save it as .xlsx or CSV, or paste the rows."); } finally { setBusy(false); }
+      const picture = /^image\//.test(f.type) || /\.pdf$/i.test(f.name);
+      const text = picture ? await readList(f) : /\.xlsx$/i.test(f.name) ? await excelText(f) : await f.text();
+      if (text.trim()) await onText(text);
+      else toast.error(picture ? "No patients could be read there. Take the photo straight on, in good light, or paste the list." : "That file has no rows in its first sheet.");
+    } catch (e) { toast.error((e as Error).message && e instanceof Error && e.name === "Error" ? e.message : "That file could not be read. Try a photo, a PDF, Excel (.xlsx) or CSV, or paste the list."); } finally { setBusy(false); }
   };
   return (
     <>
-      <input ref={input} type="file" aria-label="Choose a file" accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain" className="hidden"
+      <input ref={input} type="file" aria-label="Choose a photo or file" accept="image/*,.pdf,.xlsx,.csv,.tsv,.txt,application/pdf,text/csv,text/plain" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />
-      <Btn className="mt-3" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading…" : "Choose an Excel or CSV file"}</Btn>
+      <Btn className="mt-3" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading…" : "Choose a photo or file"}</Btn>
+      <p className={`mt-1 ${noteText}`}>A printed list, Excel, CSV or PDF. It is read on your own server and not kept. Handwriting cannot be read.</p>
     </>
   );
 }

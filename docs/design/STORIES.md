@@ -49,7 +49,7 @@ Have / Partial / Missing is Task A's; the verdict, time and wow score are Task B
 | 22 | s23 Medicines on the sheet and to take home | Partial | Friction | — | 13/16 |
 | 23 | s24 Discharge a patient | Have | Pass | ≈3 s | 16/16 |
 | 24 | s20 Room numbers and occupancy | Have (8 Oct, #456) | Missing | — | — |
-| 25 | s25 Passport or ID scan fills the patient | Missing | Missing | — | — |
+| 25 | s25 Passport or ID scan fills the patient | Have (24 Dec, #1426) | Missing | — | — |
 | 26 | s26 Choose or change accommodation | Partial | Pass | ≈2 s | 16/16 |
 | 27 | s27 Prakriti and structured vitals | Partial | Friction | — | 12/16 |
 | 28 | s29 Arrivals' details before they come | Missing | Missing | — | — |
