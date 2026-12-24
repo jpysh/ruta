@@ -182,14 +182,14 @@ export const birthOk = (v: string) => !v || isoDay.test(v);
  * A date of birth, typed as dd/mm/yyyy: a calendar opens at today and is forty years of taps away (#1425).
  * `onChange` gives the ISO day once it is a real one, else the words as typed, so a half-typed date is never lost or saved.
  */
-export function BirthField({ label, value, today, onChange }: { label: string; value: string; today: string; onChange: (v: string) => void }) {
+export function BirthField({ label, value, today, onChange, ahead }: { label: string; value: string; today: string; onChange: (v: string) => void; /** Not a birth but a day to come, years ahead (a passport's last day): the same typing, no age. */ ahead?: boolean }) {
   const [left, setLeft] = useState(false);
   const whole = isoDay.test(value);
   const age = whole ? Number(today.slice(0, 4)) - Number(value.slice(0, 4)) - (today.slice(5) < value.slice(5) ? 1 : 0) : 0;
-  return <Text label={label} note={whole ? `${plural(age, "year")} old` : "Day, month, year"} inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" valid={whole}
+  return <Text label={label} note={whole && !ahead ? `${plural(age, "year")} old` : "Day, month, year"} inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" valid={whole}
     error={value && !whole && (left || value.length === 10) ? "Not a date yet. Type it as 07/03/1984." : undefined}
     value={whole ? value.split("-").reverse().join("/") : value} onBlur={() => setLeft(true)}
-    onChange={(e) => { setLeft(false); const t = typedDate(e.target.value); onChange(birthIso(t, today) || t); }} />;
+    onChange={(e) => { setLeft(false); const t = typedDate(e.target.value); onChange(birthIso(t, ahead ? "2100-01-01" : today) || t); }} />;
 }
 
 /** Every "HH:MM" from one time to another, a step apart. */

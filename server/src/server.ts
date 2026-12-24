@@ -31,6 +31,7 @@ import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
 import { firstFreeRoom, guestRoomRefusal, guestRoomsFor, lockStays, moveRooms, nightsEnd, ownStayOverlap, roomOn, strangerRoommates } from './guestRooms.js';
 import { checkResidentRows, patientSchema, staySchema } from './residentImport.js';
+import { listIn, oneAtATime, passportIn, readable } from './readPicture.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
@@ -469,9 +470,22 @@ app.post('/patients/import/check', async (req: Request, res: Response) => {
   res.json(checkResidentRows(text, centreClock(settings?.timezone || 'Asia/Kolkata').date));
 });
 
+// A passport or a printed list, read here and never kept (#1426). Saves nothing, says nothing in the logs.
+app.post('/patients/read', async (req: Request, res: Response) => {
+  const as = z.enum(['passport', 'list']).parse(req.query.as);
+  if (!readable(req.body)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = req.body;
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  const today = centreClock(settings?.timezone || 'Asia/Kolkata').date;
+  const read = await oneAtATime<object>(async () => (as === 'passport' ? { passport: await passportIn(file, today) } : listIn(file, today))).catch(() => undefined);
+  if (read === null) { res.status(409).json({ reason: 'BUSY', error: 'Another photo is being read. Try again in a moment.' }); return; }
+  if (!read) { res.status(422).json({ error: 'That could not be read.' }); return; }
+  res.json(read.done);
+});
+
 app.post('/patients', async (req: Request, res: Response) => {
   const body = patientSchema.parse(req.body);
-  const data: any = { name: body.name, gender: body.gender, phone: body.phone, email: body.email, emergency_contact: body.emergency_contact, emergency_phone: body.emergency_phone, address: body.address, country: body.country, id_number: body.id_number, visa_number: body.visa_number, visa_valid_until: body.visa_valid_until || null, registration_number: body.registration_number, medical_notes: body.medical_notes, food_limits: body.food_limits, preferred_staff_id: body.preferred_staff_id };
+  const data: any = { name: body.name, gender: body.gender, phone: body.phone, email: body.email, emergency_contact: body.emergency_contact, emergency_phone: body.emergency_phone, address: body.address, country: body.country, id_number: body.id_number, visa_number: body.visa_number, visa_valid_until: body.visa_valid_until || null, passport_valid_until: body.passport_valid_until || null, registration_number: body.registration_number, medical_notes: body.medical_notes, food_limits: body.food_limits, preferred_staff_id: body.preferred_staff_id };
   if (body.date_of_birth) data.date_of_birth = new Date(body.date_of_birth);
   // The consultation goes through the same guard as any booking, before anything is saved.
   const visit = body.consultation && body.stay ? body.consultation : null;
@@ -531,6 +545,7 @@ app.put('/patients/:id', async (req: Request, res: Response) => {
     id_number: z.string().optional(),
     visa_number: z.string().max(100).nullable().optional(),
     visa_valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')).nullable().optional(),
+    passport_valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')).nullable().optional(),
     registration_number: z.string().optional(),
     medical_notes: z.string().optional(),
     medication: z.string().max(2000).nullable().optional(),
@@ -548,6 +563,7 @@ app.put('/patients/:id', async (req: Request, res: Response) => {
   const body = schema.parse(req.body);
   const data: any = { ...body, ...(body.treatment_limits === null ? { treatment_limits: Prisma.DbNull } : {}) };
   if (data.visa_valid_until === '') data.visa_valid_until = null;
+  if (data.passport_valid_until === '') data.passport_valid_until = null;
   if (body.date_of_birth !== undefined) data.date_of_birth = body.date_of_birth ? new Date(body.date_of_birth) : null;
   const prev = await prisma.patient.findUnique({ where: { id } });
   const p = await prisma.patient.update({ where: { id }, data });

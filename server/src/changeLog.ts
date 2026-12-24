@@ -104,7 +104,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
  * A delete keeps the row's name, read before it goes (#435), so the line says what went.
  * ponytail: keeps what was sent, not what it replaced; add before-values per route when Undo needs them.
  */
-const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/(replan|replan\/undo|day-check|day-check\/accept|client-errors|staff\/[^/]+\/hours-check)$/];
+const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/(replan|replan\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
 const SECRET = /password|token|secret|signature|logo/i;
 const scrub = (v: unknown) => (Buffer.isBuffer(v) || v == null ? null : JSON.parse(JSON.stringify(v, (k, x) => (SECRET.test(k) ? undefined : typeof x === 'string' && x.length > 500 ? `${x.slice(0, 500)}…` : x))));
 

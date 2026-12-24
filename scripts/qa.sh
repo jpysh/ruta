@@ -69,6 +69,7 @@ run printedSheets      "Printing a day keeps one copy of each sheet, replaced by
 run transfer           "A centre exported to one file and imported again comes back whole; a file that is not an export, or from another version, changes nothing"
 run discharge          "A discharge summary is written from the doctor's link and the card, numbered once, closed to the link when final, and prints on two A4 pages"
 run residentImport     "Residents pasted or uploaded from a spreadsheet are read by their headers, and each row is ready or says what is wrong"
+run readPicture        "A passport photo fills only what its check digits prove, a printed list and a PDF become rows, one picture is read at a time, and nobody signed out can send one"
 run doctors            "A doctor and their consultations print on the doctor rota, not the therapist rota"
 run daySheet           "The day sheet lists every resident, treatment time and therapist, in its groups, with no empty boxes"
 run unstaffedSheets   "A treatment booked with a therapist who is off shows, marked, on both the patient sheet and the therapist rota"

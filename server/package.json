@@ -41,7 +41,8 @@
     "test:resident-day": "tsx src/tests/residentDay.test.ts",
     "test:log": "tsx src/tests/changeLog.test.ts",
     "test:delete": "tsx src/tests/deleteKeepsDone.test.ts",
-    "test:resident-import": "tsx src/tests/residentImport.test.ts"
+    "test:resident-import": "tsx src/tests/residentImport.test.ts",
+    "test:read-picture": "tsx src/tests/readPicture.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/express": "^2.0.2",

@@ -18,8 +18,9 @@ RUN npx prisma generate && npm run build
 
 FROM node:24-slim AS runner
 # openssl is a Prisma runtime dependency on slim images. poppler-utils lets
-# npm run qa read the day sheet PDF back (text, fonts, and a rendered page).
-RUN apt-get update && apt-get install -y --no-install-recommends openssl poppler-utils \
+# npm run qa read the day sheet PDF back (text, fonts, and a rendered page), and
+# reads a PDF list of patients. tesseract reads a photo of one, or of a passport (#1426).
+RUN apt-get update && apt-get install -y --no-install-recommends openssl poppler-utils tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
