@@ -29,13 +29,15 @@ const check = (ok, why) => { console.log(`  ${ok ? 'yes' : 'NO'}: ${why}`); if (
 const toastOpen = (p) => p.locator('[data-sonner-toast]').getByRole('button', { name: 'Open' });
 const steps = {
   async noRoom() {
-    const p = await open('/admin/scheduler');
+    const p = await open('/admin/schedule');
     await p.getByRole('button', { name: 'Menu', exact: true }).click();
-    await p.getByRole('button', { name: /needs you/i }).first().click();
+    await p.getByRole('button', { name: /need you/ }).first().click();
     const sheet = p.getByRole('dialog').last();
-    await sheet.getByText(/no guest room/i).first().scrollIntoViewIfNeeded();
+    await sheet.getByText(/no guest room/i).first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await shot(p, '1-no-room');
     check(await sheet.getByText(/no guest room/i).count() === 1, 'guests with no room are one row');
+    await sheet.getByText(/no guest room/i).first().locator('xpath=ancestor::*[.//button][1]').getByRole('button', { name: /^Show/ }).first().click();
+    await sheet.getByText(names[0], { exact: false }).first().waitFor(); await shot(p, '1b-no-room-shown');
   },
   async settingsUnsaved() {
     const p = await open('/admin/settings');
