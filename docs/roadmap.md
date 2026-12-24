@@ -24,7 +24,8 @@ finishes a line. Last reviewed 24 Dec 2026.
 3. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
    letterhead, first setup, discharge medicines and the shared link's title.
 4. **Prescription photo** kept with the stay, printed ones filled in for checking ([plan](design/audit/2026-12-24-prescriptions-plan.md), #1428).
-5. **Fasting:** diet by day of stay, and a morning check round ([decision](design/decisions/2026-12-24-fasting.md)).
+5. **Fasting pack** ([decision](design/decisions/2026-12-24-fasting.md)). Diet by day and the
+   [morning check](design/decisions/2026-12-24-morning-check.md) are done.
 6. **Programmes:** one timetable by day number for yoga, surf, fitness, stress, sleep, group and silent retreats.
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
