@@ -72,6 +72,11 @@ async function main() {
       assert.ok(first?.now, `${kind}'s first row is not the current one: ${first?.label}`);
     }
     // When offers another room and another day, not only later in the same room (#201).
+    // A half of the day with no time says why (#1460): both therapists go home at 13:00.
+    const half = Object.fromEntries(Object.keys(allWeek).map((d) => [d, { start: '09:00', end: '13:00' }]));
+    await prisma.staff.updateMany({ where: { id: { in: [asha.id, bina.id] } }, data: { weekly_schedule: half } });
+    assert.match((await call('GET', `/appointments/${mine.id}/choices?kind=time`)).why ?? '', /this afternoon: .*Asha leaves at 13:00/);
+    await prisma.staff.updateMany({ where: { id: { in: [asha.id, bina.id] } }, data: { weekly_schedule: allWeek } });
     const when = await choices('time');
     assert.ok(when.some((c) => c.change.room_id), 'When offers no other room');
     assert.ok(when.some((c) => c.change.scheduled_date), 'When offers no other day');
