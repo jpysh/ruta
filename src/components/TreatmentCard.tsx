@@ -308,7 +308,9 @@ const span = (from: string, to: string) => {
  * the button into Book anyway. `patient` skips the first step, for a booking
  * started from their card.
  */
-export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refresh, patient, rev, onAction, onAddPatient, onShowDay, onOpenCard }: {
+export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refresh, patient, hour, rev, onAction, onAddPatient, onShowDay, onOpenCard }: {
+  /** Opened from a free hour of the day: who can come then, and its times first. */
+  hour?: string;
   open: boolean; onClose: () => void; day: string; today: string; isToday: boolean; nowMinutes: number;
   refresh: () => Promise<void>; patient?: { id: string; name: string; consult?: boolean } | null;
   /** Changes when the team does, so the lists are asked again after a therapist is added. */
@@ -357,8 +359,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   useEffect(() => {
     if (!open) return;
     setQ(""); setChosen(null); setOpts(null); setDate(day); setWho(null); setSessions(1); setOtherDays(false); setTherapyId(""); setFacts(null); setBooked(null); setNoWho(false);
-    fetch(`${API_BASE}/appointments/who?date=${day}`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setWho).catch(() => setNoWho(true));
-  }, [open, day]);
+    fetch(`${API_BASE}/appointments/who?date=${day}${hour ? `&hour=${hour}` : ""}`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setWho).catch(() => setNoWho(true));
+  }, [open, day, hour]);
   // The day's fullness, as under the week (#1014), said before the admin looks for a time that is not there.
   const [full, setFull] = useState<string | null>(null);
   useEffect(() => {
@@ -388,7 +390,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   useEffect(() => { if (open && patient && who && !chosen) { const p = who.all.find((x) => x.id === patient.id); if (p) choose(p); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, patient, who]);
 
   /** The free times, and for the time chosen (or the best) who is free and which room. */
-  const load = (at?: string, l = lead) => {
+  const load = (at?: string, l = lead, first?: string) => {
     if (!chosen || !therapyId) return;
     const n = ++seq.current;
     const nowQ = date === today ? `&now=${hm(nowMinutes)}` : "";
@@ -397,13 +399,15 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
         if (n !== seq.current || !o) return;
         // Nothing free but the server named the next free time: open on it rather than on a dead end (decision 22 Oct).
         const next = o.actions?.[0];
-        if (!o.times.length && !at && next?.kind === "book_at" && next.date && next.date !== date) { setMoved(o.why || null); carry(next); return; }
-        const slot = o.times.find((t) => t.start_time === at) || o.times[0];
+        if (!o.times.length && !at && next?.kind === "book_at" && next.date && next.date !== date) { setMoved(`${o.why ? `${o.why} ` : ""}Showing ${dayText(next.date)}.`); carry(next); return; }
+        // The time asked for, or the next one after it: the server's staff and rooms are for the same one.
+        const slot = o.times.find((t) => at && t.start_time >= at) || o.times[0];
+        if (first && slot && slot.start_time.slice(0, 2) !== first.slice(0, 2)) setMoved(`Not free at ${first}. Showing ${slot.start_time}.`);
         setOpts(o); setTime(slot?.start_time || ""); setStaffId(slot?.staff_id || ""); setRoomId(slot?.room_id || "");
       });
   };
   useEffect(() => { setMoved(null); setLead(""); }, [chosen, therapyId]);
-  useEffect(() => { setOpts(null); const at = pendingAt.current; pendingAt.current = undefined; load(at); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [chosen, therapyId, date, rev]);
+  useEffect(() => { setOpts(null); const at = pendingAt.current; pendingAt.current = undefined; const first = at || date !== day ? undefined : hour; load(at ?? first, lead, first); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [chosen, therapyId, date, rev]);
 
   const slot = opts?.times.find((t) => t.start_time === time);
   const coStaff = (slot?.co_staff_ids || []).map((id) => (id === staffId ? slot!.staff_id : id));
@@ -527,7 +531,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   return (
     <>
     <BottomSheet open={open} onOpenChange={(o) => { if (!o) close(); }} title={booked ? "Booked" : chosen ? chosen.name : "Book a treatment"}
-      note={booked ? chosen?.name : chosen?.note ? <>{chosen.note.split(" · ").map((l, i) => <span key={i} className="block">{i ? l[0].toUpperCase() + l.slice(1) : l}</span>)}{full ? <span className="block">Full from {full}.</span> : null}</> : `Who is it for, ${date === today ? "today" : dayText(date)}?${full ? ` Full from ${full}.` : ""}`}
+      note={booked ? chosen?.name : chosen?.note ? <>{chosen.note.split(" · ").map((l, i) => <span key={i} className="block">{i ? l[0].toUpperCase() + l.slice(1) : l}</span>)}{full ? <span className="block">Full from {full}.</span> : null}</> : `Who is it for, ${date === today ? "today" : dayText(date)}${hour ? ` at ${hour}` : ""}?${full ? ` Full from ${full}.` : ""}`}
       foot={booked ? undefined
         : chosen
         ? <SheetFoot busy={busy} ok={!!slot} save={book} label={label} />
@@ -541,12 +545,13 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
       ) : !chosen ? (
         noWho ? <Empty text={`${navigator.onLine ? inWords("The patients could not be read.") : "No signal, so nothing can be booked now."} Close this and try again${navigator.onLine ? "" : " when the connection is back"}.`} /> : who === null ? <Loading rows={3} /> : (
           <WhoPicker q={q} chosen={null} all={who.all} onChoose={choose} onAdd={onAddPatient ? addInline : undefined}
-            groups={[{ title: `No treatment yet ${day === today ? "today" : "that day"}`, list: who.none }, { title: "Recently booked", list: who.recent }]} />
+            groups={hour && who.none.length ? [{ title: `Nothing booked, free at ${hour}`, list: who.none }]
+              : [{ title: `No treatment yet ${day === today ? "today" : "that day"}`, list: who.none }, { title: "Recently booked", list: who.recent }, { title: "In house", list: who.none.length || who.recent.length ? [] : who.all.slice(0, 5) }]} />
         )
       ) : (
         <div>
           {!patient ? <Btn kind="quiet" inline className="-ml-4" onClick={() => { setChosen(null); setOpts(null); }}>{inWords("‹ Change patient")}</Btn> : null}
-          {moved && opts?.times.length ? <Consequence>{moved} Showing {dayText(date)}.</Consequence> : null}
+          {moved && opts?.times.length ? <Consequence>{moved}</Consequence> : null}
           <ChangeLine label={sessions > 1 ? "Starts" : "Date"} value={dayText(date)} select={<LineDate label="Date" value={date} min={today} onChange={setDate} />} />
           {therapyId ? <ChangeLine label="Therapy" value={therapyName} onClick={() => { setTherapyId(""); setOpts(null); }} /> : facts === null ? <Loading rows={3} /> : (
             <div className="mt-2">
@@ -574,7 +579,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
               onClick={opts.first_choice.date === date && opts.first_choice.start_time === time && opts.first_choice.staff_id === staffId ? undefined : () => { const f = opts.first_choice!; setLead(f.staff_id); if (f.date === date) load(f.start_time, f.staff_id); else { pendingAt.current = f.start_time; setDate(f.date); } }} /> : null}
             {opts.sooner && sessions === 1 && (opts.sooner.start_time !== time || opts.sooner.staff_id !== staffId) ? <Btn kind="secondary" className="mt-2" onClick={() => { const s = opts.sooner!; setLead(s.staff_id); load(s.start_time, s.staff_id); }}>{`Sooner with ${opts.sooner.staff_name.split(" ")[0]} · ${date === today ? "today" : dayText(date)} ${opts.sooner.start_time}`}</Btn> : null}
             <ChangeLine label="Time" value={<>{time}{time === opts.times[0].start_time ? <span className="ml-2"><Tag tone="good">best</Tag></span> : null}</>}
-              select={<LineSelect label="Time" value={time} onChange={(t) => load(t)} free={opts.times.map((t, i) => ({ id: t.start_time, name: t.start_time, tag: i === 0 ? "best" : undefined }))} />} />
+              select={<LineSelect label="Time" value={time} onChange={(t) => { setMoved(null); load(t); }} free={opts.times.map((t, i) => ({ id: t.start_time, name: t.start_time, tag: i === 0 ? "best" : undefined }))} />} />
             {/* A therapy worked by two names both: the second is booked too (#478). */}
             <ChangeLine label={coStaff.length ? `${giver}s` : giver} value={[nameOf(opts.staff, staffId) || slot?.staff_name, ...coStaff.map((id) => nameOf(opts.staff, id))].filter(Boolean).join(" & ") || "None free"}
               select={<LineSelect label={giver} value={staffId} onChange={(v) => { setLead(v); load(time, v); }} free={free(opts.staff)} busy={busyOnes(opts.staff)} />} />

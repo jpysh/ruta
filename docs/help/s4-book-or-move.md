@@ -8,6 +8,8 @@
 3. Choose the therapy. The app fills in the best free time, therapist and room; change any line.
 4. Tap **Book**.
 
+**Fill a free hour:** on the day, an hour that says "3 patients free" can still take someone. Tap it to see who has nothing that day, choose one, then the therapy.
+
 **Move:**
 1. Tap the treatment on the day.
 2. Change the time, therapist or room from the lists. Only people and rooms that are free are offered.

@@ -2,7 +2,7 @@ import DayList, { type DayView } from "@/components/DayList";
 import DayClasses from "@/components/DayClasses";
 import { BookSheet, TreatmentCard, type CardAppt } from "@/components/TreatmentCard";
 import { SearchScreen } from "@/components/SearchScreen";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { dayText, plural, saveError, undoBatch } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
@@ -66,6 +66,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   const [fromSearch, setFromSearch] = useState(false);
   const [card, setCard] = useState<CardAppt | null>(null);
   const [booking, setBooking] = useState(false);
+  const [bookHour, setBookHour] = useState<string | undefined>();
   const [bookFor, setBookFor] = useState<{ id: string; name: string; consult?: boolean } | null>(null);
   const [pdfLoading, setPdfLoading] = useState<PrintKind | null>(null);
   // Two sheets off the same day: the patient one for the notice board, the
@@ -133,6 +134,17 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
     past: dayKeyMemo < ymdInTZ(new Date()),
   };
   const now = nowInTZ(ADMIN_TZ);
+
+  // Asked again when the day's treatments change, and each quarter hour as the day goes by.
+  const [free, setFree] = useState<{ day: string; hours: { hour: string; count: number }[] } | null>(null);
+  const dayRows = appointmentsByDate?.[dayKeyMemo], quarter = Math.floor(now / 15), ahead = dayKeyMemo >= ymdInTZ(new Date());
+  useEffect(() => {
+    if (treats === false || !ahead || !dayRows?.length) { setFree(null); return; }
+    let live = true;
+    fetch(`${API_BASE}/appointments/free-hours?date=${dayKeyMemo}`).then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => { if (live) setFree({ day: dayKeyMemo, hours: d.hours }); }).catch(() => { if (live) setFree(null); });
+    return () => { live = false; };
+  }, [dayKeyMemo, dayRows, quarter, treats, ahead]);
 
   const nameIn = (list: { id: string | number; name: string }[], id: unknown) => list.find((x) => String(x.id) === String(id))?.name;
 
@@ -212,6 +224,8 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       movedFrom={movedFrom}
       roomCount={roomsList.filter((r: { is_active?: boolean }) => r.is_active !== false).length}
       flags={flagsFor(problems || [], history)}
+      free={free?.day === dayKeyMemo ? free.hours : undefined}
+      onFree={(hour) => { setBookFor(null); setBookHour(hour); setBooking(true); }}
       comings={comings}
       openPatient={openResident}
       closed={closed}
@@ -258,12 +272,12 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   const afterClosing = isToday && Number.isFinite(ch) && now >= ch * 60 + (cm || 0);
   const bookDay = afterClosing ? new Date(Date.parse(`${dayKeyMemo}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : dayKeyMemo;
   const bookSheet = (
-    <BookSheet open={booking} onClose={() => setBooking(false)} day={bookDay} today={ymdInTZ(new Date())} isToday={isToday && !afterClosing} nowMinutes={now} patient={bookFor} rev={staffCount}
+    <BookSheet open={booking} onClose={() => setBooking(false)} day={bookHour ? dayKeyMemo : bookDay} today={ymdInTZ(new Date())} isToday={isToday && !afterClosing} nowMinutes={now} patient={bookFor} hour={bookHour} rev={staffCount}
       onAction={(a: { kind: string; amenities?: string[] }) => (a.kind === "add_room" ? addRoom(a) : addTherapist(a))} onAddPatient={addPatient}
       onShowDay={(d: string) => { if (d !== dayKeyMemo) showDay(d); }}
       onOpenCard={(a) => { setBooking(false); setCard(a); }}
       refresh={() => refreshDay(bookDay)} />
   );
 
-  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean }) => { setBookFor(p || null); setBooking(true); }, openCard: setCard, printSheet, shareSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
+  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean }) => { setBookFor(p || null); setBookHour(undefined); setBooking(true); }, openCard: setCard, printSheet, shareSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
 }
