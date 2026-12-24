@@ -59,9 +59,10 @@ async function main() {
     const doc = await call('POST', '/staff', { name: `${TAG} Dr Rao`, gender: 'female', role: 'doctor', specializations: [], weekly_schedule: allWeek });
     await call('POST', '/rooms', { name: `${TAG} Room`, amenities: amen, weekly_schedule: allWeek });
     const croom = await call('POST', '/rooms', { name: `${TAG} Consult room`, amenities: [], weekly_schedule: allWeek });
+    // Seen too late in the day for a treatment after it, so these plans start the day after (#1461; nextWeek.test has the other case).
     const guest = async (name: string, leaves: number) => {
       const p = await call('POST', '/patients', { name: `${TAG} ${name}`, gender: 'female', stay: { start_date: REVIEW, end_date: day(leaves) } });
-      await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: consult.id, scheduled_date: at(REVIEW), start_time: '10:00', duration_minutes: 30, staff_id: doc.id, room_id: croom.id, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+      await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: consult.id, scheduled_date: at(REVIEW), start_time: '23:00', duration_minutes: 30, staff_id: doc.id, room_id: croom.id, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
       return p.id as string;
     };
     const of = async (id: string, therapy_id: string) => (await prisma.appointment.findMany({ where: { patient_id: id, therapy_id, scheduled_date: { gt: at(REVIEW) } }, orderBy: { scheduled_date: 'asc' } })).map((a) => a.scheduled_date.toISOString().slice(0, 10));
