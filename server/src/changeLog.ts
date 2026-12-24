@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { describer } from './history.js';
 
-export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest'; text: string; undo: string | null; undone: boolean };
+export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest' | 'the doctor'; text: string; undo: string | null; undone: boolean };
 
 type Snap = Record<string, unknown>;
 type Batch = { writes?: { appointment_id: string; before: Snap; after: Snap }[] };
@@ -24,6 +24,8 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       OR: [
         { action: { in: ['update', 'delete', 'replan', 'dayfix', 'replan_undone'] }, entity_type: { in: ['appointment', 'patient', 'staff'] } },
         { action: 'write' },
+        // A plan the doctor changed on the round (#1436); a visit with no change is on the record, not in this list.
+        { action: 'round', new_value: { path: ['changed'], equals: true } },
         { action: { in: ['did_not_arrive', 'did_not_arrive_undone'] } },
       ],
     },
@@ -57,6 +59,8 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     let text = '';
     if (r.action === 'write') {
       text = wrote((r.new_value || {}) as Wrote, { patients, staff, rooms, therapies }, whose);
+    } else if (r.action === 'round') {
+      text = `${(r.new_value as { by?: string } | null)?.by || 'The doctor'} changed ${name(patients, r.entity_id) || 'a patient'}'s plan on the round`;
     } else if (r.entity_type === 'patient') {
       const p = (r.old_value || {}) as { name?: string };
       text = r.action === 'delete' ? `${p.name || 'A patient'} removed` : `${name(patients, r.entity_id) || p.name || 'A patient'}'s details changed`;
@@ -85,7 +89,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     }
     return {
       id: r.id, at: r.timestamp.toISOString(),
-      who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : 'you',
+      who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : r.action === 'round' ? 'the doctor' : 'you',
       text: `${text}${undone ? ' (undone)' : ''}`,
       undo: null, undone,
     };

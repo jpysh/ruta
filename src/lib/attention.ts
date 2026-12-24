@@ -7,7 +7,7 @@ export type Rule = {
 };
 export type AttentionItem = {
   id: string; rule: string; section: "Patients" | "Team"; kind: "action" | "information"; who: string; what: string;
-  patient_id?: string; action?: "card" | "diet" | "summary" | "followup" | "move" | "week";
+  patient_id?: string; /** The doctor, on a plan changed on the round (#1436). */ by?: string; action?: "card" | "diet" | "summary" | "followup" | "move" | "week";
   /** action "move" (#695): a free room for the nights left, applied only when tapped. */
   move?: { patient_id: string; stay_id: string; room_id: string; room_name: string; from_room_id: string };
 };

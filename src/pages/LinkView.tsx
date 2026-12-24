@@ -8,7 +8,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
-import { Area, BottomSheet, Btn, Empty, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText } from "@/components/kit";
+import { Area, BottomSheet, Btn, Callout, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 
 type Check = { text: string; required: boolean; done: boolean };
@@ -49,21 +49,40 @@ export default function LinkView() {
   const [leaving, setLeaving] = useState<{ stay_id: string; name: string; to: string; saved: boolean; final: boolean }[]>([]);
   const [discharge, setDischarge] = useState<DischargeView | null>(null);
   const isDoctor = day?.who.kind === "doctor";
-  // The morning round (#423): who is due a review today, with the last note; the plan written here is what the admin books from.
-  type RoundRow = { patient_id: string; name: string; day: number; days: number; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
-  const [round, setRound] = useState<RoundRow[]>([]);
+  // The morning round (#423, #1436): everyone in house, reviews due first; the plan written here is what the admin books from.
+  type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
+  // null until read; false when it could not be: an unread round must never say nobody is in house.
+  const [round, setRound] = useState<RoundRow[] | null | false>(null);
   const [seeing, setSeeing] = useState<RoundRow | null>(null);
   const [plan, setPlan] = useState("");
+  const [newer, setNewer] = useState(false);
+  // Brought on screen once: a save that did nothing visible would be tapped again.
+  const newerNote = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (newer) newerNote.current?.scrollIntoView({ block: "center" }); }, [newer]);
   const [busy, setBusy] = useState(false);
-  const loadRound = useCallback(() => { fetch(`${API_BASE}/public/link/${token}/round`).then((r) => r.json()).then(setRound).catch(() => setRound([])); }, [token]);
+  const loadRound = useCallback(() => { fetch(`${API_BASE}/public/link/${token}/round`).then((r) => (r.ok ? r.json() : false)).then(setRound).catch(() => setRound(false)); }, [token]);
   useEffect(() => { if (isDoctor) loadRound(); }, [isDoctor, loadRound]);
-  const savePlan = async () => {
+  // One visit, saved or taken back. The row changes where it stands: a list that jumped would put the next tap on the wrong patient.
+  const visit = async (r: RoundRow, body: { seen: boolean } | { plan: string; was: string | null }) => {
+    const res = await fetch(`${API_BASE}/public/link/${token}/round/${r.patient_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    if (!res?.ok) {
+      const no = await res?.json().catch(() => null);
+      // Someone wrote a newer plan: theirs is shown, what the doctor typed stays, and the next save is over the newer one knowingly.
+      if (res?.status === 409 && no && "plan" in no) { setSeeing((x) => x && { ...x, plan: no.plan }); setNewer(true); setRound((l) => l && l.map((x) => (x.patient_id === r.patient_id ? { ...x, plan: no.plan } : x))); return false; }
+      toast.error((res?.status === 409 || res?.status === 404) && no?.error ? no.error : "Not saved. Check the connection and try again."); return false;
+    }
+    const now = (await res.json()) as Pick<RoundRow, "plan" | "seen">;
+    setRound((l) => l && l.map((x) => (x.patient_id === r.patient_id ? { ...x, plan: now.plan, seen: now.seen } : x)));
+    return true;
+  };
+  const undoVisit = async (r: RoundRow) => { if (await visit(r, { seen: false })) setSeeing(null); };
+  const seen = async (r: RoundRow) => { if (await visit(r, { seen: true })) { setSeeing(null); toastUndo(`${r.name}: seen, no change`, () => undoVisit(r)); } };
+  const planChanged = !!seeing && plan.trim() !== (seeing.plan || "").trim();
+  const saveVisit = async () => {
     setBusy(true);
-    const res = await fetch(`${API_BASE}/public/link/${token}/round/${seeing!.patient_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan }) }).catch(() => null);
+    if (!planChanged) await seen(seeing!);
+    else if (await visit(seeing!, { plan, was: seeing!.plan })) { setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
     setBusy(false);
-    if (!res?.ok) { toast.error("Not saved. Check the connection and try again."); return; }
-    toast.success("Plan saved. The centre books from it.");
-    setSeeing(null); loadRound();
   };
   useEffect(() => {
     if (isDoctor) fetch(`${API_BASE}/public/link/${token}/discharges`).then((r) => r.json()).then((l: typeof leaving) => setLeaving([...l].sort((a, b) => Number(a.final) - Number(b.final) || a.to.localeCompare(b.to)))).catch(() => setLeaving([]));
@@ -133,14 +152,15 @@ export default function LinkView() {
   if (!day) return <FullPage><Loading rows={3} /></FullPage>;
 
   const staff = day.who.kind !== "patient";
-  const due = round.filter((r) => !r.booked);
-  const booked = round.filter((r) => r.booked);
   const theirs = (r: RoundRow) => !!r.booked?.doctor && r.booked.doctor !== day.who.name;
   const roundRow = (r: RoundRow) => (
-    <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); }}
-      facts={`Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}
-      trailing={r.plan ? "Plan ›" : "›"} />
+    <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); }}
+      facts={r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
+        : `Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}
+      trailing={r.seen || theirs(r) ? "›" : undefined}
+      action={r.seen || theirs(r) ? undefined : <Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>} />
   );
+  const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(roundRow)}</ListGroup> : null);
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
@@ -168,10 +188,12 @@ export default function LinkView() {
       {isDoctor && day.date === day.today ? (
         <section className="mt-3" aria-label="Round">
           {/* What needs the doctor's decision comes first (#990); another doctor's guest is muted, there to know, not to see. */}
-          {due.length ? <ListGroup title="Reviews due, not booked" count={due.length}>{due.map(roundRow)}</ListGroup> : null}
-          <div className={due.length ? "mt-3" : ""}><ListGroup title="Round" count={booked.length}>
-            {booked.length ? booked.map(roundRow) : <Empty text={due.length ? "No other reviews today." : "No reviews due today."} />}
-          </ListGroup></div>
+          {round ? (<>
+            {roundGroup("Reviews due, not booked", round.filter((r) => r.due))}
+            {roundGroup("Reviews booked today", round.filter((r) => r.booked))}
+            {roundGroup("Everyone else in house", round.filter((r) => !r.due && !r.booked))}
+            {round.length ? null : <ListGroup title="Round"><Empty text="Nobody in house today." /></ListGroup>}
+          </>) : round === false ? <ErrorLine text="The round could not be read." retry={loadRound} /> : <Loading rows={3} />}
         </section>
       ) : null}
 
@@ -253,8 +275,9 @@ export default function LinkView() {
       ) : null}
 
       <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) setSeeing(null); }} title={seeing ? `Review · ${seeing.name}` : "Review"}
-        note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label="Save the plan" busy={busy} save={savePlan} />}>
+        note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing?.seen ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing?.seen ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
+          {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
           <ListGroup><TextRow label={seeing.last ? `Last note · ${dayText(seeing.last.date)}` : "Last note"} faint={!seeing.last}>{seeing.last?.note || "No note yet: a first review."}</TextRow></ListGroup>
           {seeing.facts ? (
             <ListGroup title="This week">
@@ -263,6 +286,7 @@ export default function LinkView() {
               <TextRow label="Diet" faint={!seeing.facts.diet}>{seeing.facts.diet || "No plan chosen"}</TextRow>
             </ListGroup>
           ) : null}
+          {newer ? <div ref={newerNote} className="mt-3" role="alert"><Callout tone="notice" title="Not saved: the plan changed while you were writing">Now: {seeing.plan || "no plan"}<br />Yours is below. Add what you need from the newer plan, then save.</Callout></div> : null}
           <Area label="Plan for the coming week" note="The centre books the week from this." rows={5} value={plan} onChange={(e) => setPlan(e.target.value)} />
         </>) : null}
       </BottomSheet>
