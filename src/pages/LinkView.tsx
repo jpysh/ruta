@@ -33,6 +33,9 @@ const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weigh
 const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", "Co-therapist not here"], ["patient_absent", "Patient not here"], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** A guest's own page: when they leave, told before they arrive, and what the centre wrote for them around a treatment. */
+type GuestDay = Day & { leaves?: string | null; advice?: { before: string | null; after: string | null } | null };
+const longDay = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const shift = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** One reading: saved on leaving the box when it can be, asked about when it is unusual, refused in words when it cannot be. */
@@ -61,7 +64,7 @@ export default function LinkView() {
   const [params] = useSearchParams();
   const [date, setDate] = useState<string | null>(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "") ? params.get("date") : null));
   const centreName = useCentreName("");
-  const [day, setDay] = useState<Day | null>(null);
+  const [day, setDay] = useState<GuestDay | null>(null);
   const [unfolded, setUnfolded] = useState<string[]>([]);
   const [gone, setGone] = useState(false);
   const [raise, setRaise] = useState<{ appointment_id?: string } | null>(null);
@@ -74,7 +77,7 @@ export default function LinkView() {
   type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: { by: string; at: string; yesterday: boolean; note: string | null; looked?: boolean } | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
   // null until read; false when it could not be: an unread round must never say nobody is in house.
   const [round, setRound] = useState<RoundRow[] | null | false>(null);
-  const [seeing, setSeeing] = useState<RoundRow | null>(null);
+  const [seeing, setSeeing] = useState<(RoundRow & { facts?: { meals?: string[] } }) | null>(null);
   const [plan, setPlan] = useState("");
   const [newer, setNewer] = useState(false);
   // The choice last put in the plan (#1436): another replaces it, and what the doctor typed beside it stays.
@@ -242,7 +245,12 @@ export default function LinkView() {
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
-  const label = new Date(`${day.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const label = longDay(day.date);
+  const classList = classes.length ? (
+    <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
+      {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={c.room ?? undefined} />)}
+    </ListGroup>
+  ) : null;
 
   return (
     <FullPage title={day.who.name} note={day.centre}>
@@ -262,7 +270,11 @@ export default function LinkView() {
         ))}
       </div>
 
-      {day.arrives ? <p className="mt-2 text-center text-sm text-muted-foreground">Your stay starts {new Date(`${day.arrives}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}.</p> : null}
+      {/* Before arrival the dates are what a guest opens this for; their details come next, above the classes. */}
+      {day.arrives ? <div className="mt-3"><ListGroup title={day.leaves ? "Your stay" : "Your visit"}>
+        <TextRow label={day.leaves ? "You arrive" : "You come"}>{longDay(day.arrives)}</TextRow>
+        {day.leaves ? <TextRow label="You leave">{longDay(day.leaves)}</TextRow> : null}
+      </ListGroup></div> : null}
 
       {isDoctor && day.date === day.today ? (
         <section className="mt-3" aria-label="Round">
@@ -280,7 +292,7 @@ export default function LinkView() {
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
       <div className="mt-3">
-        {day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
+        {day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
           const over = day.date < day.today || (day.date === day.today && end <= hm((toMin(day.now) + Math.floor((Date.now() - loadedAt.current) / 60000)) % 1440));
           const facts = [staff ? it.patient : null, it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
@@ -332,15 +344,18 @@ export default function LinkView() {
           );
         })}</ListGroup>}
       </div>
-      {classes.length ? (
-        <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
-          {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={c.room ?? undefined} />)}
+      {day.advice ? (
+        <ListGroup title="From the centre, for you">
+          {day.advice.before ? <TextRow label="Before treatment">{day.advice.before}</TextRow> : null}
+          {day.advice.after ? <TextRow label="After treatment">{day.advice.after}</TextRow> : null}
         </ListGroup>
       ) : null}
+      {day.arrives ? null : classList}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
         return <div className="mt-3"><ListGroup><Row title="Your details" facts={readDraft(detailsDraft) ? <span className="font-semibold text-notice">Not sent yet. Open and save.</span> : filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={openDetails} /></ListGroup></div>;
       })() : null}
+      {day.arrives ? classList : null}
       {day.feedback ? (
         <ListGroup title={day.feedback.visit ? "How was your visit?" : "How was your stay?"}>
           {day.feedback.given ? <TextRow label="Thank you">The centre has your answer.</TextRow> : (
@@ -377,6 +392,7 @@ export default function LinkView() {
               <TextRow label="Readings" faint={!seeing.facts.readings.length}>{seeing.facts.readings.length ? seeing.facts.readings.join("  ·  ") : "None recorded yet"}</TextRow>
               <TextRow label="Treatments, last 7 days" faint={!seeing.facts.treatments}>{seeing.facts.treatments || "None yet"}</TextRow>
               <TextRow label="Diet" faint={!seeing.facts.diet}>{seeing.facts.diet || "No plan chosen"}</TextRow>
+              <TextRow label="Food today" faint={!seeing.facts.meals?.length}>{seeing.facts.meals?.join("\n") || "The centre's usual food"}</TextRow>
             </ListGroup>
           ) : null}
           {newer ? <div ref={newerNote} className="mt-3" role="alert"><Callout tone="notice" title="Not saved: the plan changed while you were writing">Now: {seeing.plan || "no plan"}<br />Yours is below. Add what you need from the newer plan, then save.</Callout></div> : null}

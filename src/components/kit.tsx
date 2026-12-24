@@ -14,7 +14,7 @@ import { API_BASE } from "@/lib/apiBase";
 /** A greyed main button stays readable (about 5:1); its label says what is missing (#1077). */
 const offPrimary = "disabled:bg-secondary disabled:text-muted-foreground";
 
-export const field = `h-11 w-full rounded-xl border border-[hsl(var(--input)/0.45)] bg-background px-3.5 text-base tabular-nums transition-shadow placeholder:text-muted-foreground focus:border-primary focus:shadow-[0_0_0_3px_hsl(var(--primary)/0.18)] focus-visible:outline-none disabled:opacity-60`;
+export const field = `h-11 w-full rounded-xl border border-input bg-background px-3.5 text-base tabular-nums transition-shadow placeholder:text-muted-foreground focus:border-primary focus:shadow-[0_0_0_3px_hsl(var(--primary)/0.18)] focus-visible:outline-none disabled:opacity-60`;
 /** A field that is a button or a date line: the same box, but it grows with large text rather than cutting its value. */
 const growing = field.replace("h-11", "min-h-11 py-2");
 const chevron = <svg aria-hidden viewBox="0 0 16 16" className="pointer-events-none h-4 w-4 flex-none text-muted-foreground"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -22,7 +22,7 @@ const lbl = "mt-3 mb-1 block text-sm font-semibold text-muted-foreground";
 export const noteText = "text-sm text-muted-foreground";
 /** Two short fields side by side (From and Until), one above the other when large text would clip them. */
 export const pair = "grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3";
-export const chip = "min-h-11 max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-full border border-[hsl(var(--input)/0.45)] px-3.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+export const chip = "min-h-11 max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-full border border-input px-3.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
 export const wide = "min-h-11 w-full rounded-full font-semibold";
 // Seeded names are stored as massage_table; the admin reads "massage table".
 export const say = (s: string) => s.replace(/_/g, " ");
@@ -260,7 +260,7 @@ export const Days = ({ value, onChange }: { value: string[]; onChange: (v: strin
   <div className="grid grid-cols-7 justify-items-center gap-1.5">
     {WEEK.map((d) => (
       <button key={d} type="button" aria-label={d[0].toUpperCase() + d.slice(1)} aria-pressed={value.includes(d)} onClick={() => onChange(value.includes(d) ? value.filter((x) => x !== d) : [...value, d])}
-        className="aspect-square min-h-11 w-full min-w-0 max-w-11 rounded-full border border-[hsl(var(--input)/0.45)] text-sm font-semibold capitalize text-foreground/75 transition-colors aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">{d.slice(0, 2)}</button>
+        className="aspect-square min-h-11 w-full min-w-0 max-w-11 rounded-full border border-input text-sm font-semibold capitalize text-foreground/75 transition-colors aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">{d.slice(0, 2)}</button>
     ))}
   </div>
 );
