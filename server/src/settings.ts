@@ -70,6 +70,7 @@ const settingsSchema = z.object({
   centre_kind: z.enum(KIND_IDS).optional(),
   own_treatments: z.boolean().optional(),
   doctor_sees_guests: z.boolean().optional(),
+  morning_check: z.boolean().optional(),
   word_patient: z.enum(['Patient', 'Guest']).optional(),
   word_therapist: z.enum(['Therapist', 'Teacher']).optional(),
   word_leaving: z.enum(['Discharge', 'Departure']).optional(),

@@ -21,9 +21,9 @@ const therapies: LibraryTherapy[] = [
   T('Steam Bath', 'Sitting in a steam cabinet with the head outside.', 30, 1, ['steam', 'shower'], ['Cold towel for the head'], true),
   T('Local Steam', 'Steam directed at one part of the body.', 30, 1, ['steam'], []),
   T('Facial Steam', 'Steam for the face.', 30, 1, ['steam'], []),
-  T('Sauna Bath', 'Dry heat in a sauna, then a shower. Example length.', 30, 1, ['sauna', 'shower'], [], true),
+  T('Sauna Bath', 'Dry heat in a sauna, then a shower.', 30, 1, ['sauna', 'shower'], [], true),
   T('Hip Bath', 'Sitting in a tub with the hips and lower abdomen in water.', 30, 1, ['hip_bath_tub'], [], true),
-  T('Spinal Bath', 'Lying in a shallow tub that wets only the spine. Example length.', 30, 1, ['spinal_bath_tub'], [], true),
+  T('Spinal Bath', 'Lying in a shallow tub that wets only the spine.', 30, 1, ['spinal_bath_tub'], [], true),
   T('Spinal Spray', 'A spray of water along the spine.', 30, 1, ['spinal_bath_tub'], [], true),
   T('Immersion Bath', 'Lying in a full tub of water.', 30, 1, ['immersion_tub'], [], true),
   T('Foot and Arm Bath', 'Feet and forearms in tubs of water.', 30, 1, ['foot_and_arm_tubs'], []),
@@ -32,9 +32,9 @@ const therapies: LibraryTherapy[] = [
   T('Local Jet Spray', 'A jet of water on one area.', 30, 1, ['jet_spray', 'shower'], [], true),
   T('Under Water Massage', 'Massage with a jet of water while lying in a tub.', 30, 1, ['underwater_massage_tub'], [], true),
   T('Whirlpool Bath', 'Sitting in a tub of moving water.', 30, 1, ['whirlpool_tub'], [], true),
-  T('Mud Pack', 'A pack of wet mud on the abdomen, eyes or a joint. Example length.', 30, 1, table, ['Mud', 'Muslin cloth']),
+  T('Mud Pack', 'A pack of wet mud on the abdomen, eyes or a joint.', 30, 1, table, ['Mud', 'Muslin cloth']),
   T('Full Mud Bath', 'Mud over the whole body, dried and washed off.', 60, 1, ['mud_bath_bed', 'shower'], ['Mud'], true),
-  T('Wet Sheet Pack', 'The body wrapped in a wet sheet and blankets. Example length.', 60, 1, table, ['Wet sheet', 'Woollen blankets'], true),
+  T('Wet Sheet Pack', 'The body wrapped in a wet sheet and blankets.', 60, 1, table, ['Wet sheet', 'Woollen blankets'], true),
   T('Abdominal Pack', 'A wet cloth around the abdomen, covered with a dry one.', 30, 1, table, ['Muslin cloth', 'Woollen cloth']),
   T('Chest Pack', 'A wet cloth around the chest, covered with a dry one.', 30, 1, table, ['Muslin cloth', 'Woollen cloth'], true),
   T('Gastro-hepatic Pack', 'Hot and cold packs together over the upper abdomen.', 30, 1, table, ['Hot water bag', 'Ice bag', 'Muslin cloth']),
@@ -42,14 +42,14 @@ const therapies: LibraryTherapy[] = [
   T('Hot and Cold Fomentation', 'Hot and cold cloths in turn on one area.', 30, 1, table, ['Hot water bag', 'Ice bag', 'Towels']),
   T('Mustard Pack', 'A warm mustard paste on one area.', 30, 1, table, ['Mustard powder', 'Muslin cloth']),
   T('Rice Ganji and Turmeric', 'Rice starch and turmeric applied to the body, then washed off.', 45, 1, [...table, 'shower'], ['Rice ganji', 'Turmeric'], true),
-  T('Enema', 'Plain warm water enema, on the doctor\'s advice. Example length.', 30, 1, ['enema_set'], [], true),
+  T('Enema', 'Plain warm water enema, on the doctor\'s advice.', 30, 1, ['enema_set'], [], true),
   T('Colon Hydrotherapy', 'Colon irrigation with a machine, on the doctor\'s advice.', 60, 1, ['colon_hydrotherapy_unit'], [], true),
   T('Acupressure', 'Finger pressure on points of the body.', 30, 1, [], []),
   T('Acupuncture', 'Fine needles at points of the body, by someone qualified.', 30, 1, table, ['Sterile needles']),
-  T('Physiotherapy', 'Exercises and physical treatment on the doctor\'s advice. Example length.', 45, 1, table, []),
+  T('Physiotherapy', 'Exercises and physical treatment on the doctor\'s advice.', 45, 1, table, []),
   T('Yoga Therapy', 'Yoga chosen for one patient, one to one.', 60, 1, ['yoga_mats'], []),
   T('Pranayama and Meditation', 'Breathing and meditation, one to one.', 60, 1, ['yoga_mats'], []),
-  T('Jala Neti', 'Cleansing the nose with salted lukewarm water. Example length.', 15, 1, [], ['Neti pot', 'Salt']),
+  T('Jala Neti', 'Cleansing the nose with salted lukewarm water.', 15, 1, [], ['Neti pot', 'Salt']),
   { ...T('Consultation', 'BP and a talk with the doctor; the treatments and diet are reviewed.', 20, 1, ['bp_monitor', 'examination_bed'], []), consultation: true },
 ];
 
@@ -108,5 +108,5 @@ const classes: StarterClass[] = [
   { name: 'Health talk', start: '20:00', end: '20:30', optional: true },
 ];
 
-export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true }, words: AYURVEDA_WORDS,
+export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: false }, words: AYURVEDA_WORDS,
   examples: { ...PLAIN_EXAMPLES, therapy: 'Hip Bath', centre: 'Green Valley Nature Cure', qualification: 'BNYS', phones: '+91 90000 00000', website: 'yourcentre.in', email: 'care@yourcentre.in' } };

@@ -20,7 +20,7 @@ const DAY_MS = 86400000;
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 const between = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 const first = (name: string) => name.split(" ")[0];
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${inWords(n === 1 ? one : many)}`;
 const json = { "Content-Type": "application/json" };
 
 /** What the card holds about the stay it is showing (residentDay). */

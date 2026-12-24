@@ -168,6 +168,7 @@ app.post('/staff', async (req: Request, res: Response) => {
     phone: z.string().optional(),
     weekly_schedule: z.record(z.string(), z.any()).default({}),
     role: z.enum(['therapist', 'doctor']).default('therapist'),
+    morning_check: z.boolean().optional(),
     ...doctorFields,
   });
   const body = schema.parse(req.body);
@@ -187,6 +188,7 @@ app.put('/staff/:id', async (req: Request, res: Response) => {
     weekly_schedule: z.record(z.string(), z.any()).optional(),
     is_active: z.boolean().optional(),
     role: z.enum(['therapist', 'doctor']).optional(),
+    morning_check: z.boolean().optional(),
     ...doctorFields,
   });
   const body = schema.parse(req.body);

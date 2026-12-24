@@ -19,6 +19,7 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
 import { planDiet } from './patientDiet.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
+import { checkBody, morningList, saveCheck } from './morningCheck.js';
 import { checkReading, notDoneYet, READING } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 import { inWords } from './words.js';
@@ -121,16 +122,19 @@ export async function openAlerts(prisma: PrismaClient) {
   const today = centreClock(zone).date;
   const staff = new Map((await prisma.staff.findMany({ where: { id: { in: issues.map((i) => i.staff_id) } }, select: { id: true, name: true, phone: true } })).map((s) => [s.id, s]));
   const include = { Room: { select: { name: true } }, Patient: { select: { name: true } }, Therapy: { select: { name: true } } } as const;
+  // From the morning check: the guest is named by themself, in the room they sleep in.
+  const checked = new Map((await prisma.patient.findMany({ where: { id: { in: issues.flatMap((i) => i.patient_id ?? []) } }, select: { id: true, name: true, Stays: { where: { start_date: { lte: new Date(`${today}T00:00:00.000Z`) } }, orderBy: { start_date: 'desc' }, take: 1, select: { GuestRoom: { select: { name: true } } } } } })).map((p) => [p.id, p]));
   const alerts = await Promise.all(issues.map(async (i) => {
+    const slept = i.patient_id ? checked.get(i.patient_id) : undefined;
     const at = centreClock(zone, i.created_at);
     const named = i.appointment_id ? await prisma.appointment.findUnique({ where: { id: i.appointment_id }, include }) : null;
     const now = toMinutes(at.time);
-    const likely = i.appointment_id ? null : (await prisma.appointment.findMany({ where: { OR: [{ staff_id: i.staff_id }, { co_staff_ids: { has: i.staff_id } }], ...HAPPENING, scheduled_date: new Date(`${at.date}T00:00:00.000Z`) }, include }))
+    const likely = i.appointment_id || i.patient_id ? null : (await prisma.appointment.findMany({ where: { OR: [{ staff_id: i.staff_id }, { co_staff_ids: { has: i.staff_id } }], ...HAPPENING, scheduled_date: new Date(`${at.date}T00:00:00.000Z`) }, include }))
       .find((x) => toMinutes(x.start_time) <= now && now < toMinutes(x.start_time) + x.duration_minutes) ?? null;
     const a = named ?? likely;
     return {
       id: i.id, kind: i.kind, note: i.note, by: staff.get(i.staff_id)?.name ?? inWords('A therapist'), phone: staff.get(i.staff_id)?.phone ?? null,
-      guest: a?.Patient.name ?? null, room: a?.Room?.name ?? null, treatment: a ? `${a.start_time} ${a.Therapy.name}` : null, likely: !!likely,
+      guest: slept?.name ?? a?.Patient.name ?? null, room: slept ? slept.Stays[0]?.GuestRoom?.name ?? null : a?.Room?.name ?? null, treatment: i.patient_id ? 'Morning check' : a ? `${a.start_time} ${a.Therapy.name}` : null, likely: !!likely,
       at: at.time, on: at.date === today ? null : dayName(at.date),
     };
   }));
@@ -145,15 +149,15 @@ type Told = { kind: string; by: string; at: string; yesterday: boolean; note: st
 async function unwellNow(zone: string, prisma: PrismaClient) {
   const today = centreClock(zone).date;
   const from = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
-  const issues = (await prisma.linkIssue.findMany({ where: { kind: { in: ['unwell', 'reading'] }, appointment_id: { not: null }, created_at: { gte: new Date(Date.now() - 3 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
+  const issues = (await prisma.linkIssue.findMany({ where: { kind: { in: ['unwell', 'reading'] }, OR: [{ appointment_id: { not: null } }, { patient_id: { not: null } }], created_at: { gte: new Date(Date.now() - 3 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
     .filter((i) => centreClock(zone, i.created_at).date >= from);
   const [appts, staff] = await Promise.all([
-    prisma.appointment.findMany({ where: { id: { in: issues.map((i) => i.appointment_id!) } }, select: { id: true, patient_id: true } }),
+    prisma.appointment.findMany({ where: { id: { in: issues.flatMap((i) => i.appointment_id ?? []) } }, select: { id: true, patient_id: true } }),
     prisma.staff.findMany({ where: { id: { in: issues.map((i) => i.staff_id) } }, select: { id: true, name: true } }),
   ]);
   const told = new Map<string, Told[]>();
   for (const i of [...issues.filter((x) => x.kind === 'unwell'), ...issues.filter((x) => x.kind === 'reading')]) {
-    const patient = appts.find((a) => a.id === i.appointment_id)?.patient_id;
+    const patient = i.patient_id ?? appts.find((a) => a.id === i.appointment_id)?.patient_id;
     const clock = centreClock(zone, i.created_at);
     const list = patient ? told.get(patient) ?? [] : [];
     if (!patient || (i.kind === 'unwell' && list.length)) continue;
@@ -161,6 +165,10 @@ async function unwellNow(zone: string, prisma: PrismaClient) {
   }
   return told;
 }
+
+/** Whose link opens the morning check, where the centre has one: a doctor's, and that of anyone marked in Staff as doing it. */
+const checksMornings = async (who: Person, on: boolean | undefined) =>
+  !!on && who.kind !== 'patient' && (who.kind === 'doctor' || !!(await prisma.staff.findUnique({ where: { id: who.id }, select: { morning_check: true } }))?.morning_check);
 
 export const linkRouter = Router();
 
@@ -249,11 +257,12 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const details = who.kind === 'patient' && (stillHere || !anyStay) ? await prisma.patient.findUnique({ where: { id: who.id }, select: DETAILS }) : null;
   // What this person told the centre on the day shown (or today, when closing has turned the page to tomorrow),
   // and whether anyone has seen it: said on the page, not only in a message that fades.
-  const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
+  const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, patient_id: null, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
     .map((i) => ({ kind: i.kind, note: i.kind === 'reading' ? i.note : null, appointment_id: i.appointment_id, seen: i.seen, clock: centreClock(settings?.timezone || 'Asia/Kolkata', i.created_at) }))
     .filter((i) => i.clock.date === date || (closed && date === tomorrow && i.clock.date === today)).map(({ clock: c, ...i }) => ({ ...i, at: c.time }));
   res.json({
     who: { kind: who.kind, name: who.name },
+    morning_check: await checksMornings(who, settings?.morning_check),
     // The first number on the letterhead is the one to ring when it cannot wait.
     ...(who.kind === 'patient' ? {} : { said, phone: (settings?.letterhead as { phones?: string } | null)?.phones?.split(',')[0].trim() || null }),
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
@@ -480,6 +489,24 @@ async function reviewChoices(stays: Prisma.PatientStayGetPayload<{ include: { Pa
     return [s.patient_id, { same: had.size && left >= 1 ? `${start}: same again. ${listed([...had].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))}.` : null, plans, example: starters.some((c) => c.example) }] as const;
   })));
 }
+
+async function checkerOf(req: Request, res: Response) {
+  const who = await personOf(String(req.params.token));
+  if (!who) { gone(res); return null; }
+  if (who.kind === 'patient' || !(await checksMornings(who, (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.morning_check))) { res.status(403).json({ error: 'The morning check is not on this link.' }); return null; }
+  return who;
+}
+linkRouter.get('/:token/morning', async (req: Request, res: Response) => {
+  const who = await checkerOf(req, res);
+  if (who) res.json(await morningList(who, prisma));
+});
+linkRouter.put('/:token/morning/:patientId', async (req: Request, res: Response) => {
+  const who = await checkerOf(req, res);
+  if (!who) return;
+  const out = await saveCheck(who, String(req.params.patientId), checkBody.parse(req.body), prisma);
+  if ('error' in out) { res.status(out.status).json({ error: out.error }); return; }
+  res.json(out.row);
+});
 
 linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   const who = await doctorOf(req, res);

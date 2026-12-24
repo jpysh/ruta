@@ -81,7 +81,7 @@ export function RoomSheet({ room, preset = [], open, onClose, amenityOptions, on
 }
 
 // ---- Therapists and doctors ----
-export const personSub = (s: UiStaff) => [s.role === "doctor" ? "Doctor" : "Therapist", s.status !== "Active" ? "not working here now" : `${s.specializations.length} ${s.specializations.length === 1 ? "therapy" : "therapies"}`].join(" · ");
+export const personSub = (s: UiStaff) => [s.role === "doctor" ? "Doctor" : s.morningCheck ? "Morning check" : "Therapist", s.status !== "Active" ? "not working here now" : s.morningCheck && !s.specializations.length ? "" : `${s.specializations.length} ${s.specializations.length === 1 ? "therapy" : "therapies"}`].filter(Boolean).join(" · ");
 
 /** One range a weekday (#351): "07:00-15:00", or "" for a day off. */
 type Week = Record<string, string>;
@@ -117,6 +117,9 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
   const full = `${centre.opening}-${centre.closing}`;
   const [week, setWeek] = useState<Week>({}); const [hoursPage, setHoursPage] = useState(false); const [touched, setTouched] = useState(false);
   const [edit, setEdit] = useState<Edit | null>(null);
+  // Offered only where the centre has a morning check, or to someone already marked.
+  const [checks, setChecks] = useState(false); const [hasCheck, setHasCheck] = useState(false);
+  useEffect(() => { if (open) fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => setHasCheck(!!s?.morning_check)).catch(() => {}); }, [open]);
   useEffect(() => {
     if (!open) return;
     const h = person?.hours && Object.keys(person.hours).length ? person.hours : null;
@@ -124,7 +127,7 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
     setHoursPage(false); setTouched(false); setEdit(null); setMany(null); setGenders({});
     setName(person?.name ?? ""); setRole(person?.role ?? preset?.role ?? "therapist"); // A new person starts with no gender: a silent default sent same-gender therapies to the wrong therapist (#568).
     setGender(person ? (person.gender === "Male" ? "Male" : "Female") : preset?.gender ?? "");
-    setGives(person?.specializations ?? preset?.gives ?? []); setPhone(person?.phone ?? "");
+    setGives(person?.specializations ?? preset?.gives ?? []); setPhone(person?.phone ?? ""); setChecks(!!person?.morningCheck);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, person]);
   const hoursOf = (w: Week) => Object.fromEntries(WEEK.map((d) => [d, w[d] ? { start: w[d].slice(0, 5), end: w[d].slice(6) } : null]));
@@ -142,15 +145,16 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
     try {
       const ids = gives.map((n) => therapies.find((t) => t.name === n)?.id).filter(Boolean);
       const hours = hoursOf(week);
-      const body = { name: name.trim(), role, gender: gender.toLowerCase(), specializations: ids, phone: phone.trim(), ...(touched ? { weekly_schedule: hours } : person ? {} : { weekly_schedule: {} }) };
+      const nurse = checks && role === "therapist";
+      const body = { name: name.trim(), role, gender: gender.toLowerCase(), specializations: ids, phone: phone.trim(), morning_check: nurse, ...(touched ? { weekly_schedule: hours } : person ? {} : { weekly_schedule: {} }) };
       const x = await send(person ? `/staff/${person.id}` : "/staff", person ? "PUT" : "POST", body);
-      onSaved({ id: x.id, name: x.name, role: x.role ?? role, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other",
+      onSaved({ id: x.id, name: x.name, role: x.role ?? role, morningCheck: x.morning_check, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other",
         specializations: (x.specializations || []).map((id: string) => therapies.find((t) => String(t.id) === String(id))?.name).filter(Boolean),
         phone: x.phone || "", schedule: "", hours: x.weekly_schedule, status: x.is_active === false ? "Inactive" : "Active" });
       if (person) {
-        const before = { name: person.name, role: person.role, gender: person.gender.toLowerCase(), phone: person.phone, specializations: person.specializations.map((n) => therapies.find((t) => t.name === n)?.id).filter(Boolean), ...(touched ? { weekly_schedule: person.hours ?? {} } : {}) };
+        const before = { name: person.name, role: person.role, gender: person.gender.toLowerCase(), phone: person.phone, morning_check: !!person.morningCheck, specializations: person.specializations.map((n) => therapies.find((t) => t.name === n)?.id).filter(Boolean), ...(touched ? { weekly_schedule: person.hours ?? {} } : {}) };
         savedWithUndo(`${x.name} saved`, `/staff/${person.id}`, before, person, onSaved);
-      } else toast(role === "therapist" && !ids.length ? `${x.name} added. They can give every therapy; open their card to limit that.` : `${x.name} added`);
+      } else toast(nurse && !ids.length ? `${x.name} added. Share their link: it opens the morning check.` : role === "therapist" && !ids.length ? `${x.name} added. They can give every therapy; open their card to limit that.` : `${x.name} added`);
       onClose();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
@@ -215,8 +219,9 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
           <Seg<"Female" | "Male" | ""> options={[["Female", "Female"], ["Male", "Male"]]} value={genders[n] ?? ""} onChange={(g) => g && setGenders({ ...genders, [n]: g })} /></div>)}</div>
       </Group> : null) : <Group label="Gender" note={gender ? inWords("Used when a therapy needs a therapist of the patient's gender.") : inWords("Choose their gender. A therapy that needs the patient's gender uses it.")}><Seg<"Female" | "Male" | ""> options={[["Female", "Female"], ["Male", "Male"]]} value={gender} onChange={setGender} /></Group>}
       <div className="mt-3"><ChangeLine label="Hours" value={weekText(week)} onClick={() => setHoursPage(true)} /></div>
+      {role === "therapist" && many === null && (hasCheck || checks) ? <Switch label="Does the morning check" note="Their private link lists every guest to check. For a nurse, tick no therapies: they are then not booked for any." on={checks} set={setChecks} /> : null}
       {role === "therapist" ? (
-        <Group label="Therapies they give (optional)" note={therapies.length ? "None ticked means they can give every therapy." : undefined}>
+        <Group label="Therapies they give (optional)" note={!therapies.length ? undefined : checks && many === null ? "None ticked means they give none." : "None ticked means they can give every therapy."}>
           {therapies.length ? <Chips options={therapies.map((t) => t.name)} value={gives} onChange={setGives} /> : <p className={noteText}>Add therapies first, then tick the ones they give.</p>}
         </Group>
       ) : null}

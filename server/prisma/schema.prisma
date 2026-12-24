@@ -234,6 +234,8 @@ model Staff {
   role            String   @default("therapist")
   /// The private link to their own day (#219): no sign-in, reissued to revoke.
   link_token      String?  @unique
+  /// Does the morning check, where the centre has one: their link opens the list. Not a role; with no treatments ticked they give none.
+  morning_check   Boolean  @default(false)
   /// Printed under a doctor's signature on the discharge summary.
   qualification   String?
   reg_no          String?
@@ -492,6 +494,8 @@ model Settings {
   /// Two plain facts, set by the kind and changeable in Settings. Reminders and setup read these, never the kind's name; no rule about a booking reads either.
   own_treatments           Boolean  @default(true)
   doctor_sees_guests       Boolean  @default(true)
+  /// Someone checks every guest each morning: the list on their link and the doctor's (src/morningCheck.ts).
+  morning_check            Boolean  @default(false)
   // What the centre calls its patients, therapists and leaving: wording only (words.ts).
   word_patient             String   @default("Patient")
   word_therapist           String   @default("Therapist")
@@ -595,6 +599,8 @@ model LinkIssue {
   id             String   @id @default(uuid())
   staff_id       String
   appointment_id String?
+  /// Set when it came from the morning check, which has no treatment to name the guest by.
+  patient_id     String?
   kind           String
   note           String?
   created_at     DateTime @default(now())
