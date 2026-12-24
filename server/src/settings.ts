@@ -66,6 +66,7 @@ const settingsSchema = z.object({
   // Digits only: wa.me rejects a plus sign, spaces or a leading zero.
   support_whatsapp: z.string().trim().regex(/^\d{8,15}$/, 'Use international format with no + or leading zero, e.g. 420777558262').or(z.literal('')).nullish(),
   patient_support_whatsapp: z.string().trim().regex(/^\d{8,15}$/, 'Use international format with no + or leading zero, e.g. 420777558262').or(z.literal('')).nullish(),
+  before_treatment: z.string().trim().max(200).nullish(),
   setup_complete: z.boolean().optional(),
   centre_kind: z.enum(KIND_IDS).optional(),
   own_treatments: z.boolean().optional(),
@@ -135,7 +136,7 @@ settingsRouter.put('/', requireAdmin, async (req: Request, res: Response) => {
     address: parsed.data.address ?? null,
     logo: parsed.data.logo ?? null,
   };
-  for (const key of ['support_whatsapp', 'patient_support_whatsapp'] as const) {
+  for (const key of ['support_whatsapp', 'patient_support_whatsapp', 'before_treatment'] as const) {
     if (parsed.data[key] === undefined) delete data[key];
     else data[key] = parsed.data[key] || null;
   }

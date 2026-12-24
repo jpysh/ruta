@@ -7,9 +7,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
+import { useReception } from "@/lib/centreName";
 import { BottomSheet, Btn, LinkBtn } from "@/components/kit";
 
-type Shared = { name: string; phone: string | null; url: string; renewed: boolean };
+type Shared = { name: string; phone: string | null; url: string; renewed: boolean; guest: boolean };
 
 /** wa.me wants the number with its country code and no symbols; a 10-digit number is taken as Indian. */
 export const waHref = (phone: string | null, text: string) => {
@@ -20,11 +21,12 @@ export const waHref = (phone: string | null, text: string) => {
 
 export function useShareLink() {
   const [shared, setShared] = useState<Shared | null>(null);
+  const reception = useReception();
   const share = async (kind: "staff" | "patients", id: string, name: string, renew = false) => {
     const res = await fetch(`${API_BASE}/${kind}/${id}/link${renew ? "?renew=1" : ""}`, { method: "POST" });
     if (!res.ok) { toast.error("The link could not be made."); return; }
     const body = await res.json();
-    setShared({ name, phone: body.phone || null, url: `${window.location.origin}/l/${body.token}`, renewed: renew });
+    setShared({ name, phone: body.phone || null, url: `${window.location.origin}/l/${body.token}`, renewed: renew, guest: kind === "patients" });
   };
   const first = shared?.name.split(" ")[0] ?? "";
   const text = shared ? `${first}, your day at the centre, always up to date: ${shared.url}` : "";
@@ -41,6 +43,7 @@ export function useShareLink() {
         </LinkBtn>
         {shared && !shared.phone ? <p className="text-sm text-muted-foreground">No phone saved for {first}: WhatsApp will ask who to send it to.</p> : null}
         <Btn onClick={copy}>Copy link</Btn>
+        {shared?.guest && !reception ? <p className="text-sm text-muted-foreground">{first} cannot message you from it yet: add your reception's WhatsApp in Settings, Centre details.</p> : null}
       </div>
     </BottomSheet>
   );

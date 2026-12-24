@@ -27,7 +27,7 @@ const MAX_LOGO_BYTES = 500 * 1024;
 type Letterhead = { seal_logo: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string; footer_line: string; discharge_format: string };
 type Settings = {
   centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; morning_check?: boolean; word_patient?: string; word_therapist?: string; word_leaving?: string; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
-  logo: string | null; demo_data: boolean; support_whatsapp: string | null; patient_support_whatsapp: string | null; setup_complete: boolean;
+  logo: string | null; demo_data: boolean; support_whatsapp: string | null; patient_support_whatsapp: string | null; before_treatment?: string | null; setup_complete: boolean;
   enforce_gender_match: boolean; max_treatments_per_day?: number; letterhead: Letterhead | null; plan: string | null; show_footer: boolean; setup_reviewed: string[];
 };
 type Doc = { id: string; name: string; role: string; qualification: string | null; reg_no: string | null; signature: string | null };
@@ -133,7 +133,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         body: JSON.stringify({
           centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, morning_check: settings.morning_check, word_patient: settings.word_patient, word_therapist: settings.word_therapist, word_leaving: settings.word_leaving, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
           slot_minutes: settings.slot_minutes, working_days: settings.working_days, logo: settings.logo,
-          support_whatsapp: settings.support_whatsapp ?? "", patient_support_whatsapp: settings.patient_support_whatsapp ?? "",
+          support_whatsapp: settings.support_whatsapp ?? "", patient_support_whatsapp: settings.patient_support_whatsapp ?? "", before_treatment: settings.before_treatment ?? "",
           enforce_gender_match: settings.enforce_gender_match !== false, max_treatments_per_day: settings.max_treatments_per_day ?? 4, show_footer: settings.show_footer !== false,
           ...(settings.letterhead ? { letterhead: settings.letterhead } : {}),
         }),
@@ -280,6 +280,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
           <p className={`mb-1 ${noteText}`}>WhatsApp numbers shown as a button in the corner. International format, no plus sign or leading zero; empty hides the button.</p>
           <Text label="Help with this app, for you and your staff (optional)" id="support_whatsapp" inputMode="tel" placeholder="420777558262" note="Whoever supports the software itself. Set to the project maintainer by default." value={settings.support_whatsapp ?? ""} onChange={(e) => update("support_whatsapp", e.target.value)} />
           <Text label={inWords("Contact for patients, your reception (optional)")} id="patient_support_whatsapp" inputMode="tel" placeholder="420777558262" note={inWords("Shown on each patient's own link as WhatsApp reception. Hidden while it is the same as the number above.")} value={settings.patient_support_whatsapp ?? ""} onChange={(e) => update("patient_support_whatsapp", e.target.value)} />
+          {settings.own_treatments !== false ? <Area label="Before a treatment (optional)" id="before_treatment" rows={2} maxLength={200} placeholder="Wear loose, comfortable clothes and come 10 minutes early." error={why("before_treatment")} note={inWords("Shown on each patient's own link on a treatment day, unless you wrote something for that patient.")} value={settings.before_treatment ?? ""} onChange={(e) => update("before_treatment", e.target.value)} /> : null}
         </fieldset>
       </BottomSheet>
 
