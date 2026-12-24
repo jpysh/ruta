@@ -9,7 +9,8 @@ const AFTERNOON_END = 16 * 60;
 
 
 /** A line inside a time cell. Treatment is bold; an event or an absence is not. */
-export type RotaLine = { t: string; text: string; bold: boolean; grey?: boolean; noTime?: boolean };
+/** `bring`: what to set out for that therapy, which the whole team's sheet says once at its end. */
+export type RotaLine = { t: string; text: string; bold: boolean; grey?: boolean; noTime?: boolean; bring?: boolean };
 /** `booked` is minutes on treatments (leading or assisting) and events that day. */
 /** `unstaffed`: out for the whole day yet still has treatments booked (#134). */
 export type RotaRow = { name: string; note: string; cells: RotaLine[][]; available: boolean; booked: number; unstaffed?: boolean };
@@ -49,6 +50,11 @@ export const formatBooked = (min: number) => {
   const h = Math.floor(min / 60), m = min % 60;
   return [h ? `${h}h` : '', m ? `${m}m` : ''].filter(Boolean).join(' ');
 };
+
+/** "Abhyanga: Ksheerabala oil, massage table", once for each therapy booked, by name. */
+export const setUpKey = (appts: { therapy_id: string }[], therapyById: Record<string, string>, bringById: Record<string, string>) =>
+  [...new Set(appts.map((a) => a.therapy_id))].filter((id) => bringById[id])
+    .map((id) => `${therapyById[id] || id}: ${bringById[id]}`).sort((a, b) => a.localeCompare(b));
 
 /**
  * Everything the rota prints, worked out before any drawing happens, so the
@@ -186,7 +192,7 @@ export const buildRota = (input: {
             },
             // Who they are working with, under the treatment it belongs to.
             ...(partners.length ? [{ t: a.start_time, bold: false, noTime: true, text: `with ${partners.join(' & ')}` }] : []),
-            ...(input.bringById?.[a.therapy_id] ? [{ t: a.start_time, bold: false, grey: true, noTime: true, text: input.bringById[a.therapy_id] }] : []),
+            ...(input.bringById?.[a.therapy_id] ? [{ t: a.start_time, bold: false, grey: true, noTime: true, bring: true, text: input.bringById[a.therapy_id] }] : []),
           ];
         }),
         // An event the therapist is running is time they are not free, so it
@@ -274,6 +280,9 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   doc.font('Helvetica').fontSize(9);
   const NAME_W = Math.min(120, Math.max(70, ...staff.map((s) => doc.widthOfString(`${s.name} `) + 10)));
 
+  const therapyById = Object.fromEntries(therapies.map((t) => [t.id, t.name]));
+  const bringById = Object.fromEntries(therapies.map((t) => [t.id, [...t.products, ...t.required_amenities.map((x) => x.replace(/_/g, ' '))].join(', ')]));
+
   const rota = buildRota({
     day,
     staff,
@@ -281,14 +290,18 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     events,
     timeOff,
     patientById: Object.fromEntries(patients.map((p) => [p.id, p.name])),
-    therapyById: Object.fromEntries(therapies.map((t) => [t.id, t.name])),
-    bringById: Object.fromEntries(therapies.map((t) => [t.id, [...t.products, ...t.required_amenities.map((x) => x.replace(/_/g, ' '))].join(', ')])),
+    therapyById,
+    bringById,
     roomById: Object.fromEntries(rooms.map((r) => [r.id, r.name])),
     openingTime: settings?.opening_time || '09:00',
     closingTime: settings?.closing_time || '18:00',
     onlyStaffId: staffId,
     person: role,
   });
+
+  // On the team's sheet the same oils and table sat under every treatment, which doubled its pages: said once at
+  // the end instead. One person's own sheet keeps them beside the treatment.
+  if (!staffId) for (const row of rota.rows) row.cells = row.cells.map((c) => c.filter((l) => !l.bring));
 
   // A therapist's own rota is their day, not the centre's problems.
   addHeader(doc, dateISO, `${centreName} — ${Person} rota`, '', staffId ? '' : await notFixedLine(dateISO, prisma));
@@ -311,7 +324,9 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   // therapist asked for by name gets neither heading: it is their own day.
   type Heading = { kind: 'heading'; title: string; group: number };
   type Row = { kind: 'row'; group: number } & RotaRow;
-  const items: (Row | Heading)[] = [];
+  /** A line of the "what to set out" list, three across. */
+  type Key = { kind: 'key'; group: number; texts: string[] };
+  const items: (Row | Heading | Key)[] = [];
   if (staffId) {
     for (const r of rota.rows) items.push({ kind: 'row', group: -1, ...r });
   } else {
@@ -332,6 +347,12 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
       const at = items.length;
       items.push({ kind: 'heading', group: at, title: `${title} — ${group.length}${noun ? ` ${noun}${group.length === 1 ? '' : 's'}` : ''}` });
       for (const r of group) items.push({ kind: 'row', group: at, ...r });
+    }
+    const key = setUpKey(appts.filter((a) => rota.rows.some((r) => teamOf(a).some((id) => staff.find((s) => s.id === id)?.name === r.name))), therapyById, bringById);
+    if (key.length) {
+      const at = items.length;
+      items.push({ kind: 'heading', group: at, title: 'What to set out, by treatment' });
+      for (let i = 0; i < key.length; i += 3) items.push({ kind: 'key', group: at, texts: key.slice(i, i + 3) });
     }
   }
 
@@ -370,7 +391,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   // A page that carries on a group repeats that group's heading. A rota is read
   // where it hangs, and a second page that does not say whether these people are
   // working or off is worse than no second page.
-  const continuedTitle = (it: Row) => `${(items[it.group] as Heading).title} (continued)`;
+  const continuedTitle = (it: Row | Key) => `${(items[it.group] as Heading).title} (continued)`;
   const pageBottom = doc.page.height - doc.page.margins.bottom - FOOTER_H;
 
   const SEP_H = 4;
@@ -388,14 +409,18 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     return Math.max(doc.currentLineHeight(), doc.heightOfString(l.text, { width: colW - 8 - tw }));
   };
   const cellHeight = (cell: RotaLine[], colW: number) =>
-    cell.reduce((sum, l) => sum + lineHeight(l, colW), 0) + Math.max(0, cell.length - 1) * SEP_H;
+    cell.reduce((sum, l, i) => sum + lineHeight(l, colW) + (i && !l.noTime ? SEP_H : 0), 0);
   const headingHeight = (title: string) => {
     applyHeadFont();
     doc.fontSize(cellFont + 1);
     return doc.heightOfString(title, { width: w - 8 }) + 8;
   };
-  const itemHeight = (it: Row | Heading) => {
+  const itemHeight = (it: Row | Heading | Key) => {
     if (it.kind === 'heading') return headingHeight(it.title);
+    if (it.kind === 'key') {
+      doc.font('Helvetica').fontSize(cellFont);
+      return Math.max(...it.texts.map((t) => doc.heightOfString(t, { width: w / 3 - 8 }))) + 6;
+    }
     doc.font('Helvetica-Bold').fontSize(cellFont);
     const nameH = doc.heightOfString(`${it.name}${it.note ? `\n${it.note}` : ''}`, { width: colWidths[0] - 8 }) + 6;
     return Math.max(18, nameH, ...it.cells.map((cell, c) => cellHeight(cell, colWidths[c + 1]) + 6));
@@ -422,7 +447,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     // plus the repeated group heading when the page opens mid-group.
     const overheadAt = (start: number) => {
       const it = items[start];
-      return headerH + (it.kind === 'row' && it.group >= 0 ? headingHeight(continuedTitle(it)) : 0);
+      return headerH + (it.kind !== 'heading' && it.group >= 0 ? headingHeight(continuedTitle(it)) : 0);
     };
     let used = 0;
     let available = pageBottom - startY - overheadAt(0);
@@ -483,13 +508,20 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     const it = items[r];
     if (r > 0 && pageStarts.has(r)) {
       startPage(false);
-      if (it.kind === 'row' && it.group >= 0) drawHeading(continuedTitle(it));
+      if (it.kind !== 'heading' && it.group >= 0) drawHeading(continuedTitle(it));
     }
     if (it.kind === 'heading') {
       drawHeading(it.title);
       continue;
     }
     const rowH = heights[r];
+    if (it.kind === 'key') {
+      doc.rect(x, yy, w, rowH).stroke();
+      doc.font('Helvetica').fontSize(cellFont);
+      it.texts.forEach((t, c) => doc.text(t, x + (w / 3) * c + 4, yy + 3, { width: w / 3 - 8 }));
+      yy += rowH;
+      continue;
+    }
     doc.rect(colX[0], yy, colWidths[0], rowH).stroke();
     doc.font('Helvetica-Bold').fontSize(cellFont).text(it.name, colX[0] + 4, yy + 3, { width: colWidths[0] - 8 });
     // Why someone is out is the useful half of an empty row, so it prints under
@@ -510,7 +542,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
         // A column this wide holds four treatments, and each one wraps. Without
         // a line between them the gap inside an entry looks like the gap
         // between two, and the cell reads as one long instruction.
-        if (i > 0) {
+        if (i > 0 && !l.noTime) {
           doc.save();
           doc.moveTo(colX[k] + 4, ty + SEP_H / 2).lineTo(colX[k] + colWidths[k] - 4, ty + SEP_H / 2)
             .lineWidth(0.4).dash(1.5, { space: 1.5 }).strokeColor('#999').stroke();
