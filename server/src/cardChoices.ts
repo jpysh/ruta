@@ -5,7 +5,7 @@
  * refuse. The browser only shows these.
  */
 import type { PrismaClient } from '@prisma/client';
-import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow } from './availability.js';
+import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
 import { HAPPENING, beforeConsultation, findConflict, loadDay, oncePerCourse, softWarnings, type Action, type Candidate, type Soft, type TreatmentLimits } from './appointmentGuard.js';
 
 export type Kind = 'time' | 'staff' | 'room' | 'therapy';
@@ -515,6 +515,8 @@ export async function bookingWho(dayISO: string, prisma: PrismaClient) {
   const day = new Date(`${dayISO}T00:00:00.000Z`);
   const stays = await prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { Patient: { select: { id: true, name: true } } } });
   const ids = stays.map((s) => s.patient_id);
+  const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+  const today0 = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date())}T00:00:00.000Z`);
   const appts = await prisma.appointment.findMany({
     where: { patient_id: { in: ids }, status: { notIn: ['cancelled', 'no_show'] } },
     orderBy: [{ scheduled_date: 'desc' }, { start_time: 'desc' }],
@@ -522,14 +524,16 @@ export async function bookingWho(dayISO: string, prisma: PrismaClient) {
   });
   const rows = stays.map((s) => {
     const mine = appts.filter((a) => a.patient_id === s.patient_id);
-    const last = mine.find((a) => !a.Therapy.is_consultation && a.scheduled_date <= day) ?? mine.find((a) => !a.Therapy.is_consultation);
+    // "Last" is never a day still to come, whatever day is on screen; else the soonest one ahead (mine is newest first).
+    const had = mine.find((a) => !a.Therapy.is_consultation && a.scheduled_date <= day && a.scheduled_date <= today0);
+    const last = had ?? [...mine].reverse().find((a) => !a.Therapy.is_consultation && a.scheduled_date > today0) ?? [...mine].reverse().find((a) => !a.Therapy.is_consultation);
     const today = mine.filter((a) => a.scheduled_date.getTime() === day.getTime());
     const n = Math.round((day.getTime() - s.start_date.getTime()) / DAY_MS) + 1;
     const of = Math.round((s.end_date.getTime() - s.start_date.getTime()) / DAY_MS) + 1;
     return {
       id: s.patient_id, name: s.Patient.name,
       // On a first day the only one may still be ahead: it is "next", not "last" (#395).
-      note: `Day ${n} of ${of}${last ? ` · ${last.scheduled_date > day ? 'next' : 'last'}: ${last.Therapy.name.replace(/_/g, ' ')} ${dayLabel(last.scheduled_date)}` : ''}`,
+      note: `Day ${n} of ${of}${last ? ` · ${had ? 'last' : 'next'}: ${last.Therapy.name.replace(/_/g, ' ')} ${dayLabel(last.scheduled_date)}` : ''}`,
       therapy_id: last?.therapy_id ?? null,
       last: last ? { name: last.Therapy.name, date: last.scheduled_date.toISOString().slice(0, 10) } : null,
       today: today.length,
@@ -699,14 +703,15 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const shut = centreClosed(settings, base.timeOff, day);
     const rest = limits?.rest_days?.find((r) => r.date === d);
     const away = offOnDay(base.timeOff, 'patient', patientId, day).find((b) => b.whole);
-    const off = shut ? `The centre is ${shut}` : rest ? `A rest day${rest.why ? `: ${rest.why}` : ''}` : away ? `Away (${away.label})` : null;
+    const off = shut ? `The centre is ${shut}` : rest ? `A rest day${rest.why ? `: ${rest.why}` : ''}` : away?.label === NO_TREATMENTS ? NO_TREATMENTS : away ? `Away (${away.label})` : null;
     days.set(d, { ...base, day, appointments: booked.filter((a) => isoOf(a.scheduled_date) === d), off });
   }
   // A line per therapy, as last given; its days are this week's weekdays, week after week.
   const byTherapy = new Map<string, { last: (typeof past)[number]; dates: Set<string> }>();
   // Snehapana prepares for the stay's purification (#375): never proposed on or after its day.
-  const once = await prisma.appointment.findMany({ where: { patient_id: patientId, ...HAPPENING, Therapy: { once_per_course: true }, ...(stay ? { scheduled_date: { gte: stay.start_date, lte: stay.end_date } } : {}) }, orderBy: { scheduled_date: 'asc' } });
-  const purgeISO = once[0] ? isoOf(once[0].scheduled_date) : null;
+  const once = await prisma.appointment.findMany({ where: { patient_id: patientId, ...HAPPENING, Therapy: { once_per_course: true }, ...(stay ? { scheduled_date: { gte: stay.start_date, lte: stay.end_date } } : {}) }, orderBy: { scheduled_date: 'asc' }, include: { Therapy: true } });
+  const purge = once.find((a) => a.Therapy.is_purification);
+  const purgeISO = purge ? isoOf(purge.scheduled_date) : null;
   const weekly = (a: (typeof past)[number], from: string) => {
     // A consultation is the review line below; a once-a-course therapy is not repeated (#365).
     if (a.Therapy?.is_consultation || a.Therapy?.once_per_course) return;
@@ -753,7 +758,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
-    else if (t.once_per_course) l._dates = open.length ? [open[Math.min(prep, open.length - 1)]] : [];
+    else if (t.once_per_course) l._dates = open.length ? [open[Math.min(t.is_purification ? prep : 0, open.length - 1)]] : [];
     else if (t.before_purification) l._dates = open.filter((d) => !purgeISO || d < purgeISO).slice(0, n);
     else {
       l._moves = true;

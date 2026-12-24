@@ -227,31 +227,34 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
 
 // ---- Therapies ----
 export const VITALS: [string, string][] = [["bp", "BP"], ["pulse", "Pulse"], ["weight", "Weight"], ["temp", "Temperature"], ["spo2", "SpO₂"], ["sugar", "Blood sugar"]];
-export const therapySub = (t: UiTherapy) => [`${t.duration} min`, (t.staffRequired ?? 1) > 1 ? `${t.staffRequired} therapists` : "", t.amenities.length ? `needs ${t.amenities.map(say).join(", ")}` : "", t.genderMatch ? "same gender" : "", t.once ? "once a stay" : "", t.before ? "before a purification" : ""].filter(Boolean).join(" · ");
+export const therapySub = (t: UiTherapy) => [`${t.duration} min`, (t.staffRequired ?? 1) > 1 ? `${t.staffRequired} therapists` : "", t.amenities.length ? `needs ${t.amenities.map(say).join(", ")}` : "", t.genderMatch ? "same gender" : "", t.once ? "once a stay" : "", t.purification ? "a purification" : "", t.before ? "before a purification" : ""].filter(Boolean).join(" · ");
 
 export function TherapySheet({ therapy, open, onClose, amenityOptions, onSaved, remove, out }: {
   out?: (id: string) => React.ReactNode;
   therapy: UiTherapy | null; open: boolean; onClose: () => void; amenityOptions: string[]; onSaved: (t: UiTherapy) => void; remove: (t: UiTherapy) => void;
 }) {
   const [name, setName] = useState(""); const [mins, setMins] = useState(60); const [needs, setNeeds] = useState<string[]>([]);
-  const [staff, setStaff] = useState(1); const [same, setSame] = useState(false); const [once, setOnce] = useState(false); const [before, setBefore] = useState(false);
+  const [staff, setStaff] = useState(1); const [same, setSame] = useState(false); const [once, setOnce] = useState(false); const [purge, setPurge] = useState(false); const [before, setBefore] = useState(false);
   const [checks, setChecks] = useState<{ text: string; required: boolean }[]>([]); const [vitals, setVitals] = useState<string[]>(["bp"]); const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(0);
+  // Purification switches show only at a centre that gives them, or on a therapy already marked (#1453).
+  const [purifies, setPurifies] = useState(false);
+  useEffect(() => { if (open) fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => setPurifies(!!s?.uses_purification)).catch(() => {}); }, [open]);
   useEffect(() => {
     if (!open) return;
     setAsk(0);
     setName(therapy?.name ?? ""); setMins(therapy?.duration ?? 60); setNeeds(therapy?.amenities ?? []); setStaff(therapy?.staffRequired ?? 1);
-    setSame(therapy?.genderMatch ?? false); setOnce(therapy?.once ?? false); setBefore(therapy?.before ?? false); setChecks(therapy?.checklist ?? []); setVitals(therapy?.vitals ?? ["bp"]);
+    setSame(therapy?.genderMatch ?? false); setOnce(therapy?.once ?? false); setPurge(therapy?.purification ?? false); setBefore(therapy?.before ?? false); setChecks(therapy?.checklist ?? []); setVitals(therapy?.vitals ?? ["bp"]);
   }, [open, therapy]);
   useEffect(() => setAsk(0), [mins]);
   const save = async (booked?: "change" | "keep") => {
     setBusy(true);
     try {
-      const body = { name: name.trim(), duration_minutes: mins, required_amenities: needs, staff_required: staff, requires_gender_match: same, once_per_course: once, before_purification: before, checklist: checks.filter((c) => c.text.trim()), vitals, booked };
+      const body = { name: name.trim(), duration_minutes: mins, required_amenities: needs, staff_required: staff, requires_gender_match: same, once_per_course: once, is_purification: once && purge, before_purification: before, checklist: checks.filter((c) => c.text.trim()), vitals, booked };
       const x = await send(therapy ? `/therapies/${therapy.id}` : "/therapies", therapy ? "PUT" : "POST", body);
-      onSaved({ id: x.id, name: x.name, duration: x.duration_minutes ?? mins, amenities: x.required_amenities || needs, genderMatch: !!x.requires_gender_match, staffRequired: x.staff_required ?? staff, once: !!x.once_per_course, before: !!x.before_purification, checklist: x.checklist || [], vitals: x.vitals || vitals });
+      onSaved({ id: x.id, name: x.name, duration: x.duration_minutes ?? mins, amenities: x.required_amenities || needs, genderMatch: !!x.requires_gender_match, staffRequired: x.staff_required ?? staff, once: !!x.once_per_course, purification: !!x.is_purification, before: !!x.before_purification, checklist: x.checklist || [], vitals: x.vitals || vitals });
       if (therapy) {
-        const before = { name: therapy.name, duration_minutes: therapy.duration, required_amenities: therapy.amenities, staff_required: therapy.staffRequired, requires_gender_match: therapy.genderMatch, once_per_course: therapy.once, before_purification: therapy.before, checklist: therapy.checklist, vitals: therapy.vitals };
+        const before = { name: therapy.name, duration_minutes: therapy.duration, required_amenities: therapy.amenities, staff_required: therapy.staffRequired, requires_gender_match: therapy.genderMatch, once_per_course: therapy.once, is_purification: therapy.purification, before_purification: therapy.before, checklist: therapy.checklist, vitals: therapy.vitals };
         savedWithUndo(booked === "change" ? `${x.name} saved, ${plural(ask, "booked treatment")} now ${mins} min` : `${x.name} saved`, `/therapies/${therapy.id}`, { ...before, booked: booked ?? "keep" }, therapy, onSaved);
       } else toast(`${x.name} added`);
       onClose();
@@ -272,8 +275,9 @@ export function TherapySheet({ therapy, open, onClose, amenityOptions, onSaved, 
       <Group label="Therapists needed"><Seg<number> options={[[1, "1"], [2, "2"], [3, "3"]]} value={staff} onChange={setStaff} /></Group>
       <Group label="What the room needs (optional)"><Chips options={amenityOptions} value={needs} onChange={setNeeds} addLabel="Something else…" /></Group>
       <Switch label="Therapist of the patient's gender" on={same} set={setSame} />
-      <Switch label="Once a stay, like Virechana" on={once} set={setOnce} />
-      <Switch label="Before a purification, like Snehapana" on={before} set={setBefore} />
+      <Switch label={purifies ? "Once a stay, like Virechana" : "Once a stay"} on={once} set={(on) => { setOnce(on); setPurge(on && purifies); }} />
+      {once && (purifies || therapy?.purification) ? <Switch label="It is a purification, with its own diets" on={purge} set={setPurge} /> : null}
+      {purifies || therapy?.before ? <Switch label="Before a purification, like Snehapana" on={before} set={setBefore} /> : null}
       {therapy && out ? out(String(therapy.id)) : null}
       <More hint="readings, checks (optional)">
         <Group label="Readings the therapist takes">

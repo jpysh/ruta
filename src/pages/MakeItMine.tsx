@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, plural, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
+import { KindPick, useKinds } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
 
 type Sex = "" | "female" | "male";
@@ -44,6 +45,18 @@ export default function MakeItMine() {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const [centre, setCentre] = useState("");
+  // The example is Ayurveda, and its rooms and therapies are kept by id. Another kind (#1453) brings its own, by name.
+  const kinds = useKinds();
+  const [kind, setKind] = useState("ayurveda");
+  const [example, setExample] = useState<{ rooms: Item[]; therapies: Item[] }>({ rooms: [], therapies: [] });
+  const [classes, setClasses] = useState<string[]>([]);
+  const pickKind = (id: string) => {
+    const k = kinds.find((x) => x.id === id);
+    if (!k) return;
+    setKind(id); setClasses([]);
+    setRooms(id === "ayurveda" ? example.rooms : k.rooms.map((name) => ({ id: name, name, on: true })));
+    setTherapies(id === "ayurveda" ? example.therapies : k.therapies.map((t) => ({ id: t.name, name: t.name, on: t.common })).sort((a, b) => a.name.localeCompare(b.name)));
+  };
   const [tz, setTz] = useState("Asia/Kolkata");
   // Asked, not assumed: treatments are only offered inside these (#1418).
   const [opens, setOpens] = useState("09:00");
@@ -81,19 +94,23 @@ export default function MakeItMine() {
       const list: { id: string; name: string; is_active?: boolean; is_consultation?: boolean; required_amenities?: string[] }[] = Array.isArray(tl) ? tl : [];
       const needs = list.find((t) => t.is_consultation)?.required_amenities ?? [];
       const isOpd = (r: { amenities?: string[] }) => needs.length > 0 && needs.every((a) => r.amenities?.includes(a));
-      setRooms((Array.isArray(rl) ? rl : []).filter((r) => r.is_active !== false && !isOpd(r)).map((r) => ({ id: r.id, name: r.name, on: true })));
-      setTherapies(list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
+      const mine = (Array.isArray(rl) ? rl : []).filter((r) => r.is_active !== false && !isOpd(r)).map((r) => ({ id: r.id, name: r.name, on: true }));
+      const given = (list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
+      setExample({ rooms: mine, therapies: given }); setRooms(mine); setTherapies(given);
     }).catch(() => {});
   }, [navigate]);
 
-  const team = [...doctors.map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
-  const teamOk = !!centre.trim() && doctors.length > 0 && therapists.length > 0 && team.every((p) => p.gender);
+  // Which steps ask what follows the two facts the kind starts with, never its name.
+  const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
+  const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...(treats ? therapists : []).map((p) => ({ ...p, doctor: false }))];
+  const teamOk = !!centre.trim() && (!seen || doctors.length > 0) && (!treats || therapists.length > 0) && team.every((p) => p.gender);
   // Pasted therapies (#1308): a name the example already has is ticked, never made twice.
   const pasted = names(otherText, []).map((p) => p.name);
   const known = (n: string) => therapies.find((t) => t.name.toLowerCase() === n.toLowerCase());
   const fresh = pasted.filter((n) => !known(n));
   const kept = therapies.filter((t) => t.on || pasted.some((n) => known(n) === t));
-  const kitOk = !!opd.trim() && rooms.some((r) => r.on && r.name.trim()) && kept.length + fresh.length > 0;
+  const offered = kinds.find((k) => k.id === kind)?.classes ?? [];
+  const kitOk = (!seen || !!opd.trim()) && (!treats || (rooms.some((r) => r.on && r.name.trim()) && kept.length + fresh.length > 0));
   const residentsOk = sheet.length ? sheet.every((p) => !p.problems.length) : residents.every((p) => p.gender);
   const arriving = sheet.length ? sheet.length : residents.length;
 
@@ -103,10 +120,10 @@ export default function MakeItMine() {
       const res = await fetch(`${API_BASE}/settings/make-it-mine`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          centre_name: centre.trim(), team, opening_time: opens, closing_time: closes,
-          rooms: rooms.filter((r) => r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
-          consult_room: opd.trim(),
-          therapy_ids: kept.map((t) => t.id), new_therapies: fresh,
+          centre_name: centre.trim(), kind, classes, team, opening_time: opens, closing_time: closes,
+          rooms: rooms.filter((r) => treats && r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
+          consult_room: opd.trim() || undefined,
+          therapy_ids: treats ? kept.map((t) => t.id) : [], new_therapies: treats ? fresh : [],
         }),
       });
       if (!res.ok) { toast.error((await res.json().catch(() => ({})))?.error || "Your centre was not saved. Try again."); return; }
@@ -115,7 +132,7 @@ export default function MakeItMine() {
       let booked = 0, added = 0;
       const list = sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving, phone: "" }));
       for (const p of list) {
-        const { slots = [] } = await fetch(`${API_BASE}/consultations/next?date=${p.arriving}`).then((r) => r.json()).catch(() => ({}));
+        const { slots = [] } = !seen ? {} : await fetch(`${API_BASE}/consultations/next?date=${p.arriving}`).then((r) => r.json()).catch(() => ({}));
         const visit = slots.find((s: { date: string }) => s.date === p.arriving);
         const r = await fetch(`${API_BASE}/patients`, {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -126,6 +143,7 @@ export default function MakeItMine() {
       }
       toast.success(list.length === 0 ? `Welcome, ${centre.trim()}`
         : added < list.length ? `${added} of ${list.length} patients added. Add the rest from Patients.`
+        : !seen ? `${plural(added, "patient")} added.`
         : booked < added ? `${plural(added, "patient")} added; ${booked} consultations fit tomorrow. Book the rest from each card.`
         : sheet.length ? `${plural(added, "patient")} added, each with a consultation on arrival.`
         : `${plural(added, "patient")} arrive tomorrow, each with a consultation.`);
@@ -142,7 +160,7 @@ export default function MakeItMine() {
       {back ? <Btn kind="quiet" disabled={busy} onClick={() => setStep(back)}>Back</Btn> : <Btn kind="quiet" disabled={busy} onClick={() => navigate("/admin/schedule")}>Not now</Btn>}
     </div>
   );
-  const TITLES = ["", "Who works here?", "Your rooms and therapies", "Who arrives tomorrow?"];
+  const TITLES = ["", treats || seen ? "Who works here?" : "Your centre", treats ? "Your rooms and therapies" : "Your day", "Who arrives tomorrow?"];
 
   return (
     <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; the rest is in Settings.`}>
@@ -150,25 +168,30 @@ export default function MakeItMine() {
         <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
           {/* The link's padding makes it 44 high to a thumb without spacing out the sentence's lines. */}
           {whatsapp ? <p className={`mt-3 ${noteText}`}>Rather we set it up? <a className="py-3.5 font-semibold underline" href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>Send us your list on WhatsApp</a>, free during the trial.</p> : null}
+          {kinds.length ? <KindPick kinds={kinds} value={kind} onChange={pickKind} note="Which therapies, rooms, diets and packages you start from. All of it can be changed." /> : null}
           <Text label="Centre name" value={centre} onChange={(e) => setCentre(e.target.value)} note="On the app and the printed day sheet." />
           <div className={pair}>
             <TimeList label="Opens" value={opens} onChange={(t) => { setOpens(t); if (closes <= t) setCloses("23:30"); }} times={timesBetween("04:00", "14:00", 30)} />
             <TimeList label="Closes" value={closes} onChange={setCloses} times={timesBetween("12:00", "23:30", 30)} after={opens} />
           </div>
-          <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note="They see each new patient first."
-            onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
-          <WhoIs people={doctors} set={setDoctors} />
+          {seen ? <>
+            <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note="They see each new patient first."
+              onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
+            <WhoIs people={doctors} set={setDoctors} />
+          </> : null}
+          {treats ? <>
           <Area label="Therapists" rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
             note="Each name below gets its own Woman or Man choice."
             onChange={(e) => { setTherapistsText(e.target.value); setTherapists(names(e.target.value, therapists)); }} />
           <WhoIs people={therapists} set={setTherapists} />
-          {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : !doctors.length ? "Add at least one doctor." : !therapists.length ? "Add at least one therapist." : "Choose Woman or Man for each person.")}
+          </> : null}
+          {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : seen && !doctors.length ? "Add at least one doctor." : treats && !therapists.length ? "Add at least one therapist." : "Choose Woman or Man for each person.")}
         </form>
       )}
 
       {step === 2 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(3); }}>
-          <Group label="Treatment rooms" note="Rename them as your centre calls them; untick any you do not have.">
+          {treats ? <Group label="Treatment rooms" note="Rename them as your centre calls them; untick any you do not have.">
             {rooms.map((r, i) => (
               <div key={r.id} className="grid grid-cols-[auto_1fr] items-center gap-3">
                 <Tick label="" on={r.on} set={(on) => setRooms((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />
@@ -176,23 +199,28 @@ export default function MakeItMine() {
                   onChange={(e) => { const name = e.target.value; setRooms((all) => all.map((x, j) => (j === i ? { ...x, name } : x))); }} />
               </div>
             ))}
-          </Group>
-          <Group label="Consultation room" note="Where the doctor sees residents. Rename it as your centre calls it.">
+          </Group> : null}
+          {seen ? <Group label="Consultation room" note="Where the doctor sees residents. Rename it as your centre calls it.">
             <input aria-label="Consultation room" className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
-          </Group>
-          <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length}. Untick any you do not give; lengths and prices are in Settings.`}>
+          </Group> : null}
+          {treats ? <>
+          <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length}. Tick what you give; lengths and prices are in Settings.`}>
             {therapies.map((t, i) => <Tick key={t.id} label={t.name} on={t.on} set={(on) => setTherapies((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />)}
           </Group>
           <Area label="Other therapies you give" rows={4} value={otherText} placeholder={"One per line, or paste a list"} onChange={(e) => setOtherText(e.target.value)}
             note={fresh.length ? `Adds ${fresh.join(", ")}: an hour each, in any room. Change either in Therapies.` : "Copied from WhatsApp or a spreadsheet."} />
-          {foot(kitOk, "Continue", 1, "Name the consultation room, and keep at least one treatment room and one therapy.")}
+          </> : null}
+          {offered.length ? <Group label="Classes and meals you run (optional)" note="Tick what your day has. The hours and who leads them are in Classes and events.">
+            {offered.map((c) => <Tick key={c.name} label={`${c.name}, ${c.start} to ${c.end}`} on={classes.includes(c.name)} set={(on) => setClasses((all) => (on ? [...all, c.name] : all.filter((n) => n !== c.name)))} />)}
+          </Group> : null}
+          {foot(kitOk, "Continue", 1, !treats ? "Name the consultation room." : seen ? "Name the consultation room, and keep at least one treatment room and one therapy." : "Keep at least one treatment room and one therapy.")}
         </form>
       )}
 
       {step === 3 && (
         <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
           <Area label="Patients" rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
-            note="Each gets a consultation tomorrow and a two-week stay; change either on their card. Lines with dates keep their own."
+            note={`Each gets ${seen ? "a consultation tomorrow and " : ""}a two-week stay; change ${seen ? "either" : "it"} on their card. Lines with dates keep their own.`}
             onChange={(e) => void readResidents(e.target.value)} />
           <FromFile onText={(t) => readResidents(t, true)} />
           {sheet.length ? <ResidentRows rows={sheet} set={setSheet} /> : <WhoIs people={residents} set={setResidents} />}

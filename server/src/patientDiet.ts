@@ -92,7 +92,8 @@ export async function shiftDiet(patientId: string, start: Date, end: Date, days:
   await prisma.$transaction(segs.map((g) => prisma.dietPlanSegment.update({ where: { id: g.id }, data: { start_date: by(g.start_date), end_date: by(g.end_date) } })));
 }
 
-const PURIFICATION = ['Before purification', 'Internal oleation', 'After purification'];
+const PURIFICATION = ['before_purification', 'oleation', 'after_purification'];
+const ofPurification = (t?: { purpose: string | null } | null) => PURIFICATION.includes(t?.purpose ?? '');
 const shiftISO = (iso: string, n: number) => ymd(new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS));
 
 /**
@@ -105,20 +106,20 @@ export async function courseDiet(patientId: string, date: string, prisma: Prisma
   const stay = await stayFor(patientId, date, prisma);
   if (!stay) return null;
   const inStay = { patient_id: patientId, status: { notIn: ['cancelled', 'no_show'] as AppointmentStatus[] }, scheduled_date: { gte: stay.start_date, lte: stay.end_date } };
-  const purge = await prisma.appointment.findFirst({ where: { ...inStay, Therapy: { once_per_course: true, before_purification: false } }, orderBy: { scheduled_date: 'asc' } });
+  const purge = await prisma.appointment.findFirst({ where: { ...inStay, Therapy: { once_per_course: true, is_purification: true, before_purification: false } }, orderBy: { scheduled_date: 'asc' } });
   if (!purge) return null;
   const v = ymd(purge.scheduled_date);
   const oil = await prisma.appointment.findFirst({ where: { ...inStay, scheduled_date: { gte: stay.start_date, lt: purge.scheduled_date }, Therapy: { before_purification: true } }, orderBy: { scheduled_date: 'asc' } });
   const templates = await prisma.dietTemplate.findMany({ orderBy: { name: 'asc' } });
-  const named = (p: string) => templates.find((t) => t.name.startsWith(p));
-  const oleation = named('Internal oleation'), after = named('After purification');
+  const forUse = (p: string) => templates.find((t) => t.purpose === p);
+  const oleation = forUse('oleation'), after = forUse('after_purification');
   if (!oleation || !after) return null;
   const segs = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } }, orderBy: { start_date: 'asc' } });
-  const own = templates.find((t) => t.id === segs[0]?.template_id && !PURIFICATION.some((p) => t.name.startsWith(p)));
-  const usual = own ?? templates.find((t) => !PURIFICATION.some((p) => t.name.startsWith(p)));
+  const own = templates.find((t) => t.id === segs[0]?.template_id && !ofPurification(t));
+  const usual = own ?? templates.find((t) => !ofPurification(t));
   const start = ymd(stay.start_date), end = ymd(stay.end_date);
   const o = oil ? ymd(oil.scheduled_date) : shiftISO(v, -3);
-  const prep = named('Before purification');
+  const prep = forUse('before_purification');
   const parts = [
     { from: o < start ? start : o, template_id: oleation.id, name: oleation.name },
     { from: v, template_id: after.id, name: after.name },
@@ -153,13 +154,13 @@ export async function planDiet(patientId: string, planned: string, today: string
   const stay = await stayFor(patientId, planned, prisma);
   const none = { from: planned, now: null as string | null, purification: false, previous: [] as object[], writes: [] as ReturnType<typeof dietFromWrites> };
   if (!stay || ymd(stay.start_date) > planned || ymd(stay.end_date) < planned) return none;
-  const previous = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } }, orderBy: { start_date: 'asc' }, include: { Template: { select: { name: true } } } });
+  const previous = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } }, orderBy: { start_date: 'asc' }, include: { Template: { select: { name: true, purpose: true } } } });
   const on = (date: string) => previous.find((s) => ymd(s.start_date) <= date && ymd(s.end_date) >= date);
   const arrived = ymd(stay.start_date) > today ? ymd(stay.start_date) : today;
   const from = arrived < planned && !on(arrived) ? arrived : planned;
   const coming = previous.filter((s) => ymd(s.end_date) >= from);
   const now = on(planned);
-  const purification = coming.some((s) => PURIFICATION.some((p) => s.Template?.name.startsWith(p)));
+  const purification = coming.some((s) => ofPurification(s.Template));
   // Already on that plan to the end: left as it is, with anything written for this patient alone.
   const same = coming.length === 1 && on(from)?.template_id === templateId;
   return {

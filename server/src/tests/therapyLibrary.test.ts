@@ -5,7 +5,9 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
-import { therapyLibrary } from '../therapyLibrary.js';
+import { ayurveda } from '../kinds/ayurveda.js';
+
+const therapyLibrary = ayurveda.therapies;
 
 const prisma = new PrismaClient();
 const API = process.env.API_BASE || 'http://localhost:4000/api';
@@ -19,6 +21,9 @@ assert.ok(therapyLibrary.length >= 35, 'about forty therapies');
 assert.equal(new Set(therapyLibrary.map((t) => t.name)).size, therapyLibrary.length, 'no duplicates in the library');
 
 assert.deepEqual(therapyLibrary.find((t) => t.consultation)?.amenities, ['bp_monitor', 'examination_bed'], 'a consultation needs a consultation room, not any therapy room');
+
+// A massage is given by someone of the patient's own gender, the foot and face ones too.
+for (const n of ['Abhyanga', 'Padabhyanga', 'Mukhabhyanga', 'Marma Massage']) assert.equal(therapyLibrary.find((t) => t.name === n)?.gender, true, n);
 
 const name = `Library test ${Date.now()}`;
 const item = { name, duration_minutes: 45, staff_required: 1, products: ['Sesame oil'] };

@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { centreClock, hoursOn, offOnDay, teamOf, toMinutes } from './availability.js';
+import { activeEventsOnDay, centreClock, eventAppliesToStaff, hoursOn, offOnDay, overlaps, teamOf, toMinutes } from './availability.js';
 import { loadDay, staffDay, type TreatmentLimits } from './appointmentGuard.js';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { lastReadings } from './residentDay.js';
@@ -127,6 +127,12 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const staffIds = [...new Set(appts.flatMap((a) => teamOf(a)))];
   const names = new Map((await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]));
   const day = new Date(`${date}T00:00:00.000Z`);
+  // A partner who is off is marked, as the printed rota does: the one reading this would otherwise wait for them.
+  const offNow = async () => {
+    const [people, rows] = await Promise.all([prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, weekly_schedule: true } }), prisma.timeOff.findMany({ where: { entity_type: 'staff', entity_id: { in: staffIds } } })]);
+    return (id: string, s: number, e: number) => hoursOn(people.find((x) => x.id === id)?.weekly_schedule, day) === null || offOnDay(rows, 'staff', id, day).some((b) => overlaps(b.s, b.e, s, e));
+  };
+  const partnerOff = await offNow();
   // A free day says why (#424): a therapist's day off, and a patient's meals even with no treatment.
   const ctx = who.kind === 'patient' ? null : await loadDay(day, prisma);
   const off = ctx ? staffDay(ctx).find((d) => d.staff_id === who.id)?.off || null : null;
@@ -139,15 +145,27 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     .map((b) => ({ ...b, s: Math.max(b.s, shift.s), e: Math.min(b.e, shift.e) })).filter((b) => b.s < b.e)
     .map((b) => `Not in ${hm(b.s)}–${hm(b.e)} · ${b.label}`) : [];
   let meals: { meal: string; text: string }[] = [];
+  let stayToday: { group_name: string | null } | null = null;
   if (who.kind === 'patient') {
     const patient = await prisma.patient.findUnique({ where: { id: who.id }, include: { Stays: { where: { start_date: { lte: day }, end_date: { gte: day } } } } });
     if (patient?.Stays.length) {
+      stayToday = patient.Stays[0];
       const diet = (await loadDietsForDay(day, prisma)).dietFor(patient, appts.length > 0);
       meals = mealOrder.filter((m) => diet.meals[m]).map((m) => ({ meal: mealLabel[m], text: diet.meals[m]! }));
       // No plan yet: the kitchen feeds them the usual food, so the link says so rather than nothing (#764).
       if (!meals.length) meals = [{ meal: 'All meals', text: "The centre's usual food" }];
     }
   }
+  // The centre's round as it touches them (#1452): what a therapist runs, what a guest in house may go to. The printed sheet's rules.
+  const roomNames = new Map((await prisma.therapyRoom.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
+  const classes = activeEventsOnDay(await prisma.programEvent.findMany(), day).filter((e) => {
+    if (who.kind !== 'patient') return !off && eventAppliesToStaff(e, who.id);
+    const row = e as typeof e & { patients_scope: string | null; patient_ids: string[]; group_name: string | null };
+    if (row.patients_scope === 'custom') return row.patient_ids.includes(who.id);
+    if (row.patients_scope === 'group') return !!stayToday?.group_name && row.group_name === stayToday.group_name;
+    return !!stayToday && row.patients_scope !== 'none';
+  }).sort((a, b) => a.start_time.localeCompare(b.start_time))
+    .map((e) => ({ name: e.activity_name, start_time: e.start_time, end_time: e.end_time, room: e.room_id ? roomNames.get(e.room_id) ?? null : null }));
   // On the leaving day, and for a week after, the guest is asked how the stay was, once (#509).
   const ended = who.kind === 'patient' ? await prisma.patientStay.findFirst({ where: { patient_id: who.id, start_date: { lte: new Date(`${today}T00:00:00.000Z`) }, end_date: { lte: new Date(`${today}T00:00:00.000Z`), gte: new Date(Date.parse(`${today}T00:00:00.000Z`) - 7 * 86400000) } }, orderBy: { end_date: 'desc' } }) : null;
   // A patient fills their own details before arriving (#489): what the card's More details holds.
@@ -160,7 +178,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).
-    date, today, now: clock.time, arrives, off, away, meals,
+    date, today, now: clock.time, arrives, off, away, meals, classes,
     feedback: ended ? { given: (ended.feedback as { rating: string; note: string } | null) ?? null, visit: !ended.on_site } : null,
     items: appts.map((a) => {
       const record = (a.record || {}) as Record;
@@ -173,7 +191,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
       return {
         ...base,
         patient: a.Patient.name,
-        with: teamOf(a).filter((id) => id !== who.id).map((id) => names.get(id) || ''),
+        with: teamOf(a).filter((id) => id !== who.id).map((id) => `${names.get(id) || ''}${partnerOff(id, toMinutes(a.start_time), toMinutes(a.start_time) + a.duration_minutes) ? ' (OFF: needs someone)' : ''}`),
         products: a.Therapy.products, amenities: a.Therapy.required_amenities.map((x) => x.replace(/_/g, " ")),
         checklist: ((a.Therapy.checklist || []) as ChecklistItem[]).map((c) => ({ ...c, done: !!record.checklist?.[c.text] })),
         vitals: a.Therapy.vitals.map((f) => ({ field: f, value: record.vitals?.[f] ?? '' })),

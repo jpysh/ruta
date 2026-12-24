@@ -19,7 +19,7 @@
     "test:rota": "tsx src/tests/therapistRota.test.ts",
     "test:rooms-sheet": "tsx src/tests/guestRoomsSheet.test.ts",
     "test:invariants": "tsx src/tests/scheduleInvariants.test.ts",
-    "test": "npm run test:diet && npm run test:pdf && npm run test:rota && npm run test:rooms-sheet && npm run test:availability && npm run test:off-hours && tsx src/tests/demo.test.ts && tsx src/tests/trial.test.ts && tsx src/tests/updateNotice.test.ts && tsx src/tests/signinLink.test.ts && tsx src/tests/oneStack.test.ts",
+    "test": "npm run test:diet && tsx src/tests/kinds.test.ts && npm run test:pdf && npm run test:rota && npm run test:rooms-sheet && npm run test:availability && npm run test:off-hours && tsx src/tests/demo.test.ts && tsx src/tests/trial.test.ts && tsx src/tests/updateNotice.test.ts && tsx src/tests/signinLink.test.ts && tsx src/tests/oneStack.test.ts",
     "test:all": "npm run test:diet && npm run test:pdf && npm run test:rota && npm run test:rooms-sheet && npm run test:availability && npm run test:invariants && npm run test:validation && npm run test:auto-assign && npm run test:replan && npm run test:day-check && npm run test:day-plan && npm run test:close-day && npm run test:day-sheet && npm run test:onboarding && npm run test:mcp && npm run test:stay && npm run test:card && npm run test:booking-rules && npm run test:stories",
     "test:availability": "tsx src/tests/availability.test.ts",
     "test:off-hours": "tsx src/tests/offHours.test.ts",

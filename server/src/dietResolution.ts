@@ -136,16 +136,13 @@ export function movesToGeneralPlan(p: { holdsPlan: boolean; dayNumber: number; s
   return p.holdsPlan ? p.steps > 0 && p.dayNumber > p.steps : p.hadPlan && p.staying;
 }
 
-export const GENERAL_PLAN = 'General sattvic plan';
-
 export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
-  const [dietDay, dietSegments, endedBefore, staying, sattvic] = await Promise.all([
+  const [dietDay, dietSegments, endedBefore, staying, everyday] = await Promise.all([
     prisma.dietPlan.findMany({ where: { date: day } }),
     prisma.dietPlanSegment.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { Template: true } }),
     prisma.dietPlanSegment.findMany({ where: { end_date: { lt: day } }, select: { patient_id: true }, distinct: ['patient_id'] }),
     prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, select: { patient_id: true } }),
-    // ponytail: found by its starter name; a centre that renames it loses the fallback.
-    prisma.dietTemplate.findUnique({ where: { name: GENERAL_PLAN } }),
+    prisma.dietTemplate.findFirst({ where: { purpose: 'everyday' }, orderBy: [{ is_active: 'desc' }, { name: 'asc' }] }),
   ]);
   const hadPlan = new Set(endedBefore.map((s) => s.patient_id));
   const isStaying = new Set(staying.map((s) => s.patient_id));
@@ -171,7 +168,7 @@ export async function loadDietsForDay(day: Date, prisma: PrismaClient) {
     const finished = movesToGeneralPlan({ holdsPlan: !!held, dayNumber, steps, hadPlan: hadPlan.has(patient.id), staying: isStaying.has(patient.id) });
     const seg = finished ? undefined : held;
     return resolveDiet({
-      template: finished ? sattvic : (seg?.Template ?? null),
+      template: finished ? everyday : (seg?.Template ?? null),
       dayNumber: finished ? 0 : dayNumber,
       overrides: (seg?.overrides || null) as Record<string, string | undefined> | null,
       dayMeals: dayMealsByPatient.get(patient.id) || {},

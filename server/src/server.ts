@@ -13,12 +13,12 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { staffWeek } from './staffWeek.js';
 import { linkLapsed, newLinkToken, whoToTell } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
-import { moveOffClosedDays, replanRoomDay, replanStaffDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
+import { moveOffClosedDays, replanRoomDay, replanStaffDay, restPatientDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
 import { randomUUID } from 'node:crypto';
 import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
 import { printStreak } from './printStreak.js';
-import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow } from './availability.js';
+import { centreClock, eventClashes, eventHitsDay, outsideHours, type EventRow, NO_TREATMENTS } from './availability.js';
 import { loadDietsForDay } from './dietResolution.js';
 import { bookingOptions, bookingSuggestions, bookingWho, cardChoices, LONGEST_PLAN, nextConsultations, notStaying, planNextWeek, therapyFacts, whyNoConsultation, whyNoTime } from './cardChoices.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
@@ -27,7 +27,7 @@ import { patientMatches } from './patientMatch.js';
 import { searchOut, searchPatients, searchTreatments } from './search.js';
 import { residentDay } from './residentDay.js';
 import { changeLog } from './changeLog.js';
-import { COMMON, therapyLibrary } from './therapyLibrary.js';
+import { kindOf } from './kinds/index.js';
 import { requireAdmin } from './settings.js';
 import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
@@ -321,6 +321,7 @@ app.post('/therapies', async (req: Request, res: Response) => {
     description: z.string().optional(),
     is_consultation: z.boolean().default(false),
     once_per_course: z.boolean().default(false),
+    is_purification: z.boolean().default(false),
     before_purification: z.boolean().default(false),
     products: z.array(z.string().max(100)).max(20).default([]),
     checklist: z.array(z.object({ text: z.string().trim().min(1).max(100), required: z.boolean() })).max(20).default([]),
@@ -334,9 +335,11 @@ app.post('/therapies', async (req: Request, res: Response) => {
 // The standard library (#219), each marked if the centre already has one of
 // that name, so Therapies → Add from library offers only what is missing.
 app.get('/therapy-library', async (_req: Request, res: Response) => {
-  const have = new Set((await prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } })).map((t) => t.name.toLowerCase()));
-  const rank = (n: string) => { const i = COMMON.indexOf(n); return i < 0 ? COMMON.length : i; };
-  res.json([...therapyLibrary].sort((a, b) => rank(a.name) - rank(b.name)).map((t) => ({ ...t, common: COMMON.includes(t.name), added: have.has(t.name.toLowerCase()) })));
+  const [active, settings] = await Promise.all([prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } }), prisma.settings.findUnique({ where: { id: 'singleton' } })]);
+  const have = new Set(active.map((t) => t.name.toLowerCase()));
+  const { common, therapies } = kindOf(settings?.centre_kind);
+  const rank = (n: string) => { const i = common.indexOf(n); return i < 0 ? common.length : i; };
+  res.json([...therapies].sort((a, b) => rank(a.name) - rank(b.name)).map((t) => ({ ...t, common: common.includes(t.name), added: have.has(t.name.toLowerCase()) })));
 });
 
 // Imports the ticked library therapies as the admin edited them. A name the
@@ -354,6 +357,7 @@ app.post('/therapies/import', requireAdmin, async (req: Request, res: Response) 
     requires_gender_match: z.boolean().default(false),
     is_consultation: z.boolean().default(false),
     once_per_course: z.boolean().default(false),
+    is_purification: z.boolean().default(false),
     before_purification: z.boolean().default(false),
   })).min(1).max(100) }).parse(req.body);
   const have = new Set((await prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } })).map((t) => t.name.toLowerCase()));
@@ -373,6 +377,7 @@ app.put('/therapies/:id', async (req: Request, res: Response) => {
     description: z.string().optional(),
     is_consultation: z.boolean().optional(),
     once_per_course: z.boolean().optional(),
+    is_purification: z.boolean().optional(),
     before_purification: z.boolean().optional(),
     products: z.array(z.string().max(100)).max(20).optional(),
     checklist: z.array(z.object({ text: z.string().trim().min(1).max(100), required: z.boolean() })).max(20).optional(),
@@ -1210,6 +1215,8 @@ const timeoffSchema = z.object({
   plan: z.boolean().optional(),
   /** A centre closure only: move that day's treatments to the next open day (#933). */
   move: z.boolean().optional(),
+  /** A guest resting a day (#1328): `move` or `cancel` that day's treatments. */
+  cancel: z.boolean().optional(),
 });
 
 const getTimeOffHandler = async (req: Request, res: Response) => {
@@ -1234,7 +1241,7 @@ const getTimeOffHandler = async (req: Request, res: Response) => {
 const createTimeOffHandler = async (req: Request, res: Response) => {
   try {
     // A part-day leave that ends where it starts covers nothing yet looks saved (#571).
-    const { plan, move, ...body } = timeoffSchema.refine((b) => !b.start_time || !b.end_time || b.start_time < b.end_time, 'The leave must end after it starts.').parse(req.body);
+    const { plan, move, cancel, ...body } = timeoffSchema.refine((b) => !b.start_time || !b.end_time || b.start_time < b.end_time, 'The leave must end after it starts.').parse(req.body);
     const data: any = { ...body };
     if (body.date) data.date = new Date(body.date);
     if (body.start_date) data.start_date = new Date(body.start_date);
@@ -1272,7 +1279,13 @@ const createTimeOffHandler = async (req: Request, res: Response) => {
       const first = (h.start_date ?? h.date)!.toISOString().slice(0, 10);
       moved = await moveOffClosedDays(first, (h.end_date ?? h.date)!.toISOString().slice(0, 10), prisma, { timeOffId: h.id });
     }
-    res.status(201).json({ ...h, replan, moved });
+    let rested = null;
+    if (h.entity_type === 'patient' && h.entity_id && !h.start_time && h.description === NO_TREATMENTS && h.date) {
+      const clock = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata');
+      const today = h.date.toISOString().slice(0, 10) === clock.date;
+      rested = await restPatientDay(h.entity_id, h.date, prisma, { timeOffId: h.id, cancel: cancel === true, from: today ? clock.time : undefined });
+    }
+    res.status(201).json({ ...h, replan, moved, rested });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : 'TimeOff creation failed' });
   }
@@ -1299,7 +1312,7 @@ const deleteTimeOffHandler = async (req: Request, res: Response) => {
 const updateTimeOffHandler = async (req: Request, res: Response) => {
   const id = req.params.id;
   try {
-    const { plan: _plan, move: _move, ...body } = timeoffSchema.partial().parse(req.body);
+    const { plan: _plan, move: _move, cancel: _cancel, ...body } = timeoffSchema.partial().parse(req.body);
     const data: any = { ...body };
     if (body.date) data.date = new Date(body.date);
     if (body.start_date) data.start_date = new Date(body.start_date);
@@ -2185,7 +2198,7 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
     ...diet.writes,
     ...(line ? [prisma.patient.update({ where: { id }, data: { doctor_plan: brief } })] : []),
     // What it takes to put everything back, kept here so Undo is one call however long the plan.
-    prisma.auditLog.create({ data: { id: undo_id, admin_id: req.user?.email || 'admin', action: 'stay_plan', entity_type: 'patient', entity_id: id, old_value: JSON.parse(JSON.stringify({ ids, date: plan.from, diet: dieted ? diet.previous : null, brief: line ? { was, now: brief } : null })), new_value: Prisma.JsonNull } }),
+    prisma.auditLog.create({ data: { id: undo_id, admin_id: req.user?.email || 'admin', action: 'stay_plan', entity_type: 'patient', entity_id: id, old_value: JSON.parse(JSON.stringify({ ids, date: plan.from, to: plan.to, diet: dieted ? diet.previous : null, brief: line ? { was, now: brief } : null })), new_value: Prisma.JsonNull } }),
   ]);
   res.status(201).json({ ids, count: ids.length, undo_id, diet: dieted ? template!.name : null, diet_kept: !!template && diet.purification });
 });

@@ -91,6 +91,7 @@ run patientStories   "Meals by date, what a discharge summary lacks, package and
 run newPatient       "A new patient is saved with their details and a consultation booked through the guard, the booking sheet lists free therapists and rooms first, and patient search finds by name"
 run historyTeam "A treatment's History names the whole team when a pair lost one therapist and gained another"
 run treatmentCard    "Every time and room a treatment card offers saves, a busy therapist is not offered, a no-show frees theirs, and History says what changed"
+run restDay             "A guest unwell for a day: treatments move or cancel, none can be booked, the doctor can, and one Undo restores"
 run bookingRules    "Booking from +: a repeated therapy or a long day is asked about and books on Book anyway, and every dead end carries a way forward"
 run search           "Search finds a resident's treatments on every day in the window, in order, by name, room or any therapist, and leaves out cancelled ones; the Patients list finds a person by phone number in any format or by surname first"
 run residentDay      "A resident's card shows which day of their stay it is, today's treatments without cancelled ones, and meals as the day sheet prints them"
@@ -134,7 +135,9 @@ else
 fi
 
 # A browser walk, run from the checkout against the stack: it needs Chromium
-# (npx playwright install chromium) on the machine running this.
+# on the machine running this. Playwright pins one version of it, so an update of
+# Playwright without this line stopped a release (v0.6.0); nothing is fetched when it is there.
+npx playwright install chromium >"$log" 2>&1 || sed 's/^/        /' "$log" | tail -5
 if E2E_BASE_URL="http://localhost:$PORT" npx playwright test absenceReplan >"$log" 2>&1; then
   echo "  PASS  In the browser: a therapist marked off shows in the pill's sheet, its fix clears the day, and Undo puts the day back"
   passed=$((passed + 1))

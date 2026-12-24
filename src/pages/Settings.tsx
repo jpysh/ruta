@@ -7,12 +7,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
+import { KindPick, useKinds } from "@/components/KindPick";
 import { useTrial } from "@/lib/centreName";
 import { ZoneOptions } from "@/pages/SetupWizard";
 import { AssistantSection } from "@/components/AssistantSection";
 import { AccommodationEditor, PackagesEditor } from "@/components/Catalogues";
 import { BackupsSheet, HelpSheet, PrintedSheet, ago, type Backups } from "@/components/SettingsMore";
-import { ChangeEmailCard, ChangePasswordCard, UsersSection } from "@/components/UsersSection";
+import { AccountCard, UsersSection } from "@/components/UsersSection";
 import PageHead from "@/components/PageHead";
 import { needCount, type Attention } from "@/lib/attention";
 import { pair,
@@ -24,7 +25,7 @@ const MAX_LOGO_BYTES = 500 * 1024;
 
 type Letterhead = { seal_logo: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string; footer_line: string; discharge_format: string };
 type Settings = {
-  centre_name: string; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
+  centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
   logo: string | null; demo_data: boolean; support_whatsapp: string | null; patient_support_whatsapp: string | null; setup_complete: boolean;
   enforce_gender_match: boolean; max_treatments_per_day?: number; letterhead: Letterhead | null; plan: string | null; show_footer: boolean; setup_reviewed: string[];
 };
@@ -49,7 +50,7 @@ export const daysText = (days: string[]) => {
   return run ? `${SHORT(on[0])}–${SHORT(on[on.length - 1])}` : on.map(SHORT).join(", ") || "Closed";
 };
 
-type Sheet = "centre" | "hours" | "catalogues" | "people" | "account" | "backups" | "printed" | "help" | "checklist";
+type Sheet = "centre" | "letterhead" | "hours" | "catalogues" | "people" | "account" | "backups" | "printed" | "help" | "checklist";
 /** Opening a sheet counts as looking at its setup items; one sheet can cover two. */
 const REVIEWS: Partial<Record<Sheet, string>> = { centre: "centre", hours: "hours", catalogues: "catalogues", people: "people" };
 
@@ -71,6 +72,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   // The demo-password line can be tapped while Settings is already open (#1173).
   useEffect(() => { if (initialSheet === "account") { setSheet("account"); sheetOpened?.(); } }, [initialSheet]); // eslint-disable-line react-hooks/exhaustive-deps
   const trial = useTrial();
+  const kinds = useKinds();
   const isAdmin = typeof window !== "undefined" && localStorage.getItem("authRole") === "Admin";
 
   const [account, setAccount] = useState<{ email: string; demo_password: boolean } | null>(null);
@@ -128,7 +130,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       const res = await fetch(`${API_BASE}/settings`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          centre_name: settings.centre_name, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
+          centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
           slot_minutes: settings.slot_minutes, working_days: settings.working_days, logo: settings.logo,
           support_whatsapp: settings.support_whatsapp ?? "", patient_support_whatsapp: settings.patient_support_whatsapp ?? "",
           enforce_gender_match: settings.enforce_gender_match !== false, max_treatments_per_day: settings.max_treatments_per_day ?? 4, show_footer: settings.show_footer !== false,
@@ -167,7 +169,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   // The doctors' own lines under their signature: kept on each staff record, saved as each box is left.
   const [doctors, setDoctors] = useState<Doc[]>([]);
   useEffect(() => {
-    if (sheet !== "centre") return;
+    if (sheet !== "letterhead") return;
     fetch(`${API_BASE}/staff`).then((r) => r.json()).then((all: Doc[]) => setDoctors(all.filter((x) => x.role === "doctor"))).catch(() => setDoctors([]));
   }, [sheet]);
   const saveDoctor = async (d: Doc, patch: Partial<Doc>) => {
@@ -186,7 +188,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   const SETUP: { key: string; sheet: () => void; title: string; now: string }[] = [
     { key: "hours", title: "Opening hours", now: hoursFact, sheet: () => show("hours") },
     { key: "rules", title: "What needs you", now: rulesFact, sheet: showRules },
-    { key: "centre", title: "Centre and letterhead", now: settings.centre_name, sheet: () => show("centre") },
+    { key: "centre", title: "Centre details", now: settings.centre_name, sheet: () => show("centre") },
     { key: "catalogues", title: "Packages and room prices", now: "The lists a patient's card picks from", sheet: () => show("catalogues") },
     { key: "people", title: "People with access", now: "Who can sign in", sheet: () => show("people") },
   ];
@@ -215,7 +217,8 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       ) : null}
 
       <ListGroup title="Your centre">
-        <Row title="Centre and letterhead" facts={settings.centre_name} trailing="›" onClick={() => show("centre")} />
+        <Row title="Centre details" facts={settings.centre_name} trailing="›" onClick={() => show("centre")} />
+        <Row title="Summary header" facts="On discharge summaries" trailing="›" onClick={() => show("letterhead")} />
         <Row title="Opening hours and holidays" facts={hoursFact} trailing="›" onClick={() => show("hours")} />
         {openScreen ? <Row title="Therapies" facts="What the centre offers" trailing="›" onClick={() => openScreen("therapies")} /> : null}
         {openScreen ? <Row title="Classes and events" facts="The daily round" trailing="›" onClick={() => openScreen("events")} /> : null}
@@ -243,11 +246,17 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         </ListGroup>
       </BottomSheet>
 
-      {/* Centre, letterhead and the support numbers: one scroll, headed parts, one Save. */}
-      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) putAway("centre"); }} title="Centre and letterhead" note="Printed at the top of every sheet, and on each discharge summary."
+      {/* The centre and the support numbers; the letterhead has its own sheet, or this one ran to 3.4 screens. */}
+      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) putAway("centre"); }} title="Centre details" note="Printed at the top of every sheet, and on each discharge summary."
         foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <Text label="Centre name" id="centre_name" error={why("centre_name")} value={settings.centre_name} onChange={(e) => update("centre_name", e.target.value)} />
+          {kinds.length ? <KindPick kinds={kinds} value={settings.centre_kind ?? "ayurveda"} onChange={(k) => {
+            const pick = kinds.find((x) => x.id === k)!;
+            update("centre_kind", k); update("own_treatments", pick.own_treatments); update("doctor_sees_guests", pick.doctor_sees_guests);
+          }} note="Chooses the diets, packages, starter courses and therapy library on offer. Your therapies, rooms, bookings and anything you have changed stay." /> : null}
+          <Switch label="Guests have their own treatments" note="Off: nobody is listed for having nothing booked." on={settings.own_treatments !== false} set={(v) => update("own_treatments", v)} />
+          <Switch label="A doctor sees guests" note="Off: reminders for reviews, diets, arrival notes and discharge summaries start off." on={settings.doctor_sees_guests !== false} set={(v) => update("doctor_sees_guests", v)} />
           <Text label="Currency symbol" id="currency" error={why("currency")} note="Shown before the prices of packages and rooms, for reference. For example Rs, $, €." value={settings.currency ?? "Rs"} onChange={(e) => { update("currency", e.target.value); setCurrency(e.target.value); }} />
           <Area label="Address (optional)" id="address" error={why("address")} rows={2} value={settings.address ?? ""} onChange={(e) => update("address", e.target.value)} />
           <Group label="Logo (optional)" note="PNG or JPG, under 500KB.">
@@ -258,8 +267,17 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
             </div>
           </Group>
 
-          <SectionHead>Discharge letterhead</SectionHead>
-          <p className={`mb-1 ${noteText}`}>Printed under the name and logo. A summary is numbered like {(lh.discharge_format || "DS/{YYYY}/{N}").replace("{YYYY}", String(new Date().getFullYear())).replace("{N}", "0014")}. All optional.</p>
+          <SectionHead>Support contacts</SectionHead>
+          <p className={`mb-1 ${noteText}`}>WhatsApp numbers shown as a button in the corner. International format, no plus sign or leading zero; empty hides the button.</p>
+          <Text label="Help with this app, for you and your staff (optional)" id="support_whatsapp" inputMode="tel" placeholder="420777558262" note="Whoever supports the software itself. Set to the project maintainer by default." value={settings.support_whatsapp ?? ""} onChange={(e) => update("support_whatsapp", e.target.value)} />
+          <Text label="Contact for patients, your reception (optional)" id="patient_support_whatsapp" inputMode="tel" placeholder="420777558262" note="Shown on each patient's own link as WhatsApp reception. Hidden while it is the same as the number above." value={settings.patient_support_whatsapp ?? ""} onChange={(e) => update("patient_support_whatsapp", e.target.value)} />
+        </fieldset>
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "letterhead"} onOpenChange={(o) => { if (!o) putAway("letterhead"); }} title="Summary header" note="Printed on each discharge summary, under the centre's name and logo."
+        foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
+        <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
+          <p className={`mb-1 ${noteText}`}>A summary is numbered like {(lh.discharge_format || "DS/{YYYY}/{N}").replace("{YYYY}", String(new Date().getFullYear())).replace("{N}", "0014")}. All optional.</p>
           <Group label="Right-hand logo or seal (optional)">
             <div className="flex items-center gap-3">
               {lh.seal_logo ? <img src={lh.seal_logo} alt="Seal" className="h-10 w-auto rounded border" /> : null}
@@ -285,11 +303,6 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
               <p className={`mt-1 ${noteText}`}>Saved as you leave each box.</p>
             </div>
           ))}
-
-          <SectionHead>Support contacts</SectionHead>
-          <p className={`mb-1 ${noteText}`}>WhatsApp numbers shown as a button in the corner. International format, no plus sign or leading zero; empty hides the button.</p>
-          <Text label="Help with this app, for you and your staff (optional)" id="support_whatsapp" inputMode="tel" placeholder="420777558262" note="Whoever supports the software itself. Set to the project maintainer by default." value={settings.support_whatsapp ?? ""} onChange={(e) => update("support_whatsapp", e.target.value)} />
-          <Text label="Contact for patients, your reception (optional)" id="patient_support_whatsapp" inputMode="tel" placeholder="420777558262" note="Shown on each patient's own link as WhatsApp reception. Hidden while it is the same as the number above." value={settings.patient_support_whatsapp ?? ""} onChange={(e) => update("patient_support_whatsapp", e.target.value)} />
         </fieldset>
       </BottomSheet>
 
@@ -301,7 +314,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
             <TimeList label="Closes" times={DAY_TIMES} after={settings.opening_time} value={settings.closing_time} onChange={(t) => update("closing_time", t)} />
           </div>
           <Group label="Open on"><Days value={settings.working_days} onChange={(d) => update("working_days", d)} /></Group>
-          <Group label="Each time slot is">
+          <Group label="Treatments can start every">
             <Seg options={[...new Set([...SLOT_OPTIONS, settings.slot_minutes])].sort((a, b) => a - b).map((m) => [m, `${m} min`] as [number, string])} value={settings.slot_minutes} onChange={(m) => update("slot_minutes", m)} />
           </Group>
           <Dropdown label="Timezone" id="timezone" value={settings.timezone} onChange={(e) => update("timezone", e.target.value)}>
@@ -328,10 +341,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
       <BottomSheet open={sheet === "account"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Your account">
         {account?.demo_password ? <div className="mt-2"><Callout tone="alert" title="Change the demo password">Anyone who has seen the demo knows demo1234. Choose your own below.</Callout></div> : null}
-        <SectionHead>Sign-in email</SectionHead>
-        <ChangeEmailCard email={account?.email ?? ""} onChanged={loadAccount} />
-        <SectionHead>Password</SectionHead>
-        <ChangePasswordCard onChanged={loadAccount} />
+        <AccountCard email={account?.email ?? ""} onChanged={loadAccount} />
         {isAdmin ? <><SectionHead>Your AI assistant</SectionHead><AssistantSection /></> : null}
       </BottomSheet>
 

@@ -15,6 +15,8 @@
  */
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { attentionFor } from '../attention.js';
+import { setKind } from '../kinds/index.js';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
@@ -115,6 +117,7 @@ async function main() {
       await tx.settings.update({ where: { id: 'singleton' }, data: { demo_data: false } });
       const before = await tx.patient.count();
       await assert.rejects(wipeDemo(tx), NotExample, 'A real centre was wiped');
+      await assert.rejects(makeItMine(tx, { centre_name: 'Again', kind: 'naturopathy', team: [], rooms: [], consult_room: 'OPD', therapy_ids: [] }), NotExample, 'Setup for another kind wiped a real centre');
       assert.equal(await tx.patient.count(), before);
       throw ROLLBACK;
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
@@ -152,6 +155,31 @@ async function main() {
       assert.equal(await tx.accommodationType.count({ where: { name: { in: ['Trishul House', 'Nanda House'] }, notes: { startsWith: 'Example' } } }), 0, "The example's house names stayed (#1418)");
       assert.deepEqual([s?.address, s?.logo], [null, null], "The new centre kept the example's address or logo (#1412)");
       assert.equal(await tx.timeOff.count({ where: { entity_type: 'room' } }), 0, 'A kept room is still out of use from the example (#1412)');
+      throw ROLLBACK;
+    }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    // Another kind (#1453): its own lists come in, the example's go, and a diet the centre has edited stays.
+    await prisma.$transaction(async (tx) => {
+      const sattvic = await tx.dietTemplate.update({ where: { name: 'General sattvic plan' }, data: { therapy_lunch: 'Our own lunch' } });
+      await makeItMine(tx, { centre_name: 'Nature Test', kind: 'naturopathy', team: [{ name: 'Dr Asha', gender: 'female', doctor: true }, { name: 'Ravi', gender: 'male', doctor: false }],
+        rooms: [{ id: 'Hydrotherapy Room 1', name: 'Baths' }, { id: 'Massage Room 1', name: 'Massage' }], consult_room: 'OPD', therapy_ids: ['Hip Bath', 'Full Body Massage'], new_therapies: ['Sun Bath'], classes: ['Lunch'] });
+      assert.deepEqual((await tx.therapy.findMany({ orderBy: { name: 'asc' } })).map((t) => t.name), ['Consultation', 'Full Body Massage', 'Hip Bath', 'Sun Bath'], "the example's therapies stayed, or one is missing");
+      assert.deepEqual((await tx.therapyRoom.findMany({ orderBy: { name: 'asc' } })).map((r) => r.name), ['Baths', 'Massage', 'OPD']);
+      assert.ok((await tx.therapyRoom.findFirstOrThrow({ where: { name: 'Baths' } })).amenities.includes('hip_bath_tub'), 'a renamed room lost its equipment');
+      assert.deepEqual((await tx.programEvent.findMany()).map((e) => e.activity_name), ['Lunch']);
+      const diets = await tx.dietTemplate.findMany({ orderBy: { name: 'asc' } });
+      assert.deepEqual(diets.map((d) => d.name), ['Constructive diet', 'Eliminative diet (juices and liquids)', 'General sattvic plan', 'Soothing diet'], 'an untouched Ayurveda diet stayed, or the edited one went');
+      assert.deepEqual(diets.filter((d) => d.purpose === 'everyday').map((d) => d.id), [sattvic.id], 'one everyday plan: the one the centre made its own');
+      assert.ok((await tx.package.findMany()).every((p) => p.name.startsWith('Nature cure')), 'an untouched Panchakarma package stayed');
+      assert.equal((await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).centre_kind, 'naturopathy');
+      // The facts, not the kind, decide the reminders: no doctor, no review or discharge reminder until the admin turns one on.
+      const on = async () => (await attentionFor(tx as unknown as typeof prisma, '2030-01-16')).rules.filter((r) => r.on).map((r) => r.id);
+      assert.ok((await on()).includes('review_due') && (await on()).includes('leaves_today'));
+      await tx.settings.update({ where: { id: 'singleton' }, data: { doctor_sees_guests: false, attention_rules: { no_diet: { on: true } } } });
+      const quiet = await on();
+      assert.ok(!['review_due', 'leaves_today', 'round_plan', 'next_week', 'follow_up'].some((id) => quiet.includes(id)), 'a centre with no doctor is reminded of one');
+      assert.ok(quiet.includes('no_diet') && quiet.includes('form_c') && quiet.includes('day'), 'a reminder the admin turned on, or one that needs no doctor, went');
+      await setKind(tx, 'ayurveda');
+      assert.equal((await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).doctor_sees_guests, true, 'a new kind sets both facts');
       throw ROLLBACK;
     }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
     // One treatment room kept: the doctor still has an OPD room, and the treatment room is left as it was (#1147).

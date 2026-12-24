@@ -66,6 +66,6 @@ return `password_hash` or reset tokens. Commit messages in prose with `Closes #N
 
 - Skills: `ship` (change to merged), `walk` (exploratory test), `polish-batch` (cosmetics).
 - One theme and one PR per session, small enough to revert. Verify a problem exists before fixing it.
-- Open issues are only work in flight. Two failed attempts at the same fix: stop and report.
+- What is next: `docs/roadmap.md`; keep it current. Open issues are only work in flight. Two failed attempts at the same fix: stop and report.
 - Record each decision in its own file in `docs/design/decisions/`.
 - Keep prose under 3,000 characters.

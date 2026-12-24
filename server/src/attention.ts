@@ -12,6 +12,7 @@ import { centreClock } from './availability.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { loadDay, staffDay } from './appointmentGuard.js';
 import { loadDietsForDay } from './dietResolution.js';
+import type { Facts } from './kinds/kind.js';
 import { firstFreeRoom, nightsEnd, outNight, roomOn, spans } from './guestRooms.js';
 
 const DAY_MS = 86400000;
@@ -31,25 +32,27 @@ export type Rule = {
   from?: string;
   /** A rule whose data does not exist yet: it shows, and raises nothing. */
   waiting?: string;
+  /** The fact about the centre it rests on (#1453): off to start with where that is not so. */
+  needs?: keyof Facts;
 };
 
 export const RULES: Rule[] = [
   { id: 'day', section: 'Day', kind: 'action', locked: true, on: true, name: 'A therapist is not in, a room is out, or treatments clash' },
   // Grey before midday (#983): the summary is written during the leaving day, so a morning count is noise.
-  { id: 'leaves_today', section: 'Patients', kind: 'action', on: true, name: 'Leaves today and has no discharge summary' },
+  { id: 'leaves_today', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Leaves today and has no discharge summary' },
   // Off by default (#983): true of nearly every guest every day, so it turned the pill red on a normal day.
-  { id: 'arrival_open', section: 'Patients', kind: 'action', on: false, hours: 24, from: 'of arriving', name: 'Arrival notes not written' },
-  { id: 'no_diet', section: 'Patients', kind: 'action', on: true, hours: 24, from: 'of arriving', name: 'No diet plan' },
+  { id: 'arrival_open', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: false, hours: 24, from: 'of arriving', name: 'Arrival notes not written' },
+  { id: 'no_diet', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, hours: 24, from: 'of arriving', name: 'No diet plan' },
   { id: 'room_out', section: 'Patients', kind: 'action', on: true, name: "A guest's room is out of use" },
   { id: 'no_room', section: 'Patients', kind: 'action', on: true, name: 'Staying tonight with no guest room' },
   { id: 'form_c', section: 'Patients', kind: 'action', on: true, name: 'Form C for a foreign guest, due a day after arriving' },
   { id: 'papers', section: 'Patients', kind: 'action', on: true, name: 'Papers: no ID number, a visa ending before the stay, or a stay extended after Form C' },
-  { id: 'follow_up', section: 'Patients', kind: 'action', on: true, name: 'Follow-up due after discharge' },
-  { id: 'review_due', section: 'Patients', kind: 'action', on: true, name: "A doctor's review is due and not booked" },
-  { id: 'round_plan', section: 'Patients', kind: 'action', on: true, name: 'The doctor changed a plan on the round' },
-  { id: 'next_week', section: 'Patients', kind: 'action', on: true, name: 'Reviewed, and the week after the review is not booked' },
-  { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
-  { id: 'vitals', section: 'Team', kind: 'action', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
+  { id: 'follow_up', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Follow-up due after discharge' },
+  { id: 'review_due', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: "A doctor's review is due and not booked" },
+  { id: 'round_plan', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'The doctor changed a plan on the round' },
+  { id: 'next_week', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Reviewed, and the week after the review is not booked' },
+  { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
+  { id: 'vitals', section: 'Team', kind: 'action', needs: 'own_treatments', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
   { id: 'feedback', section: 'Patients', kind: 'information', on: true, name: 'A guest said their stay was good or fine' },
   { id: 'feedback_poor', section: 'Patients', kind: 'action', on: true, name: 'A guest said their stay was not good' },
   { id: 'on_leave', section: 'Team', kind: 'information', on: true, name: 'Who is on leave today' },
@@ -63,10 +66,10 @@ export type Changes = Record<string, { on?: boolean; hours?: number }>;
 export const changesSchema = z.record(z.string(), z.object({ on: z.boolean().optional(), hours: z.number().int().min(1).max(720).optional() }))
   .refine((c) => Object.keys(c).every((id) => RULES.some((r) => r.id === id)), 'Unknown rule');
 
-/** The rules as this centre has them: defaults, then the admin's changes. A locked rule stays on. */
-export const rulesWith = (changes: unknown): Rule[] => {
+/** These rules with some changed. A locked rule stays on. */
+const changed = (rules: Rule[], changes: unknown): Rule[] => {
   const c = (changes && typeof changes === 'object' ? changes : {}) as Changes;
-  return RULES.map((r) => ({ ...r, on: r.locked ? true : c[r.id]?.on ?? r.on, ...(r.hours !== undefined ? { hours: c[r.id]?.hours ?? r.hours } : {}) }));
+  return rules.map((r) => ({ ...r, on: r.locked ? true : c[r.id]?.on ?? r.on, ...(r.hours !== undefined ? { hours: c[r.id]?.hours ?? r.hours } : {}) }));
 };
 
 export type Item = {
@@ -110,7 +113,9 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   // A day asked for that is not today reads at midday, so the answer does not depend on the hour.
   const timeNow = today === clock.date ? clock.time.slice(0, 5) : '12:00';
   const hourNow = Number(timeNow.slice(0, 2));
-  const rules = rulesWith(settings?.attention_rules);
+  // The defaults, as the facts about this centre have them, then the admin's changes.
+  const defaults = RULES.map((r) => ({ ...r, on: r.on && !(r.needs && settings?.[r.needs] === false) }));
+  const rules = changed(defaults, settings?.attention_rules);
   const rule = (id: string) => rules.find((r) => r.id === id)!;
 
   const stays = await prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: new Date(day.getTime()) } }, include: { Patient: { select: { id: true, name: true, country: true, id_number: true, visa_valid_until: true } } } });
@@ -135,9 +140,10 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
     // A guest leaving today is past needing arrival notes.
     if (ymd(s.end_date) !== today && hoursIn(s) >= (rule('arrival_open').hours ?? 24) && !s.vitals && !s.concerns && !s.tests) add(rule('arrival_open'), s, 'Arrival notes not written', 'card');
     if (owesFormC(s.Patient.country, s) && !s.form_c_filed) add(rule('form_c'), s, formC(s), 'card');
-    // Guest papers (#1251): one line a guest, the first thing missing.
+    // Guest papers (#1251): one line a guest, the first thing missing. An ID is asked for from the day after arrival, or
+    // red on every new guest says nothing; a foreign guest's at once, since their Form C is due then.
     const visa = s.Patient.visa_valid_until;
-    const paper = !s.Patient.id_number?.trim() ? 'No ID number'
+    const paper = !s.Patient.id_number?.trim() && (isForeign(s.Patient.country) || ymd(s.start_date) < today) ? 'No ID number'
       : isForeign(s.Patient.country) && visa && visa < ymd(s.end_date) ? `Visa ends ${dayName(visa).replace(',', '')}, before they leave`
       : s.form_c_filed && s.form_c_end && ymd(s.form_c_end) !== ymd(s.end_date) ? `Stay changed to leave ${dayName(ymd(s.end_date)).replace(',', '')} after Form C was filed: tell the FRRO`
       : null;
@@ -238,7 +244,7 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   const blocking = (await checkDay(day, prisma, { withFixes: false })).problems.filter((p) => p.problem_class === 'blocking').length;
   return {
     date: today,
-    rules: rules.map((r) => ({ ...r, default_on: RULES.find((d) => d.id === r.id)!.on, default_hours: RULES.find((d) => d.id === r.id)!.hours, count: r.id === 'day' ? blocking : found.filter((i) => i.rule === r.id).length })),
+    rules: rules.map((r) => ({ ...r, default_on: defaults.find((d) => d.id === r.id)!.on, default_hours: defaults.find((d) => d.id === r.id)!.hours, count: r.id === 'day' ? blocking : found.filter((i) => i.rule === r.id).length })),
     items: found.filter((i) => rule(i.rule).on),
   };
 }

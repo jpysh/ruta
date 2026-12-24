@@ -6,7 +6,7 @@ import { Empty, ListGroup, Loading, Text, Tick, noteText, Btn } from "@/componen
 
 type Item = {
   name: string; description: string; minutes: number; staff: number;
-  amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; before?: boolean; added: boolean; common?: boolean;
+  amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; purification?: boolean; before?: boolean; added: boolean; common?: boolean;
   /** The library's own name: the row's identity while the admin renames it. */
   key: string;
 };
@@ -51,7 +51,7 @@ export function TherapyLibrarySheet({ open, onOpenChange, onImported, onOwn }: {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items: chosen.map((x) => ({
           name: x.name.trim(), description: x.description, duration_minutes: x.minutes, staff_required: x.staff,
-          required_amenities: x.amenities, products: x.products, requires_gender_match: x.gender, is_consultation: Boolean(x.consultation), once_per_course: Boolean(x.once), before_purification: Boolean(x.before),
+          required_amenities: x.amenities, products: x.products, requires_gender_match: x.gender, is_consultation: Boolean(x.consultation), once_per_course: Boolean(x.once), is_purification: Boolean(x.purification), before_purification: Boolean(x.before),
         })) }),
       });
       if (!res.ok) { toast.error("Those therapies could not be added"); return; }

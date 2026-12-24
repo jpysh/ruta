@@ -48,6 +48,15 @@ try {
   const day = await (await call(`/public/link/${t}?date=${DAY}`)).json();
   assert.equal(day.who.kind, 'therapist');
   assert.deepEqual(day.items.map((i: { id: string }) => i.id), [mineA.id], 'a therapist sees their own treatments only');
+  // A class is on the link of whoever runs it and of a guest in house, never of a guest who is not (#1452). 13 March 2030 is a Wednesday.
+  {
+    const e = await prisma.programEvent.create({ data: { activity_name: `Yoga ${tag}`, start_time: '07:00', end_time: '08:00', recurrence: 'weekly', weekdays: ['wednesday'], staff_scope: 'custom', staff_id: therapist.id, staff_ids: [therapist.id], patients_scope: 'all', required_amenities: [], patient_ids: [] } });
+    const s = await prisma.patientStay.create({ data: { patient_id: patient.id, start_date: new Date(DAY), end_date: new Date('2030-03-14'), duration_days: 2 } });
+    try {
+      const has = async (token: string, date = DAY) => ((await (await call(`/public/link/${token}?date=${date}`)).json()).classes as { name: string }[]).some((c) => c.name === `Yoga ${tag}`);
+      assert.deepEqual([await has(t), await has(await shared('staff', other.id)), await has(await shared('patients', patient.id)), await has(await shared('patients', guest.id)), await has(t, '2030-03-14')], [true, false, true, false, false]);
+    } finally { await prisma.patientStay.delete({ where: { id: s.id } }); await prisma.programEvent.delete({ where: { id: e.id } }); }
+  }
   // Leaving early that day is on their link, as on the printed sheet (#745).
   { const off = await prisma.timeOff.create({ data: { entity_type: 'staff', entity_id: therapist.id, date: new Date(DAY), start_date: new Date(DAY), end_date: new Date(DAY), start_time: '14:00', end_time: '18:00', description: 'Leaving early' } });
     const d2 = await (await call(`/public/link/${t}?date=${DAY}`)).json();

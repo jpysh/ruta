@@ -33,12 +33,18 @@ async function main() {
     await call('PATCH', `/patients/${ext.id}/stays/${extStay.id}/form-c`, { filed: true });
     await call('PUT', `/patients/${ext.id}/stays/${extStay.id}`, { start_date: '2030-11-10', end_date: '2030-11-24' });
     await call('POST', '/patients', { name: `${TAG} Fine`, gender: 'female', id_number: 'A1', stay });
+    await call('POST', '/patients', { name: `${TAG} Abroad`, gender: 'female', country: 'Germany', stay });
+    const missing = async (date: string) => (await call('GET', `/attention?date=${date}`)).items.filter((i: { rule: string; who: string; what: string }) => i.rule === 'papers' && i.who.startsWith(TAG) && i.what === 'No ID number').map((i: { who: string }) => i.who).sort();
+    // The day of arrival names only the guest from abroad; the day after, both.
+    assert.deepEqual(await missing('2030-11-10'), [`${TAG} Abroad`]);
+    assert.deepEqual(await missing('2030-11-11'), [`${TAG} Abroad`, `${TAG} NoId`]);
     const lines = (await call('GET', '/attention?date=2030-11-12')).items.filter((i: { rule: string; who: string }) => i.rule === 'papers' && i.who.startsWith(TAG)).map((i: { who: string; what: string }) => `${i.who}: ${i.what}`).sort();
-    assert.equal(lines.length, 3, lines.join(' | '));
+    assert.equal(lines.length, 4, lines.join(' | '));
+    lines.shift(); // Abroad, asserted above
     assert.match(lines[0], /Extended: Stay changed to leave Sun 24 Nov after Form C was filed/);
     assert.match(lines[1], /NoId: No ID number/);
     assert.match(lines[2], /Visa: Visa ends Fri 15 Nov, before they leave/);
-    console.log('guest papers: no ID, a visa ending early and an extension after Form C are each named once');
+    console.log('guest papers: no ID (abroad at once, others the day after), a visa ending early and an extension after Form C are each named once');
   } finally {
     await tidy(prisma).catch(() => {});
     await prisma.$disconnect();

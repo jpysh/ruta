@@ -5,6 +5,7 @@
  * BP from the treatment records) is read fresh when the summary is built, so
  * the two cannot drift.
  */
+import { kindOf } from './kinds/index.js';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { centreClock, centreClosed } from './availability.js';
@@ -130,6 +131,8 @@ export async function dischargeOf(stayId: string, prisma: PrismaClient, now = ne
   const ready = readiness(draft, p, !!doctor);
   return {
     ready,
+    /** The dosha line is for a centre that works with it, or a summary that already has one (#1453). */
+    dosha: kindOf(settings?.centre_kind).purification || !!draft.dosha,
     stay_id: stay.id, patient_id: p.id, saved: !!stay.discharge,
     name: p.name, gender: p.gender, age, phone: p.phone, email: p.email,
     from: ymd(stay.start_date), to: ymd(stay.end_date), days,
