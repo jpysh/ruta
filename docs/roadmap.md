@@ -23,7 +23,7 @@ finishes a line. Last reviewed 24 Dec 2026.
 2. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
    letterhead, first setup, discharge medicines and the shared link's title.
 3. **Fasting:** diet by day of stay, and a morning check round ([decision](design/decisions/2026-12-24-fasting.md)).
-4. **Programmes:** one timetable by day number for yoga, surf, fitness, stress, sleep, group and silent retreats.
+4. **Programmes:** classes by day of stay, for yoga, surf, fitness, sleep and silent retreats ([decision](design/decisions/2026-12-24-programmes.md)).
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
 5. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
