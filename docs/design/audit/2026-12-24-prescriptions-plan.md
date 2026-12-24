@@ -8,8 +8,7 @@ The doctor's paper becomes booked treatments and a diet in under a minute, check
 - **Handwriting cannot be trusted yet.** On 500 real Egyptian prescriptions pharmacists got 87.4% of medicine orders
   fully right; the best AI model got 1.6%. On 200 Indian ones the best of four models scored 58% on medicines.
   (arXiv 2612.11437, 2609.13280)
-- **Printed text works.** In our test Tesseract read a typed sample fully. In a neat handwriting font it read "7 days"
-  as "F Aays": the number we need most.
+- **Printed text works.** Tesseract read a typed sample fully, but read handwritten "7 days" as "F Aays".
 - **Therapy names can be matched without a library.** 30 spellings (Sirodhara, Kati Basti, Udwarthanam): 21 right,
   9 left for a person, none wrong. Expect less on new spellings.
 - **Orders are fairly standard, but not fixed.** National protocols, mostly for children, give Yoga Basti as 8 days,
@@ -38,14 +37,13 @@ So the fast path is **choosing a standard plan**; the photo is kept as proof.
 |---|---|---|
 | 1 | Standard plans for the whole stay, up to 28 days, with a diet, named by the centre; choose, check, book | One centre books 10 stays, each under 60 s, none wrong |
 | 2 | Keep the photo; fill from printed paper | #1426 is live; 9 in 10 printed lines right |
-| 3 | Medicine list and times (s47) | Doctors ask for it |
+| 3 | Medicine list and times (s47) | Centres ask for it |
 
 Stage 1 starts now: 31 centres' sites show programmes of 7 to 28 days; the planner stops at 7. Weekly reviews stay.
-Twenty real prescriptions, names covered, are wanted before stage 2.
+Stage 2 is tested on made-up printed prescriptions, never real ones.
 
 Not planned: AI reading of handwriting, a cloud reader.
 
-## Questions for a doctor
-1. Which five plans cover most of your patients?
-2. The app follows purification with five days of diet. Should it ask 3, 5 or 7?
-3. How long must a prescription be kept?
+## Settled without a doctor
+No doctor will review this (24 Dec), so published sources decide; see `2026-12-24-how-doctors-work.md`.
+- The diet after purification stays at 5 days: published ranges are 3 to 7. The doctor can change it.

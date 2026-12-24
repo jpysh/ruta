@@ -26,8 +26,8 @@ with Snehapana for 3 to 7 days and no other treatment on those days.
 Already there: day visitors, the doctor's link, purification order, diet by phase, pausing a stay.
 
 ## Draft starters
-Therapies come from what the sites list. **The day counts are Claude's draft, not published**, and a doctor must check them.
-The centre can change every one.
+Therapies come from what the sites list. The day counts are Claude's draft, checked against
+published ranges where one was found (`2026-12-24-how-doctors-work.md`). They are marked as examples; the centre can change every one.
 
 | Starter | 7 days | 14 days | Diet |
 |---|---|---|---|
