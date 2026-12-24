@@ -2,6 +2,7 @@ name: Release check
 
 # The full browser set, on demand, before a release (#319). Unlike the nightly
 # run it fails red: a release waits until every browser test passes.
+# Four parts at once, each on its own fresh centre: together they are the whole set.
 on:
   workflow_dispatch:
 
@@ -12,6 +13,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -22,4 +27,4 @@ jobs:
       - run: RATE_LIMIT_WRITES=1000 RATE_LIMIT_CALLS=10000 docker compose up -d --build --wait
       # --wait returns when the container is healthy; the first seed can still be running.
       - run: until curl -sf http://localhost:8080/api/health >/dev/null; do sleep 3; done
-      - run: npx playwright test --reporter=line
+      - run: npx playwright test --reporter=line --shard=${{ matrix.part }}/4
