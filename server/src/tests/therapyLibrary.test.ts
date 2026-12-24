@@ -5,7 +5,9 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
-import { therapyLibrary } from '../therapyLibrary.js';
+import { ayurveda } from '../kinds/ayurveda.js';
+
+const therapyLibrary = ayurveda.therapies;
 
 const prisma = new PrismaClient();
 const API = process.env.API_BASE || 'http://localhost:4000/api';
