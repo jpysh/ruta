@@ -155,8 +155,8 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
     }
     const booked = await prisma.appointment.findMany({ where: { patient_id: { in: ids }, status: { notIn: ['cancelled'] }, scheduled_date: { gte: day, lte: new Date(day.getTime() + 7 * DAY_MS) }, Therapy: { is_consultation: false } }, select: { patient_id: true, scheduled_date: true } });
     for (const s of stays) {
-      // A consultation later today has not happened yet, so it is not the review (#966).
-      const review = visits.filter((v) => v.patient_id === s.Patient.id && v.scheduled_date >= s.start_date && !(ymd(v.scheduled_date) === today && v.start_time > timeNow)).reduce<Date | null>((a, v) => (!a || v.scheduled_date > a ? v.scheduled_date : a), null);
+      // A consultation later today has not happened yet, so it is not the review (#966); on a day still to come, none has (#1414).
+      const review = visits.filter((v) => v.patient_id === s.Patient.id && v.scheduled_date >= s.start_date && !(ymd(v.scheduled_date) === today && (today > clock.date || v.start_time > timeNow))).reduce<Date | null>((a, v) => (!a || v.scheduled_date > a ? v.scheduled_date : a), null);
       if (!review) continue;
       const from = Math.max(review.getTime() + DAY_MS, day.getTime());
       const to = Math.min(review.getTime() + 7 * DAY_MS, s.end_date.getTime() - DAY_MS);

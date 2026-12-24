@@ -106,26 +106,28 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   // "Not in from now" (a therapist) and "out of use from now" (a room): the
   // same time off Verify records, so the server moves the treatments at once;
   // Undo removes it. Today from now, any other day the whole day.
-  const takeOut = async (entity_type: "staff" | "room", id: string, name: string) => {
-    const from = isToday ? `${String(Math.floor(now / 60)).padStart(2, "0")}:${String(now % 60).padStart(2, "0")}` : null;
+  // A treatment opened from Search can be on another day than the one on screen: its own day is the one meant (#1419).
+  const takeOut = async (entity_type: "staff" | "room", id: string, name: string, day = dayKeyMemo) => {
+    const onToday = day === ymdInTZ(new Date());
+    const from = onToday ? `${String(Math.floor(now / 60)).padStart(2, "0")}:${String(now % 60).padStart(2, "0")}` : null;
     const res = await fetch(`${API_BASE}/timeoff`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entity_type, entity_id: id, date: dayKeyMemo, start_time: from, end_time: from ? closingTime : null, description: entity_type === "staff" ? "Not in" : "Out of use" }),
+      body: JSON.stringify({ entity_type, entity_id: id, date: day, start_time: from, end_time: from ? closingTime : null, description: entity_type === "staff" ? "Not in" : "Out of use" }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { toast.error(body.error || "That could not be saved."); return; }
-    await refreshDay(dayKeyMemo);
+    await refreshDay(day);
     const moved = (body.replan || []).reduce((n: number, r: { moved: unknown[] }) => n + r.moved.length, 0);
-    toast(`${name} ${entity_type === "staff" ? "on leave" : "out of use"} ${from ? `from ${from}` : "all day"}${moved ? ` · ${moved} moved` : ""}`, {
+    toast(`${name} ${entity_type === "staff" ? "on leave" : "out of use"} ${from ? `from ${from}` : `all day${day === dayKeyMemo ? "" : `, ${dayText(day)}`}`}${moved ? ` · ${moved} moved` : ""}`, {
       action: { label: "Undo", onClick: async () => {
         // A refused Undo leaves them out; say so, or the admin believes the day is back (#878).
         const undo = await fetch(`${API_BASE}/timeoff/${body.id}`, { method: "DELETE" }).catch(() => null);
         if (!undo?.ok) toast.error(undo ? await saveError(undo, "That could not be undone.") : "That could not be undone.");
-        await refreshDay(dayKeyMemo);
+        await refreshDay(day);
       } },
     });
   };
-  const notIn = (staffId: string, name: string) => takeOut("staff", staffId, name);
+  const notIn = (staffId: string, name: string, day?: string) => takeOut("staff", staffId, name, day);
 
   // Booked before the centre closed (#940): the server moves them to the next open day, and each batch has its Undo.
   const moveClosed = async () => {
@@ -167,7 +169,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       staff={staff}
       therapyNameById={therapyNameById}
       onOpen={setCard}
-      onNotIn={notIn}
+      onNotIn={(id, name) => notIn(id, name)}
       movedFrom={movedFrom}
       roomCount={roomsList.filter((r: { is_active?: boolean }) => r.is_active !== false).length}
       flags={flagsFor(problems || [], history)}
@@ -204,8 +206,9 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
         return { what: p.what, short: SHORT[p.kind] || 'Needs a look', blocking: p.problem_class === 'blocking', fixes };
       })()}
       onShowDay={fromSearch ? () => { setCard(null); setFromSearch(false); setSearching(false); setQuery(""); setView("time"); showDay(cardDay); } : undefined}
-      staffNotIn={notIn}
-      roomOut={(id, name) => takeOut("room", id, name)}
+      isFuture={cardDay > todayISO}
+      staffNotIn={(id, name) => notIn(id, name, cardDay)}
+      roomOut={(id, name) => takeOut("room", id, name, cardDay)}
     />
   );
 

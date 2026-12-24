@@ -47,6 +47,8 @@ type Props = {
   onClose: () => void;
   /** The day is on the centre's clock: whether this is today, and minutes past midnight now. */
   isToday: boolean;
+  /** A day still to come: nobody can have missed it yet (#1414). */
+  isFuture?: boolean;
   nowMinutes: number;
   /** The centre's timezone, for the History stamps. */
   tz?: string;
@@ -66,7 +68,7 @@ type Props = {
   problem?: { what: string; short: string; blocking: boolean; fixes: { label: string; move: Record<string, unknown> }[] } | null;
 };
 
-export function TreatmentCard({ appt, onClose, isToday, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem }: Props) {
+export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem }: Props) {
   const [page, setPage] = useState<Page>("card");
   const [choices, setChoices] = useState<Choice[] | null>(null);
   /** Of two therapists, the one being replaced (#873); null lists the two. */
@@ -208,7 +210,7 @@ export function TreatmentCard({ appt, onClose, isToday, nowMinutes, tz, patients
           <ChangeLine label="Note" faint={!appt.notes} value={appt.notes || (locked ? "None" : "Add a note")} onClick={locked || busy ? undefined : () => setPage("note")} />
           {recorded ? <ChangeLine label="Recorded" value={recorded} /> : null}
           {said ? <ChangeLine label="Patient said" value={said} /> : null}
-          {locked || noShow ? null : <ChangeLine label="Something wrong?" value="Didn't come, late, cancel" onClick={() => setPage("wrong")} />}
+          {locked || noShow ? null : <ChangeLine label="Something wrong?" value={isFuture ? "Late, cancel, on leave" : "Didn't come, late, cancel"} onClick={() => setPage("wrong")} />}
           <ChangeLine label="History" value={latest ? latest.text : "See all"} onClick={() => setPage("history")} />
         </div>
         {latest ? <p className="mt-1 text-sm text-muted-foreground">{stamp(latest.at, tz)} · {latest.who}</p> : null}
@@ -218,11 +220,11 @@ export function TreatmentCard({ appt, onClose, isToday, nowMinutes, tz, patients
     title = "Something wrong?";
     note$ = `${who} · ${appt.start_time} ${say(therapyNameById[appt.therapy_id] || "")}. Tap one: it happens straight away, and you can undo it.`;
     const items: [string, string, () => void][] = [
-      [`${first} didn't come`, "", () => apply({ status: "no_show" }, `${first}: didn't come. Room and therapist are free.`)],
+      ...(isFuture ? [] : [[`${first} didn't come`, "", () => apply({ status: "no_show" }, `${first}: didn't come. Room and therapist are free.`)] as [string, string, () => void]]),
       [`${first} is running late`, "Start later ›", () => open("time")],
       [`${first} wants to cancel`, "", () => apply({ status: "cancelled" }, `${first}'s ${appt.start_time} ${say(therapyNameById[appt.therapy_id] || "treatment")}${isToday ? "" : ` on ${dayText(appt.scheduled_date)}`} cancelled`)],
-      ...team.map((id): [string, string, () => void] => [`${nameIn(staff, id)} is on leave`, "From now", () => { onClose(); staffNotIn(id, nameIn(staff, id)); }]),
-      ...(appt.room_id ? [[`${nameIn(roomsList, appt.room_id)} is out of use`, "From now", () => { onClose(); roomOut(appt.room_id!, nameIn(roomsList, appt.room_id)); }] as [string, string, () => void]] : []),
+      ...team.map((id): [string, string, () => void] => [`${nameIn(staff, id)} is on leave`, isToday ? "From now" : "All day", () => { onClose(); staffNotIn(id, nameIn(staff, id)); }]),
+      ...(appt.room_id ? [[`${nameIn(roomsList, appt.room_id)} is out of use`, isToday ? "From now" : "All day", () => { onClose(); roomOut(appt.room_id!, nameIn(roomsList, appt.room_id)); }] as [string, string, () => void]] : []),
     ];
     body = <><ListGroup>{items.map(([label, hint, go]) => <Row key={label} title={label} trailing={hint} onClick={busy ? undefined : go} />)}</ListGroup></>;
   } else if (page === "history") {
