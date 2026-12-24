@@ -129,7 +129,9 @@ async function main() {
     assert.equal(rest.count, 11);
     await undo(rest.ids);
 
-    // Eleven of the twelve open days: the one with no therapist gives way to the one left over.
+    // Eleven of the twelve open days: the one with no therapist gives way to the one left over, and the sheet is told before booking.
+    const told = await call('GET', `/patients/${long}/next-week?date=${REVIEW}&days=14&review=false&start=${shiro.id}:11`);
+    assert.deepEqual(told.lines[0].moved, [{ from: day(9), to: day(14) }]);
     const moved = await call('POST', `/patients/${long}/next-week`, { ...body, lines: [line(shiro, 11)] });
     assert.deepEqual(await of(long, shiro.id), upTo(14).filter((d) => ![4, 6, 9].map(day).includes(d)));
     await undo(moved.ids);

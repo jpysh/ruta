@@ -2110,8 +2110,11 @@ app.get('/appointments/therapies', async (req: Request, res: Response) => {
 // Story 14 (#354): next week, proposed from this week. Book all books every line or none, so the week is never half planned.
 app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   // `days`: 7, or up to 28 for the whole stay (#1428); never past the day before leaving.
-  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7) }).parse(req.query);
-  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days });
+  const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), days: z.coerce.number().int().min(1).max(LONGEST_PLAN).default(7),
+    // A first plan as ticked, `therapy:sessions` in the sheet's order, to show where Book all would put it (#1441).
+    start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true') }).parse(req.query);
+  const start = q.start?.split(',').map((x) => x.split(':'));
+  const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).

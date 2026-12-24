@@ -14,7 +14,8 @@
 - Days the patient should rest, or therapies the doctor ruled out, are left out of the plan.
 - The starters are examples. Change the days and save them as your own.
 - A treatment given on some of the days runs on days in a row; the next one follows it.
-- If a day has no free time, nothing is booked yet. The sheet names the day and why, and offers to book the others.
+- In a first plan, a session on a day with no free time moves to another open day; the sheet says which, under the therapy.
+- If no other day will take it, nothing is booked yet. The sheet names the day and why, and offers to book the others.
 - The leaving day is left empty, and a review with the doctor is booked every seventh day.
 - The patient's food limits always come before the diet plan. A purification diet is never replaced.
 - The doctor sees what was booked, who prescribed it and who entered it on their round, and can change the plan there.
