@@ -7,8 +7,9 @@ import { ayurveda } from '../kinds/ayurveda.js';
 import { fasting } from '../kinds/fasting.js';
 import { naturopathy } from '../kinds/naturopathy.js';
 import { spa } from '../kinds/spa.js';
+import { yoga } from '../kinds/yoga.js';
 
-for (const [id, k] of Object.entries({ ayurveda, naturopathy, spa, fasting })) {
+for (const [id, k] of Object.entries({ ayurveda, naturopathy, spa, fasting, yoga })) {
   const names = k.therapies.map((t) => t.name);
   for (const list of [names, k.diets.map((d) => d.name), k.packages.map((p) => p[0]), k.rooms.map((r) => r.name)]) assert.equal(new Set(list).size, list.length, `${id}: a name is there twice`);
   // No doctor, no consultation (and so no consultation room).
@@ -20,12 +21,12 @@ for (const [id, k] of Object.entries({ ayurveda, naturopathy, spa, fasting })) {
     // The four-a-day limit a centre starts with (max_treatments_per_day).
     assert.ok(s.lines.reduce((n, [, x]) => n + x, 0) <= 4 * s.days && s.lines.every(([, x]) => x <= s.days), `${id}: ${s.name} does not fit its days`);
   }
-  for (const c of k.classes) assert.ok(c.start < c.end, `${id}: ${c.name}`);
+  for (const c of k.classes) assert.ok(c.start < c.end && (!c.room || k.rooms.some((r) => r.name === c.room)), `${id}: ${c.name}`);
   // Guests read these on their own page, so they hold no note to the admin.
   for (const t of k.therapies) assert.ok(!/example/i.test(t.description), `${id}: ${t.name} has a note for the admin`);
 }
 // Its rooms can give everything on its list. (Ayurveda's example leaves some to the admin, as it always has.)
-for (const k of [naturopathy, spa, fasting]) for (const t of k.therapies.filter((t) => !t.consultation)) assert.ok(k.rooms.some((r) => t.amenities.every((a) => r.amenities.includes(a))), `no room for ${t.name}`);
+for (const k of [naturopathy, spa, fasting, yoga]) for (const t of k.therapies.filter((t) => !t.consultation)) assert.ok(k.rooms.some((r) => t.amenities.every((a) => r.amenities.includes(a))), `no room for ${t.name}`);
 // Undressed for starts on: a wrong "off" embarrasses a guest.
 for (const t of spa.therapies.filter((t) => /massage|scrub|wrap|bath/i.test(t.name) && !/head/i.test(t.name))) assert.ok(t.gender, `${t.name} is undressed for`);
 // What only the doctor sets is in no starter, and is never ticked for a diet.
