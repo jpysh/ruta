@@ -27,6 +27,7 @@ So the fast path is **choosing a standard plan**, not reading the paper. The pho
 
 ## Rules
 - Nothing is booked or printed until a person has checked it. It shows who prescribed and who entered it.
+- The admin books from a signed paper; the doctor sees the plan on their next round (decided 24 Dec).
 - Medicines, doses and amounts are typed by a person, never filled from a photo.
 - Food limits always win over a plan's diet. The doctor's ruled-out therapies stay refused.
 - Vamana and Virechana plans always need the doctor: their days depend on the patient.
@@ -46,6 +47,5 @@ Stage 1 needs the planner to cover 14 days; it stops at 7 today. The review at d
 
 ## Questions for a doctor
 1. Which five plans cover most of your patients?
-2. May the admin book from a signed paper, or must you confirm first?
-3. The app follows purification with five days of diet. Should it ask 3, 5 or 7?
-4. How long must a prescription be kept? The rule was not found.
+2. The app follows purification with five days of diet. Should it ask 3, 5 or 7?
+3. How long must a prescription be kept? The rule was not found.
