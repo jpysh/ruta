@@ -43,6 +43,25 @@ const steps = {
     await shot(p, '4-leave-saved');
     await api(`/staff/${who.id}`, 'DELETE');
   },
+  async newPatient() {
+    const twin = (await api('/patients'))[0].name;
+    const p = await open('/admin/patients');
+    await p.getByRole('button', { name: 'New patient', exact: true }).first().click();
+    const name = p.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill(` ${twin.toUpperCase()} `);
+    await p.getByText(`There is already a ${twin}`).waitFor();
+    await shot(p, '10-same-name');
+    await name.fill('Specimen New'); assert.equal(await p.getByText('There is already a').count(), 0);
+  },
+  async list() {
+    const p = await open('/admin/patients');
+    await p.getByRole('button', { name: 'New patient', exact: true }).first().click();
+    await p.getByRole('button', { name: /^Many at once/ }).click();
+    await p.getByLabel('Message or list').fill('Specimen Maria Fernandez-Wolfeschlegelstein Montgomery, F\t2 Jan 2030\t16 Jan 2030\nSpecimen Raj Das\tM\t3 Jan 2030, 17 Jan 2030');
+    await p.getByText('Specimen Raj Das', { exact: true }).waitFor();
+    await p.getByText('Ready').scrollIntoViewIfNeeded(); await shot(p, '11-pasted-list');
+    assert.equal(await p.getByRole('dialog').evaluate((d) => [...d.querySelectorAll('*')].some((e) => e.getBoundingClientRect().right > 376)), false, 'a pasted row runs off the edge');
+  },
   async large() { const p = await open('/admin/patients', true); await shot(p, '5-large-text-list'); await p.goto(`${APP}/admin/schedule`); await p.waitForLoadState('networkidle'); await p.mouse.wheel(0, 900); await shot(p, '6-large-text-day'); },
   async normal() { const p = await open('/admin/patients'); await shot(p, '7-normal-text-list'); assert.equal(await p.locator('[data-kit=bar-band]').evaluate((e) => e.offsetHeight), 0, 'the band shows at normal text'); },
 };

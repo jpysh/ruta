@@ -15,12 +15,11 @@ export type Choice = { label: string; hint?: string; best?: boolean; now?: boole
 const toM = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
-/** Inside a therapist's or room's weekly hours, read as the scheduler reads them (09:00–18:00 when unset). */
+/** Inside a therapist's or room's own weekly hours. With none set they keep the centre's (#1418), which every caller walks and the guard refuses outside of. */
 const works = (weekly: unknown, day: Date, start: number, minutes: number) => {
   const h = hoursOn(weekly, day);
-  if (h === null) return false;
-  const { s, e } = h ?? { s: 9 * 60, e: 18 * 60 };
-  return start >= s && start + minutes <= e;
+  if (h === undefined) return true;
+  return h !== null && start >= h.s && start + minutes <= h.e;
 };
 
 /** How many rows a list shows: enough to choose, few enough to read on a phone. */
