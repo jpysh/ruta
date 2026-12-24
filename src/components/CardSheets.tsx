@@ -619,10 +619,10 @@ type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[]; review: { date: string; start_time: string; staff_name: string } | null; review_missing?: string;
   reviews: { date: string; start_time: string; staff_name: string }[]; reviews_missing: (NamedDay & { therapy_id: string })[];
   consulted: boolean; days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
-  doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { now: string | null; purification: boolean; food_limits: string | null };
+  doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { from: string; now: string | null; purification: boolean; food_limits: string | null };
 };
 type Gap = NamedDay & { therapy_id: string; name: string };
-const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { now: null, purification: false, food_limits: null } };
+const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { from: "", now: null, purification: false, food_limits: null } };
 const LENGTHS = [7, 14, 21, 28];
 /** Days with the same reason on one line: "Sun 9, Sun 16 Jun: the centre is closed on Sundays". */
 const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${/^(The|A|No|Not|Given|Away)\b/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}`);
@@ -800,7 +800,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
           <ListGroup title="Prescription">
             {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
             {plan.diet.purification ? <TextRow label="Diet">Their purification diet stays as it is.</TextRow>
-              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
+              : diets.length ? <ChangeLine label={`Diet from ${dayText(plan.diet.from || plan.from)}`} faint={!diet} value={diets.find((x) => x.id === diet)?.name ?? (plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed")} select={<LineSelect label="Diet" value={diet} onChange={setDiet} free={[{ id: "", name: plan.diet.now ? `Stays on ${plan.diet.now}` : "Not changed" }, ...diets]} />} /> : null}
             {diet && plan.diet.food_limits ? <TextRow label="Food limits still come first">{plan.diet.food_limits}</TextRow> : null}
             {doctor ? <TextRow label="Kept in the doctor's plan" faint>Prescribed by {doctor.name}, entered by you. The doctor sees it on their round.</TextRow> : null}
           </ListGroup>

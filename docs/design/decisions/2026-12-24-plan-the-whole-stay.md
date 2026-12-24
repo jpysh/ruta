@@ -20,7 +20,8 @@ out. A week keeps its old rule: such a line starts unticked.
 
 **Purification.** Ticked by hand, a preparation runs from the first open day and its purification follows it, once.
 
-**Diet.** It starts on the plan's first day and points at the diet plan. Food limits print over any plan. A stay on a
+**Diet.** It starts on the plan's first day and points at the diet plan. A guest with no diet starts it the day the
+plan is made, or on arrival, so the arrival day has meals (#1445). Food limits print over any plan. A stay on a
 purification diet, or with one to come, keeps it.
 
 **Who prescribed.** One line, "Booked plan: ...", in the doctor's plan names the doctor and who entered it, so it shows

@@ -2115,14 +2115,15 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
   if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
+  const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
   const [doctors, seen, who, diet] = await Promise.all([
     prisma.staff.findMany({ where: { role: 'doctor', is_active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.appointment.findFirst({ where: { patient_id: id, scheduled_date: { lte: new Date(`${q.date}T00:00:00.000Z`) }, ...HAPPENING, Therapy: { is_consultation: true } }, orderBy: { scheduled_date: 'desc' }, select: { staff_id: true } }),
     prisma.patient.findUnique({ where: { id }, select: { food_limits: true } }),
-    planDiet(id, plan.from, null, prisma),
+    planDiet(id, plan.from, today, null, prisma),
   ]);
   const prescriber_id = doctors.find((d) => d.id === seen?.staff_id)?.id ?? (doctors.length === 1 ? doctors[0].id : null);
-  res.json({ ...plan, doctors, prescriber_id, diet: { now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
+  res.json({ ...plan, doctors, prescriber_id, diet: { from: diet.from, now: diet.now, purification: diet.purification, food_limits: who?.food_limits ?? null } });
 });
 /** The one line a booked plan keeps in the doctor's plan (#1428): the round shows it, and the next plan replaces it. */
 const BOOKED_PLAN = /^Booked plan: .*$/m;
@@ -2165,7 +2166,8 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const ids = rows.map(() => randomUUID());
   const template = b.diet_template_id ? await prisma.dietTemplate.findUnique({ where: { id: b.diet_template_id } }) : null;
   if (b.diet_template_id && !template) { res.status(400).json({ message: 'Nothing was booked: that diet plan no longer exists.' }); return; }
-  const diet = await planDiet(id, plan.from, template?.id ?? null, prisma);
+  const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
+  const diet = await planDiet(id, plan.from, today, template?.id ?? null, prisma);
   const dieted = !!diet.writes.length;
   const doctor = b.prescriber_id ? await prisma.staff.findFirst({ where: { id: b.prescriber_id, role: 'doctor' } }) : null;
   if (b.prescriber_id && !doctor) { res.status(400).json({ message: 'Nothing was booked: that doctor is no longer here.' }); return; }
