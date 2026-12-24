@@ -1,6 +1,7 @@
 /**
  * No treatments on a day (#1328): that day's treatments move or are cancelled,
  * none can be booked, the doctor still can, and deleting the row puts them back.
+ * A lighter day keeps what the person chose and takes off the rest, one Undo.
  *
  * Its own days in 2030, tidied afterwards. Needs a running server: API_BASE.
  */
@@ -61,6 +62,25 @@ async function main() {
     assert.equal((await now()).status, 'cancelled');
     await call('DELETE', `/timeoff/${gone.id}`);
     assert.equal((await now()).status, 'confirmed', 'Undo restores it');
+
+    // A lighter day: two that day, one kept. The other goes to the first later day that takes it, not the 13th, a day the doctor ruled out.
+    const gentle = await call('POST', '/therapies', { name: `${TAG} Shiro`, duration_minutes: 30 });
+    await prisma.staff.update({ where: { id: asha.id }, data: { specializations: [therapy.id, gentle.id] } });
+    const kept = await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: gentle.id, staff_id: asha.id, room_id: room.id, co_staff_ids: [], scheduled_date: at(DAY), start_time: '14:00', duration_minutes: 30, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+    await prisma.patient.update({ where: { id: p.id }, data: { treatment_limits: { rest_days: [{ date: '2030-06-13' }] } } });
+    const choices = await call('GET', `/patients/${p.id}/lighter-day?date=${DAY}`) as { id: string; later: string }[];
+    assert.deepEqual(choices.map((c) => c.id), [a.id, kept.id]);
+    assert.ok(choices[0].later > '2030-06-13', 'offered a later day, never the one ruled out');
+    const light = await call('POST', `/patients/${p.id}/lighter-day`, { date: DAY, off: [a.id] });
+    assert.deepEqual([light.moved, light.cancelled], [1, 0]);
+    assert.equal((await now()).scheduled_date.toISOString().slice(0, 10), choices[0].later);
+    assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: kept.id } })).scheduled_date.toISOString(), at(DAY).toISOString(), 'the one kept stays');
+    const [entry] = await log();
+    assert.equal(entry.text, `A lighter day for ${p.name} on Wed 12 Jun: 1 treatment taken off`);
+    assert.equal(entry.undo, light.batch_id);
+    assert.equal((await raw('POST', `/patients/${p.id}/lighter-day`, { date: DAY, off: [a.id] })).status, 409, 'already off that day');
+    await call('POST', '/replan/undo', { batch_id: light.batch_id });
+    assert.equal((await now()).scheduled_date.toISOString(), at(DAY).toISOString(), 'one Undo puts it back');
     console.log('PASS restDay');
   } finally {
     await tidy(prisma).catch(() => {});

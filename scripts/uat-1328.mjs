@@ -17,7 +17,7 @@ const p = await ctx.newPage(); p.setDefaultTimeout(8000);
 const shot = async (n) => { await p.waitForTimeout(600); await p.screenshot({ path: `${OUT}/${n}.png` }); };
 await p.goto(`${APP}/admin/patients?patient=${who}`); await p.waitForLoadState('networkidle');
 if (!await p.getByRole('dialog').count()) await p.getByText(name, { exact: true }).first().click();
-await p.getByText('No treatments on a day').click();
+await p.getByText('Lighter day, or none').click();
 await p.getByRole('button', { name: 'Tomorrow', exact: true }).click();
 await shot('1-sheet');
 await p.getByRole('button', { name: 'Move them to another day' }).click();

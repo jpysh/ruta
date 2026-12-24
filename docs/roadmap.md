@@ -13,7 +13,6 @@ Nothing in flight.
    From the [three-roles walk](design/audit/2026-12-24-three-roles-walk.md): a guest cannot message until reception's number
    is set, and no therapy says what to wear until the centre writes it.
 2. **Programmes:** a group's own timetable, copied from an earlier group ([decision](design/decisions/2026-12-24-programmes.md)).
-3. **Lighter days** as well as pausing; treatments given against promised.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.

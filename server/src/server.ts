@@ -14,7 +14,7 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { staffWeek } from './staffWeek.js';
 import { linkLapsed, newLinkToken, openAlerts, whoToTell } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
-import { moveOffClosedDays, replanRoomDay, replanStaffDay, restPatientDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
+import { moveOffClosedDays, replanRoomDay, replanStaffDay, restPatientDay, lighterChoices, lightenDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
 import { randomUUID } from 'node:crypto';
 import { applyCourseDiet, courseDiet, planDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
 import { checkDay, headlineFor, planRange, rowOptions } from './dayCheck.js';
@@ -1604,6 +1604,19 @@ app.post('/day-check/accept', async (req: Request, res: Response) => {
   const done = await acceptPlan(body.moves as Pin[], prisma);
   if ('missing' in done) { res.status(404).json({ error: 'Appointment not found' }); return; }
   if ('conflict' in done) { res.status(409).json(done.conflict); return; }
+  res.json(done);
+});
+
+/** A lighter day: what the guest has that day and where each could go, then the ones the person takes off. */
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+app.get('/patients/:id/lighter-day', async (req: Request, res: Response) => {
+  const { date } = z.object({ date: isoDay }).parse(req.query);
+  res.json((await lighterChoices(String(req.params.id), date, prisma)).map(({ appt, later }) => ({ id: appt.id, start_time: appt.start_time, therapy_name: appt.Therapy.name, later: later?.date ?? null })));
+});
+app.post('/patients/:id/lighter-day', async (req: Request, res: Response) => {
+  const b = z.object({ date: isoDay, off: z.array(z.string().uuid()).min(1).max(40), cancel: z.boolean().default(false) }).parse(req.body);
+  const done = await lightenDay(String(req.params.id), b.date, b.off, b.cancel, prisma);
+  if (!done) { res.status(409).json({ message: 'Nothing was changed: their day has changed since you opened this. Look again and choose.' }); return; }
   res.json(done);
 });
 
