@@ -251,7 +251,8 @@ try {
       assert.equal((await above()).pop()?.unwell?.by, therapist.name, 'with who said so');
       assert.equal((await call(`/link-issues/${sick!.id}/seen`, {}, admin)).status, 200);
       assert.ok(!(await alerts()).some((a) => a.id === sick!.id), 'marked seen, it leaves the admin\'s screen');
-      const said = (await (await call(`/public/link/${t2}`)).json()).said as { kind: string; seen: boolean }[];
+      // The day is asked for: once the centre has closed, the link opens on tomorrow, and this failed every evening.
+      const said = (await (await call(`/public/link/${t2}?date=${today}`)).json()).said as { kind: string; seen: boolean }[];
       assert.ok(said.some((s) => s.kind === 'unwell' && s.seen) && said.some((s) => s.kind === 'sos' && !s.seen), 'and the therapist\'s page says which was seen');
       assert.ok((await above()).pop()?.unwell, 'the doctor still has to look');
       assert.equal((await see(d, calm, { seen: true })).status, 200);

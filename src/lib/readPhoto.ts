@@ -4,14 +4,14 @@ import { API_BASE } from "@/lib/apiBase";
 export type Passport = { name: string; gender: "female" | "male" | null; number: string; date_of_birth: string; valid_until: string; country: string | null };
 
 /** A photo turned by some degrees and shrunk, as a JPEG. */
-async function turned(bmp: ImageBitmap, angle: number, longest: number): Promise<Blob> {
+export async function turned(bmp: ImageBitmap, angle: number, longest: number, quality = 0.85): Promise<Blob> {
   const k = Math.min(1, longest / Math.max(bmp.width, bmp.height)), w = bmp.width * k, h = bmp.height * k;
   const a = (angle * Math.PI) / 180, sin = Math.abs(Math.sin(a)), cos = Math.abs(Math.cos(a));
   const c = document.createElement("canvas");
   c.width = Math.round(w * cos + h * sin); c.height = Math.round(w * sin + h * cos);
   const g = c.getContext("2d")!;
   g.translate(c.width / 2, c.height / 2); g.rotate(a); g.drawImage(bmp, -w / 2, -h / 2, w, h);
-  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", 0.85));
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", quality));
 }
 
 async function send<T>(as: "passport" | "list", body: Blob): Promise<T> {
