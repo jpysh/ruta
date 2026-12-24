@@ -9,6 +9,7 @@ import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { awayLabel, centreClock, startedBefore, toMinutes, NO_TREATMENTS } from './availability.js';
 import { dischargeOf } from './discharge.js';
 import { checksOf, checkText } from './morningCheck.js';
+import { givenOfPlan } from './given.js';
 import { formCDue, isForeign } from './attention.js';
 
 const DAY_MS = 86400000;
@@ -151,6 +152,8 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
     } : null,
     last_stay: before && { end_date: before.end_date.toISOString().slice(0, 10), package: beforePack && { id: beforePack.id, name: beforePack.name, days: beforePack.days, price: beforePack.price } },
     own_treatments: settings?.own_treatments !== false,
+    // Each therapy a plan promised this stay, for a centre whose guests have their own treatments.
+    given: up && settings?.own_treatments !== false ? await givenOfPlan(patientId, up, centreClock(settings?.timezone || 'Asia/Kolkata').date, prisma) : [],
     doctor_sees_guests: settings?.doctor_sees_guests !== false,
     doctor_plan: patient.doctor_plan,
     treatment_limits: patient.treatment_limits,

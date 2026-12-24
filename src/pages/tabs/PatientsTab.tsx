@@ -75,6 +75,8 @@ type ResidentDay = {
   readings: { date: string; text: string }[];
   last_consultation: Visit | null; next_consultation: Visit | null;
   doctor_sees_guests?: boolean;
+  /** Each therapy a plan promised this stay: given, still booked, and owed before they leave. */
+  given: { therapy: string; promised: number; given: number; booked: number; owed: number }[];
   /** False where guests share a programme: an empty day is then an ordinary one. */
   own_treatments?: boolean;
   /** Their own therapist: the first choice everywhere, never the only one (#1043). */
@@ -431,6 +433,14 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
               {weekFrom && !noTreatments ? <Btn className="mt-3" onClick={() => setWeek(true)}>Plan next week</Btn> : null}
             </>);
           })() : null}
+          {/* What the plan promised against what was given, so nobody leaves short. One owed opens the booking. */}
+          {d.given.length ? (
+            <div className="mt-3"><ListGroup>
+              <TextRow label="Given so far" onClick={d.given.some((g) => g.owed) && !leavingToday ? () => book({ id: d.id, name: d.name, ...(d.coming ? { date: d.coming.start_date } : {}) }) : undefined}>
+                {d.given.map((g) => <span key={g.therapy} className="block">{`${g.therapy} ${g.given} of ${g.promised}`}{g.booked ? `, ${g.booked} booked` : ''}{g.owed ? <span className="font-semibold text-notice">, {g.owed} not booked</span> : null}</span>)}
+              </TextRow>
+            </ListGroup></div>
+          ) : null}
           <ListGroup title={noDoctor ? "Notes" : "Doctor"}>
             {noDoctor || (d.coming && !d.last_consultation) ? null : d.last_consultation?.note ? <TextRow label={`Last seen · ${visit(d.last_consultation, false)}`}>{d.last_consultation.note}</TextRow>
               : <ChangeLine label="Last seen" value={d.last_consultation ? visit(d.last_consultation, false) : 'Not seen yet'} faint={!d.last_consultation} />}
