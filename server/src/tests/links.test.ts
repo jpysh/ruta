@@ -340,6 +340,12 @@ try {
   const firstVisit = await prisma.appointment.create({ data: { patient_id: patient.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(5), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
   extra.push(firstVisit.id);
   assert.deepEqual((await (await call(`/public/link/${p}?date=${first}`)).json()).advice, { before: 'Nothing heavy for two hours', after: 'Warm water' });
+  // The centre's own sentence stands in where nothing was written for them.
+  const centreSays = await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' }, select: { before_treatment: true } });
+  await prisma.settings.update({ where: { id: 'singleton' }, data: { before_treatment: 'Loose clothes' } });
+  await prisma.patient.update({ where: { id: patient.id }, data: { before_treatment: null } });
+  assert.equal((await (await call(`/public/link/${p}?date=${first}`)).json()).advice.before, 'Loose clothes');
+  await prisma.settings.update({ where: { id: 'singleton' }, data: centreSays });
   assert.equal((await (await call(`/public/link/${p}?date=${today}`)).json()).date, today, 'a day they ask for is still that day');
   assert.equal((await (await call(`/public/link/${t2}`)).json()).arrives, null, 'staff are not told about stays');
   // After closing the link opens on tomorrow (#662); a closing time of 00:00 is always past, whatever the hour of the run.

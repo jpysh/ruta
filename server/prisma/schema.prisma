@@ -506,6 +506,8 @@ model Settings {
   /// Support shown to patients and other end users on their own pages. Defaults
   /// to the same contact; a centre normally changes this to its own reception.
   patient_support_whatsapp String?
+  /// Said on every guest's link on a treatment day, unless something was written for that guest.
+  before_treatment         String?
   /// False until the first-run wizard has been completed or skipped.
   setup_complete           Boolean  @default(false)
   /// Whether a therapy marked as needing a gender match is allowed to be booked
