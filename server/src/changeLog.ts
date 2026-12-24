@@ -147,6 +147,8 @@ export const logWrites = (prisma: PrismaClient) => async (req: Request, res: Res
   // Read now: a router mounted under /api rewrites req.path before the write finishes.
   const path = req.path;
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || OWN_ROW.some((x) => x.test(`${req.method} ${path}`))) return next();
+  // Reading a prescription's photo changes nothing (#1428).
+  if (/\/prescriptions\/read$/.test(path)) return next();
   // Sharing a link hands out the one there is; only a renewal changes anything (#461).
   if (/\/link$/.test(path) && req.query.renew !== '1') return next();
   const [, kind = '', id] = path.split('/');

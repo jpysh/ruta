@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { passportName, prints, readPassport, type Passport } from './passport.js';
 import { readLine } from './residentImport.js';
+import { agree, readPaper, type Paper, type PaperDiet, type PaperTherapy } from './prescription.js';
 
 const run = (cmd: string, args: string[], input: Buffer): Promise<Buffer> => new Promise((ok, no) => {
   const child = execFile(cmd, args, { encoding: 'buffer', timeout: 20_000, killSignal: 'SIGKILL', maxBuffer: 20 * 1024 * 1024, env: { PATH: process.env.PATH, OMP_THREAD_LIMIT: '1' } },
@@ -15,7 +16,7 @@ const run = (cmd: string, args: string[], input: Buffer): Promise<Buffer> => new
   child.stdin!.end(input);
 });
 // The local threshold copes with a shadow across the page.
-const words = async (image: Buffer, psm: '6' | '11' = '6', ...more: string[]) => (await run('tesseract', ['stdin', 'stdout', '-l', 'eng', '--dpi', '200', '--psm', psm, '-c', 'thresholding_method=2', ...more], image)).toString('utf8');
+const words = async (image: Buffer, psm: '4' | '6' | '11' = '6', ...more: string[]) => (await run('tesseract', ['stdin', 'stdout', '-l', 'eng', '--dpi', '200', '--psm', psm, '-c', 'thresholding_method=2', ...more], image)).toString('utf8');
 
 /** A JPEG's width and height from its own header, so a small file that unpacks to a huge picture is refused before it is opened. */
 export function jpegSize(b: Buffer): [number, number] | null {
@@ -88,6 +89,20 @@ export async function passportIn(image: Buffer, today: string): Promise<Passport
   // A number that needed a swap must be printed letter for letter.
   if (!prints(printed, passport.number, !swapped)) return null;
   return { ...passport, name: passportName(line1, printed) };
+}
+
+/**
+ * A printed prescription, up to five pages of a PDF or one photo (#1428). A PDF's own words are exact; a picture is read
+ * twice, in two ways, and only what both say is filled, because nothing on the paper proves a number.
+ */
+export async function paperIn(file: Buffer, therapies: PaperTherapy[], diets: PaperDiet[]): Promise<Paper> {
+  const read = (text: string) => readPaper(text, therapies, diets);
+  const twice = async (image: Buffer) => [await words(image), await words(image, '4', '-c', 'thresholding_method=0')];
+  if (!isPdf(file)) { const [a, b] = await twice(file); return agree(read(a), read(b)); }
+  const text = (await run('pdftotext', ['-layout', '-l', `${MAX_PAGES}`, '-', '-'], file)).toString('utf8').replace(/\f/g, '\n');
+  if (text.trim()) return read(text);
+  const [a, b] = await twice(await run('pdftoppm', ['-jpeg', '-gray', '-f', '1', '-l', '1', '-scale-to', '2200', '-'], file));
+  return agree(read(a), read(b));
 }
 
 /** The words of a printed list, and how many of its lines read as a patient: the phone turns the picture until some do. */
