@@ -36,6 +36,39 @@ assert.equal(pasted.rows[0].gender, 'female');
 // A missing column is reported, so the screen can say which.
 assert.equal(checkResidentRows('Name,Arrival,Departure\nX,2030-04-10,2030-04-11', TODAY).columns.gender, false);
 
+// A message as it was sent (#1426): no separators, with or without a year.
+const DEC = '2030-12-24';
+const one = (text: string, today = DEC) => { const { rows: [r] } = checkResidentRows(text, today); return [r.name, r.gender, r.arriving, r.leaving, r.phone, r.problems.join()]; };
+const maria = ['Maria Lopez', 'female', '2031-01-02', '2031-01-16', '+34 612 345 678', ''];
+for (const text of [
+  'Maria Lopez F 2 Jan to 16 Jan +34 612 345 678',
+  'Maria Lopez F 2 Jan 2031 to 16 Jan 2031 +34 612 345 678',
+  'Maria Lopez F 2 Jan to 16 Jan 2031 +34 612 345 678',
+  'Maria Lopez, F, 2 Jan to 16 Jan, +34 612 345 678',
+  'Maria Lopez (F) 2-16 Jan, +34 612 345 678',
+  'Maria Lopez F 2nd January - 16th January +34 612 345 678',
+  'Maria Lopez F Jan 2 to Jan 16 +34 612 345 678',
+  '1. Maria Lopez F/42 2/1 to 16/1 phone +34 612 345 678',
+  '[24/12/30, 10:15] Reception: Mrs Maria Lopez, arriving 02/01/2031, leaving 16/01/2031, +34 612 345 678',
+  'Maria Lopez female 07/03/1984 2/1/31 16/1/31 +34 612 345 678',
+  'Patient Maria Lopez F from 2 Jan until 16 Jan +34 612 345 678 maria@example.com',
+]) assert.deepEqual(one(text), maria, text);
+assert.deepEqual(one('Jan Novak M 28 Dec to 5 Jan'), ['Jan Novak', 'male', '2030-12-28', '2031-01-05', '', ''], 'over the new year; Jan is a name here');
+assert.deepEqual(one('May Lin F 2 May to 9 May', '2030-04-10').slice(0, 4), ['May Lin', 'female', '2030-05-02', '2030-05-09']);
+assert.deepEqual(one('Asha Rao F 10 Dec to 20 Dec').slice(2), ['2030-12-10', '2030-12-20', '', 'leaving_past'], 'last week, not next year');
+assert.deepEqual(one('Asha Rao F 31/02/2031 to 05/03/2031').slice(5), ['bad_date'], '31 February is still not a date');
+assert.deepEqual(one('Asha Rao F 2 Jan').slice(2), ['2031-01-02', null, '', 'bad_date'], 'the date that was said is kept');
+// Only a name: read as it always was.
+for (const name of ['Meera Rao', 'Ramesh K M', 'Mary Marchetti']) assert.deepEqual(one(name), [name, null, null, null, '', 'no_gender,bad_date']);
+
+// A printed list as Tesseract or pdftotext gives it: a title, headings and columns of spaces.
+const printed = checkResidentRows('Name   Gender   Arriving   Leaving   Phone\n\n1  Anna Kurz     F   02/01/2031   16/01/2031   +49 151 23456789\n2  Om Prakash    M   03/01/2031   10/01/2031   98100 00001\n', DEC).rows;
+assert.deepEqual(printed.map((r) => [r.name, r.gender, r.arriving, r.leaving, r.phone, r.problems.length]), [['Anna Kurz', 'female', '2031-01-02', '2031-01-16', '+49 151 23456789', 0], ['Om Prakash', 'male', '2031-01-03', '2031-01-10', '98100 00001', 0]]);
+
+// Excel: a title above the headings, the name in two columns, dates without a year.
+const excel = checkResidentRows('Guest list January\t\t\t\t\n\t\t\t\t\nFirst name\tSurname\tSex\tCheck-in\tCheck-out\nIda\tBerg\tF\t2 Jan\t16 Jan', DEC).rows;
+assert.deepEqual(excel.map((r) => [r.name, r.gender, r.arriving, r.leaving, r.problems.length]), [['Ida Berg', 'female', '2031-01-02', '2031-01-16', 0]]);
+
 assert.equal(readDate('13.10.26'), '2026-10-13');
 assert.equal(readDate('tomorrow'), null);
 console.log('residentImport: rows from a spreadsheet are read and checked');

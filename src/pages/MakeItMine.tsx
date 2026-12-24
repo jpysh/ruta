@@ -56,11 +56,11 @@ export default function MakeItMine() {
   const [residentsText, setResidentsText] = useState("");
   const [otherText, setOtherText] = useState("");
   const [residents, setResidents] = useState<Named[]>([]);
-  // Rows pasted from a spreadsheet or read from a CSV carry their own dates (#741); names alone arrive tomorrow.
+  // Rows pasted from a spreadsheet, read from a file or written with their dates carry their own dates (#741); names alone arrive tomorrow.
   const [sheet, setSheet] = useState<Resident[]>([]);
-  const readResidents = async (text: string) => {
+  const readResidents = async (text: string, file = false) => {
     setResidentsText(text);
-    if (text.includes("\t")) { setResidents([]); setSheet(await checkResidents(text)); } else { setSheet([]); setResidents(names(text, residents, false)); }
+    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(await checkResidents(text)); } else { setSheet([]); setResidents(names(text, residents, false)); }
   };
 
   useEffect(() => {
@@ -182,9 +182,9 @@ export default function MakeItMine() {
       {step === 3 && (
         <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
           <Area label="Patients" rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
-            note="Each gets a consultation tomorrow and a two-week stay; change either on their card. Rows pasted from a spreadsheet keep their own dates."
+            note="Each gets a consultation tomorrow and a two-week stay; change either on their card. Lines with dates keep their own."
             onChange={(e) => void readResidents(e.target.value)} />
-          <FromFile onText={(t) => void readResidents(t)} />
+          <FromFile onText={(t) => readResidents(t, true)} />
           {sheet.length ? <ResidentRows rows={sheet} set={setSheet} /> : <WhoIs people={residents} set={setResidents} />}
           {foot(residentsOk && !busy, busy ? "Setting up…" : arriving ? `Plan ${sheet.length ? "arrivals" : "tomorrow"} for ${plural(arriving, "patient")}` : "Finish without patients", 2, sheet.length ? "Fix the rows in red first." : "Choose Woman or Man for each patient.")}
         </form>
