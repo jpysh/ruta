@@ -9,6 +9,7 @@ import { centreClock, hoursOn, staffEventBusy } from './availability.js';
 import bcrypt from 'bcrypt';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD } from './auth.js';
 import { indiaHolidays } from "./indiaHolidays.js";
+import { EXAMPLE_ADDRESS, exampleLogo } from "./demoData.js";
 import { readFileSync } from 'node:fs';
 import { saveDischarge } from './discharge.js';
 
@@ -701,7 +702,7 @@ async function main() {
   // Before the summaries, so their numbers follow the centre's format.
   // The demo is one made-up centre whatever CENTRE_NAME says, except a trial's, which shows its own name (#728).
   const support = process.env.DEFAULT_SUPPORT_WHATSAPP ?? '420777558262';
-  const centre = { support_whatsapp: support || null, patient_support_whatsapp: support || null, centre_name: (TRIAL_SEED && process.env.CENTRE_NAME?.trim().slice(0, 80)) || (BABAJI ? 'Babaji Ayurveda' : 'Himalaya Ayurveda Retreat'), address: 'Near the golf course, Ranikhet, Uttarakhand', logo: png('demo-logo.png'),
+  const centre = { support_whatsapp: support || null, patient_support_whatsapp: support || null, centre_name: (TRIAL_SEED && process.env.CENTRE_NAME?.trim().slice(0, 80)) || (BABAJI ? 'Babaji Ayurveda' : 'Himalaya Ayurveda Retreat'), address: EXAMPLE_ADDRESS, logo: exampleLogo(),
     // The days above were built on ADMIN_TZ's date (#734); the app must read them on the same one.
     ...(process.env.ADMIN_TZ ? { timezone: CENTRE_TZ } : {}) };
   // Nothing of the demo centre on the pilot's own papers (#682); the admin fills in the rest in Settings.
