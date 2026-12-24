@@ -55,12 +55,12 @@ try {
   await prisma.appointment.create({ data: { patient_id: bina.id, therapy_id: therapy.id, staff_id: vera.id, room_id: hall.id, scheduled_date: day('04-13'), start_time: '05:30', duration_minutes: 60, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
 
   assert.ok((await call('GET', `/groups/programme/earlier?name=${encodeURIComponent(NEW)}`)).some((g: { name: string; classes: number }) => g.name === OLD && g.classes === 4));
-  type C = { activity_name: string; staff_ids: string[]; room_id: string | null; without: string[]; skip: string | null };
+  type C = { activity_name: string; staff_ids: string[]; room_id: string | null; without: string[]; off: string[]; skip: string | null };
   const look = async () => Object.fromEntries((await call('GET', `/groups/programme/copy?name=${encodeURIComponent(NEW)}&from=${encodeURIComponent(OLD)}`)).map((c: C) => [c.activity_name.slice(TAG.length + 1), c])) as Record<string, C>;
   const seen = await look();
-  assert.deepEqual([seen.yoga.staff_ids, seen.yoga.room_id], [[], null]);
-  assert.deepEqual(seen.yoga.without, [`${TAG} Tara is off on Fri 12 Apr`, `${TAG} Hall has a treatment on Sat 13 Apr`]);
-  assert.deepEqual([seen.hike.staff_ids, seen.hike.without], [[tara.id], []], 'the leave is on another day');
+  assert.deepEqual([seen.yoga.staff_ids, seen.yoga.off], [[tara.id], [`${TAG} Tara is off on Fri 12 Apr`]], 'a day off in the week is said, not a clash');
+  assert.deepEqual([seen.yoga.room_id, seen.yoga.without], [null, [`${TAG} Hall has a treatment on Sat 13 Apr`]]);
+  assert.deepEqual([seen.hike.staff_ids, seen.hike.without], [[tara.id], []]);
   assert.deepEqual([seen.circle.staff_ids, seen.circle.room_id, seen.circle.without], [[], hall.id, [`${TAG} Uma has ${TAG} sitting on Sun 14 Apr`]]);
   assert.equal(seen.talk.skip, 'the group stays 5 days');
   assert.equal(await prisma.programEvent.count({ where: { group_name: NEW } }), 0, 'looking saves nothing');
@@ -73,8 +73,8 @@ try {
 
   // A class of April's is given to someone free, and refused to someone who is not.
   const yoga = (await prisma.programEvent.findFirstOrThrow({ where: { group_name: NEW, activity_name: `${TAG} yoga` } }));
-  const put = (staff_ids: string[]) => raw('PUT', `/groups/programme/${yoga.id}`, { name: NEW, activity_name: yoga.activity_name, start_time: '05:00', end_time: '06:00', from_day: 1, to_day: -1, staff_ids });
-  assert.equal((await put([tara.id])).status, 409);
+  const put = (staff_ids: string[], start_time = '05:00') => raw('PUT', `/groups/programme/${yoga.id}`, { name: NEW, activity_name: yoga.activity_name, start_time, end_time: '06:00', from_day: 1, to_day: -1, staff_ids });
+  assert.equal((await put([uma.id], '04:45')).status, 409);
   assert.equal((await put([uma.id])).status, 200, 'the sitting ends as the yoga begins');
 
   // Undo takes back the copy and nothing of March's.

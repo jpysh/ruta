@@ -12,8 +12,8 @@ import { dayAt, groupSpans, loadEvents } from './programme.js';
 type Db = PrismaClient | Prisma.TransactionClient;
 const DAY = 86400000;
 export type GroupClass = { activity_name: string; start_time: string; end_time: string; is_optional: boolean; from_day: number; to_day: number; staff_ids: string[]; room_id: string | null; notes: string | null; required_amenities: string[] };
-/** `without`: who or what was left off, and why. `skip`: why the class cannot come at all. */
-export type Fitted = GroupClass & { leader: string | null; room: string | null; without: string[]; skip: string | null };
+/** `without`: who or what was left off, and why. `off`: who is kept but has a day off among them, which is not a double booking. `skip`: why the class cannot come at all. */
+export type Fitted = GroupClass & { leader: string | null; room: string | null; without: string[]; off: string[]; skip: string | null };
 
 export const row = (group_name: string, c: GroupClass) => ({
   activity_name: c.activity_name, start_time: c.start_time, end_time: c.end_time, is_optional: c.is_optional, from_day: c.from_day, to_day: c.to_day,
@@ -30,7 +30,7 @@ async function datesOf(db: Db, name: string, today: Date) {
 
 const said = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
 
-/** Each class on the group's dates, keeping the leader and room only where they are free on every day it runs. Null: no such group. */
+/** Each class on the group's dates, keeping the leader and room only where nothing else has them on any day it runs. Null: no such group. */
 export async function fit(db: Db, group: string, classes: GroupClass[], today: Date, except?: string): Promise<Fitted[] | null> {
   const span = await datesOf(db, group, today);
   if (!span) return null;
@@ -44,28 +44,29 @@ export async function fit(db: Db, group: string, classes: GroupClass[], today: D
   const names = (c: GroupClass) => ({ leader: staff.filter((x) => c.staff_ids.includes(x.id)).map((x) => x.name).join(', ') || null, room: rooms.find((x) => x.id === c.room_id)?.name ?? null });
   return classes.map((c) => {
     const [first, last] = [Math.max(1, dayAt(c.from_day, of)), Math.min(of, dayAt(c.to_day, of))];
-    if (first > last) return { ...c, ...names(c), without: [], skip: `the group stays ${of} days` };
+    if (first > last) return { ...c, ...names(c), without: [], off: [], skip: `the group stays ${of} days` };
     const days = Array.from({ length: last - first + 1 }, (_, i) => new Date(+span.start_date + (first - 1 + i) * DAY)).filter((d) => d >= within.gte);
     const [s, e] = [toMinutes(c.start_time), toMinutes(c.end_time)];
-    const why = (type: 'staff' | 'room', id: string) => {
+    const why = (type: 'staff' | 'room', id: string): { no?: string; off?: string } => {
       const them = type === 'staff' ? staff.find((x) => x.id === id) : rooms.find((x) => x.id === id);
-      if (!them?.is_active) return them ? `${them.name} is no longer ${type === 'staff' ? 'in the team' : 'in use'}` : 'one no longer listed';
+      if (!them?.is_active) return { no: `${them?.name ?? (type === 'staff' ? 'Whoever led it' : 'Its room')} is no longer ${type === 'staff' ? 'in the team' : 'in use'}` };
+      const line = (on: { day: Date; what: string }[]) => (on.length ? `${them.name} ${on[0].what} on ${said(on[0].day)}${on.length > 1 ? ` and ${on.length - 1} more ${on.length === 2 ? 'day' : 'days'}` : ''}` : undefined);
+      const away = days.filter((day) => hoursOn(them.weekly_schedule, day) === null || offOnDay(off, type, id, day).some((b) => overlaps(b.s, b.e, s, e))).map((day) => ({ day, what: type === 'staff' ? 'is off' : 'is not open' }));
+      if (away.length && away.length === days.length) return { no: line(away) };
       const on = days.flatMap((day) => {
-        const out = offOnDay(off, type, id, day).find((b) => overlaps(b.s, b.e, s, e));
-        if (out || hoursOn(them.weekly_schedule, day) === null) return [{ day, what: type === 'staff' ? 'is off' : 'is not open' }];
         const busy = (type === 'staff' ? staffEventBusy : roomEventBusy)(events, id, day).find((b) => overlaps(b.s, b.e, s, e));
         if (busy) return [{ day, what: `has ${busy.label}` }];
         const probe = { ...row(group, { ...c, staff_ids: type === 'staff' ? [id] : [], room_id: type === 'room' ? id : null }), date: day } as unknown as EventRow;
         return eventClashes(probe, appts).length ? [{ day, what: 'has a treatment' }] : [];
       });
-      return on.length ? `${them.name} ${on[0].what} on ${said(on[0].day)}${on.length > 1 ? ` and ${on.length - 1} more ${on.length === 2 ? 'day' : 'days'}` : ''}` : null;
+      return { no: line(on), off: line(away) };
     };
-    const leaders = c.staff_ids.map((id) => ({ id, no: why('staff', id) }));
-    const room = c.room_id ? why('room', c.room_id) : null;
-    const kept = { ...c, staff_ids: leaders.filter((l) => !l.no).map((l) => l.id), room_id: room ? null : c.room_id };
+    const leaders = c.staff_ids.map((id) => ({ id, ...why('staff', id) }));
+    const room = c.room_id ? why('room', c.room_id) : {};
+    const kept = { ...c, staff_ids: leaders.filter((l) => !l.no).map((l) => l.id), room_id: room.no ? null : c.room_id };
     // The next class is held against this one too: a shorter stay can bring two of them onto one day.
     for (const date of days) events.push({ ...row(group, kept), date, id: 'new' } as unknown as EventRow);
-    return { ...kept, ...names(kept), without: [...leaders.map((l) => l.no), room].filter((x): x is string => !!x), skip: null };
+    return { ...kept, ...names(kept), without: [...leaders, room].flatMap((x) => x.no ?? []), off: [...leaders, room].flatMap((x) => (!x.no && x.off) || []), skip: null };
   });
 }
 
@@ -84,7 +85,7 @@ export async function copied(db: Db, from: string, to: string, today: Date): Pro
   const all = theirs.map(asClass).sort((a, b) => place(a.from_day) - place(b.from_day) || a.start_time.localeCompare(b.start_time));
   const news = all.filter((c) => !c.skip && !ours.some((o) => same(asClass(o), c)));
   const fitted = await fit(db, to, news.map(({ skip: _skip, ...c }) => c), today);
-  return fitted && [...fitted, ...all.filter((c) => c.skip).map((c) => ({ ...c, leader: null, room: null, without: [] }))];
+  return fitted && [...fitted, ...all.filter((c) => c.skip).map((c) => ({ ...c, leader: null, room: null, without: [], off: [] }))];
 }
 
 /** Groups with a timetable to copy, the latest to have come first. */

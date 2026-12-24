@@ -15,7 +15,7 @@ import { inWords } from '@/lib/words';
 type Hold = { accommodation_id: string; type: string; rooms: number; filled: number; start_date: string; end_date: string; keep_until: string | null; lapsed: boolean };
 type Part = { id: string; activity_name: string; start_time: string; end_time: string; is_optional: boolean; from_day: number | null; to_day: number | null; staff_ids: string[]; room_id: string | null; leader: string | null; room: string | null };
 type Earlier = { name: string; start_date: string | null; end_date: string | null; classes: number };
-type Copied = Omit<Part, "id"> & { without: string[]; skip: string | null };
+type Copied = Omit<Part, "id"> & { without: string[]; off: string[]; skip: string | null };
 export type Group = { name: string; count: number; start_date: string; end_date: string; holds: Hold[]; programme: Part[]; guests: { stay_id: string; patient_id: string; name: string; start_date: string; end_date: string; room: string | null; started: boolean }[] };
 export const fetchGroups = () => fetchJsonWithTimeout<Group[]>(`${API_BASE}/groups`).then((r) => (Array.isArray(r) ? r : []));
 const DAY_MS = 86400000;
@@ -130,7 +130,8 @@ function PartSheet({ part, group, onClose, onSaved, remove }: { part: Part | "ne
     const res = await savePart(group.name, { ...form, activity_name: what }, old?.id).catch(() => null);
     setBusy(false);
     if (!res?.ok) { setNo(res?.status === 409 ? (await res.json()).error : "That was not saved. Try again."); return; }
-    toast.success(`${what} ${old ? "saved" : "added"} for ${group.name}`);
+    const { off }: { off: string[] } = await res.json();
+    toast.success([`${what} ${old ? "saved" : "added"} for ${group.name}`, ...off].join(" · "));
     onSaved();
     onClose();
   };
@@ -138,7 +139,7 @@ function PartSheet({ part, group, onClose, onSaved, remove }: { part: Part | "ne
   const listed = (l: Named[], id?: string | null) => l.filter((x) => x.is_active !== false || x.id === id);
   return (
     <BottomSheet open={!!part} onOpenChange={(o) => { if (!o) onClose(); }} title={old ? "Change the class" : "Add to the programme"} note={inWords(`For everyone in ${group.name}. It prints in each patient's row of the day sheet.`)}
-      foot={<SheetFoot busy={busy} ok={!!what && form.end_time > form.start_time} save={() => void save()} label={!what ? "Name it first" : old ? `Save ${what}` : `Add ${what} at ${form.start_time}`} remove={old ? () => remove(old) : undefined} removeLabel="Remove it from the programme" />}>
+      foot={<SheetFoot busy={busy} ok={!!what && form.end_time > form.start_time} save={() => void save()} label={!what ? "Name it first" : old ? "Save the class" : "Add the class"} remove={old ? () => remove(old) : undefined} removeLabel="Remove it from the programme" />}>
       <div className="grid gap-3">
         <Text label="What" placeholder="Yoga" maxLength={80} value={form.activity_name} onChange={(e) => set({ activity_name: e.target.value })} />
         <div className={datePair}>
@@ -163,7 +164,8 @@ function PartSheet({ part, group, onClose, onSaved, remove }: { part: Part | "ne
           {listed(rooms, form.room_id).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </Dropdown>
         <Switch label="Optional" note="Off: a treatment across it is named on the day check." on={form.is_optional} set={(on) => set({ is_optional: on })} />
-        {no ? <Callout title="Not saved">{no}</Callout> : null}
+        {/* Brought into view: below the fold, a refused save looked like a button that does nothing. */}
+        {no ? <div role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}><Callout tone="alert" title="Not saved">{no}</Callout></div> : null}
       </div>
     </BottomSheet>
   );
@@ -174,7 +176,8 @@ function CopySheet({ open, group, earlier, onClose, onSaved }: { open: boolean; 
   const [from, setFrom] = useState("");
   const [list, setList] = useState<Copied[] | null | false>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setFrom(earlier[0]?.name ?? ""); }, [open, earlier]);
+  // The list is read again after every save; a group already picked stays picked.
+  useEffect(() => { if (open) setFrom((f) => (earlier.some((g) => g.name === f) ? f : earlier[0]?.name ?? "")); }, [open, earlier]);
   useEffect(() => {
     if (!open || !from) return;
     let stale = false;
@@ -202,7 +205,7 @@ function CopySheet({ open, group, earlier, onClose, onSaved }: { open: boolean; 
       </Dropdown>
       <div className="mt-3"><ListGroup title="What comes" count={coming || undefined}>
         {list === null ? <Loading rows={4} /> : list === false ? <Empty text="The timetable could not be read. Close this and try again." /> : list.length ? list.map((c, i) => (
-          <Row key={i} title={c.activity_name} faint={!!c.skip} facts={c.skip ? `Not copied: ${c.skip}` : partFacts(c)} flag={c.without.length ? `${c.without.join(". ")}. Left empty.` : undefined} />
+          <Row key={i} title={c.activity_name} faint={!!c.skip} facts={c.skip ? `Not copied: ${c.skip}` : [partFacts(c), ...c.off].join(" · ")} flag={c.without.length ? `${c.without.join(". ")}. Left empty.` : undefined} />
         )) : <Empty text={`${group} already has every class of theirs.`} />}
       </ListGroup></div>
     </BottomSheet>

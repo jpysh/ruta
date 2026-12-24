@@ -1041,7 +1041,7 @@ async function saveGroupClass(req: Request, res: Response, before?: ProgramEvent
   const no = asBefore ? [] : fitted[0].skip ? [`It would never run: ${fitted[0].skip}`] : fitted[0].without;
   if (no.length) { res.status(409).json({ error: `${no.join('. ')}. Choose another, or leave it empty.` }); return; }
   const saved = before ? await prisma.programEvent.update({ where: { id: before.id }, data: row(name, c) }) : await prisma.programEvent.create({ data: row(name, c) });
-  res.status(before ? 200 : 201).json(saved);
+  res.status(before ? 200 : 201).json({ ...saved, off: fitted[0].off });
 }
 app.post('/groups/programme', (req: Request, res: Response) => saveGroupClass(req, res));
 app.put('/groups/programme/:id', async (req: Request, res: Response) => {
