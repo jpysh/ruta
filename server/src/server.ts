@@ -11,7 +11,7 @@ import { generateRecordsPdf } from './pdf/recordsPdf.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 import { dischargeOf, saveDischarge } from './discharge.js';
 import { staffWeek } from './staffWeek.js';
-import { linkLapsed, newLinkToken } from './links.js';
+import { linkLapsed, newLinkToken, whoToTell } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
 import { moveOffClosedDays, replanRoomDay, replanStaffDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
 import { applyCourseDiet, courseDiet, dietTimeline, restoreDiet, startDietFrom, extendDiet, shiftDiet } from './patientDiet.js';
@@ -1503,6 +1503,12 @@ app.post('/replan/undo', async (req: Request, res: Response) => {
   if (!result) { res.status(404).json({ error: 'Nothing to undo' }); return; }
   if ('changed_since' in result) { res.status(409).json(CHANGED_SINCE); return; }
   res.json(result);
+});
+
+/** After a fix (#1427): whose day it changed, with their links, and who is still without cover. Nothing is sent from here. */
+app.post('/replan/tell', requireAdmin, async (req: Request, res: Response) => {
+  const body = z.object({ batches: z.array(z.string().uuid()).max(50), dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(31).default([]) }).parse(req.body);
+  res.json(await whoToTell(body.batches, body.dates, prisma));
 });
 
 /** What the replan did on a date, for the warning at the top of the dashboard. */

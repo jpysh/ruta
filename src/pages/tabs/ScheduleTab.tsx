@@ -47,7 +47,14 @@ function offerHomeScreen() {
   toast('Open Ruta in one tap tomorrow', { description: how, duration: Infinity, action: { label: 'OK', onClick: () => {} } });
 }
 
-export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient }: Record<string, any>) {
+const sheetName = (kind: PrintKind, iso: string) => `ayurcalm-${kind === 'patient' ? 'daily-schedule' : kind === 'kitchen' ? 'kitchen-sheet' : kind === 'rooms' ? 'guest-rooms' : kind === 'all' ? 'all-sheets' : `${kind}-rota`}-${iso}.pdf`;
+
+/** The phone's own share sheet takes a PDF (#1427): asked once, with an empty one. */
+export const canSharePdf = (() => {
+  try { return !!navigator.canShare?.({ files: [new File([''], 'day.pdf', { type: 'application/pdf' })] }); } catch { return false; }
+})();
+
+export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient, tell }: Record<string, any>) {
   const [view, setView] = useState<DayView>("time");
   const [query, setQuery] = useState("");
   // Search is its own screen over every day (#165); the day list does not filter.
@@ -73,7 +80,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       if (tab) tab.location.href = url;
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ayurcalm-${kind === 'patient' ? 'daily-schedule' : kind === 'kitchen' ? 'kitchen-sheet' : kind === 'rooms' ? 'guest-rooms' : kind === 'all' ? 'all-sheets' : `${kind}-rota`}-${iso}.pdf`;
+      a.download = sheetName(kind, iso);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -85,6 +92,29 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       tab?.close();
       toast.error('Failed to generate PDF');
       return false;
+    } finally {
+      setPdfLoading(null);
+    }
+  };
+
+  // The same PDF into the phone's share sheet (#1427), which is how it reaches the team's WhatsApp group.
+  const shareSheet = async (kind: PrintKind, iso = dayKeyMemo) => {
+    setPdfLoading(kind);
+    const wait = toast.loading('Making the PDF…');
+    try {
+      const res = await fetch(`${API_BASE}/daily-schedule-pdf?date=${iso}${kind === 'patient' ? '' : `&view=${kind}`}`);
+      if (!res.ok) throw new Error('failed');
+      const file = new File([await res.blob()], sheetName(kind, iso), { type: 'application/pdf' });
+      toast.dismiss(wait);
+      await navigator.share({ files: [file] }).catch((e: Error) => {
+        if (e.name === 'AbortError') return;
+        // A slow connection outlives the tap the browser asks for, so the ready file waits for another.
+        if (e.name !== 'NotAllowedError') throw e;
+        toast('The PDF is ready', { duration: Infinity, action: { label: 'Share', onClick: () => { navigator.share({ files: [file] }).catch(() => {}); } } });
+      });
+    } catch {
+      toast.dismiss(wait);
+      toast.error('The sheet could not be shared. Try Print.');
     } finally {
       setPdfLoading(null);
     }
@@ -118,13 +148,16 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
     if (!res.ok) { toast.error(body.error || "That could not be saved."); return; }
     await refreshDay(day);
     const moved = (body.replan || []).reduce((n: number, r: { moved: unknown[] }) => n + r.moved.length, 0);
-    toast(`${name} ${entity_type === "staff" ? "on leave" : "out of use"} ${from ? `from ${from}` : `all day${day === dayKeyMemo ? "" : `, ${dayText(day)}`}`}${moved ? ` · ${moved} moved` : ""}`, {
-      action: { label: "Undo", onClick: async () => {
+    const replan = (body.replan || []) as { batch_id: string | null }[];
+    await tell({
+      text: `${name} ${entity_type === "staff" ? "on leave" : "out of use"} ${from ? `from ${from}` : `all day${day === dayKeyMemo ? "" : `, ${dayText(day)}`}`}${moved ? ` · ${moved} moved` : ""}`,
+      batches: replan.map((r) => r.batch_id).filter(Boolean), dates: replan.length ? [day] : [],
+      undo: async () => {
         // A refused Undo leaves them out; say so, or the admin believes the day is back (#878).
         const undo = await fetch(`${API_BASE}/timeoff/${body.id}`, { method: "DELETE" }).catch(() => null);
         if (!undo?.ok) toast.error(undo ? await saveError(undo, "That could not be undone.") : "That could not be undone.");
         await refreshDay(day);
-      } },
+      },
     });
   };
   const notIn = (staffId: string, name: string, day?: string) => takeOut("staff", staffId, name, day);
@@ -135,9 +168,10 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
     if (!res?.ok) { toast.error("They could not be moved. Try again."); return; }
     const r = await res.json() as { moved: number; left: number; batches: string[]; first: string | null; last: string | null };
     await refreshDay(dayKeyMemo);
-    toast(r.moved ? `${plural(r.moved, "treatment")} moved to ${r.first === r.last ? dayText(r.first!) : `${dayText(r.first!)} to ${dayText(r.last!)}`}${r.left ? `. ${r.left} wait under "need you".` : ""}` : `Nothing could be moved. ${r.left} wait under "need you".`, {
-      duration: 5000,
-      action: r.batches.length ? { label: "Undo", onClick: async () => { for (const b of r.batches) await undoBatch(b, async () => {}); await refreshDay(dayKeyMemo); } } : undefined,
+    await tell({
+      text: r.moved ? `${plural(r.moved, "treatment")} moved to ${r.first === r.last ? dayText(r.first!) : `${dayText(r.first!)} to ${dayText(r.last!)}`}${r.left ? `. ${r.left} wait under "need you".` : ""}` : `Nothing could be moved. ${r.left} wait under "need you".`,
+      batches: r.batches,
+      undo: r.batches.length ? async () => { for (const b of r.batches) await undoBatch(b, async () => {}); await refreshDay(dayKeyMemo); } : undefined,
     });
   };
 
@@ -193,6 +227,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       roomsList={roomsList}
       therapyNameById={therapyNameById}
       refresh={() => refreshDay(cardDay)}
+      tell={tell}
       openResident={openResident ? (id: string) => { setCard(null); openResident(id); } : undefined}
       problem={(() => {
         type P = { appointment_id: string | null; kind: string; problem_class: string; what: string; fix: Fix | null; choices: Fix[] };
@@ -224,5 +259,5 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       refresh={() => refreshDay(bookDay)} />
   );
 
-  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean }) => { setBookFor(p || null); setBooking(true); }, openCard: setCard, printSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
+  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean }) => { setBookFor(p || null); setBooking(true); }, openCard: setCard, printSheet, shareSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
 }

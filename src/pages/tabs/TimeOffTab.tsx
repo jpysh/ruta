@@ -1,6 +1,7 @@
 import { pair, Btn, Consequence, deleteAll, DateRow, datePair, dayText, Empty, Foot, LinkRow, ListGroup, plural, Row, SearchField, Seg, SheetNote, Text, Tick, TimeList, TwoFoot, undoBatch } from "@/components/kit";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import type { Fixed } from "@/components/NewDay";
 import { API_BASE } from "@/lib/apiBase";
 import { API_TOKEN, fetchJsonWithTimeout, leaveWhen, type UiTimeOff, type UiStaff } from "./shared";
 import PageHead from "@/components/PageHead";
@@ -54,7 +55,9 @@ const clockIn = (timeZone: string) => new Intl.DateTimeFormat('en-GB', { timeZon
  * Availability (#695): everything not available, now and coming, of every kind. A tap opens
  * the same form that marks it; + asks what is not available first.
  */
-export function useTimeOffScreen({ timeOffs, setTimeOffs, staff, staffNameById, roomNameById, therapyNameById, patientNameById, guests, todayKey, centreToday, timezone, closingTime, timeSlots }: {
+export function useTimeOffScreen({ tell, timeOffs, setTimeOffs, staff, staffNameById, roomNameById, therapyNameById, patientNameById, guests, todayKey, centreToday, timezone, closingTime, timeSlots }: {
+  /** Says what the plan did, whose day it changed and who is left without cover (#1427). */
+  tell: (f: Fixed) => Promise<void>;
   timeOffs: UiTimeOff[]; setTimeOffs: React.Dispatch<React.SetStateAction<UiTimeOff[]>>;
   staff: UiStaff[];
   staffNameById: Record<string, string>; roomNameById: Record<string, string>; therapyNameById: Record<string, string>; patientNameById: Record<string, string>;
@@ -196,10 +199,10 @@ export function useTimeOffScreen({ timeOffs, setTimeOffs, staff, staffNameById, 
 
   // One leave is one toast, raised once the planning has settled, with one Undo for all it did.
   type Leave = { text: string; undo: () => Promise<boolean> };
-  const leaveToast = (l: Leave, tail: string, batch?: string | null) => toast(`${l.text}. ${tail}`, { action: { label: 'Undo', onClick: async () => {
+  const leaveToast = (l: Leave, tail: string, batch?: string | null, waiting: { date: string }[] = []) => tell({ text: `${l.text}. ${tail}`, batches: batch ? [batch] : [], dates: [...new Set(waiting.map((w) => w.date))], undo: async () => {
     if (batch) await undoBatch(batch, () => window.dispatchEvent(new Event('timeoff-changed')));
     await l.undo();
-  } } });
+  } });
 
   // Save and fix (#695): one plan over every day in the range, shown before anything moves, accepted once.
   type RangeRow = { date: string; who: string; start_time: string | null; fix: { label: string; appointment_id: string; staff_id: string | null; co_staff_ids: string[]; room_id: string | null; start_time: string; date: string; cancel?: boolean } };
@@ -211,7 +214,7 @@ export function useTimeOffScreen({ timeOffs, setTimeOffs, staff, staffNameById, 
     const r = await fetchJsonWithTimeout<{ rows: RangeRow[]; left: number; waiting: Waiting[]; why: string | null }>(`${API_BASE}/day-check/range?from=${from}&to=${to}`).catch(() => null);
     if (!r) { leaveToast(leave, 'The plan could not be worked out; it waits under "need you".'); return; }
     // Something waiting with a later day to go to is worth the sheet (#987): the one tap that moves them is there.
-    if (!r.rows.length && !r.waiting.some((w) => w.later)) { leaveToast(leave, r.left ? `${plural(r.left, 'treatment')} need${r.left === 1 ? 's' : ''} you to choose; ${r.left === 1 ? 'it waits' : 'they wait'} under "need you".` : 'Nothing needed moving.'); return; }
+    if (!r.rows.length && !r.waiting.some((w) => w.later)) { leaveToast(leave, r.left ? `${plural(r.left, 'treatment')} need${r.left === 1 ? 's' : ''} you to choose; ${r.left === 1 ? 'it waits' : 'they wait'} under "need you".` : 'Nothing needed moving.', null, r.waiting); return; }
     setPlan({ ...r, leave });
   };
   // Everything waiting goes to its own next free day (#987): added to the plan, so one Accept and one Undo cover it.
@@ -227,7 +230,7 @@ export function useTimeOffScreen({ timeOffs, setTimeOffs, staff, staffNameById, 
     if (!res.ok) { leaveToast(p.leave, 'The days changed while this was open, so nothing was moved; it waits under "need you".'); return; }
     const batch = (await res.json()).batch_id as string | null;
     window.dispatchEvent(new Event('timeoff-changed'));
-    leaveToast(p.leave, `${plural(p.rows.length, 'treatment')} moved${p.left ? `; ${p.left} wait${p.left === 1 ? 's' : ''} under "need you"` : ''}.`, batch);
+    leaveToast(p.leave, `${plural(p.rows.length, 'treatment')} moved${p.left ? `; ${p.left} wait${p.left === 1 ? 's' : ''} under "need you"` : ''}.`, batch, p.waiting);
   };
 
   const saveEdit = async () => {

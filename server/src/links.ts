@@ -13,7 +13,7 @@ import { centreClock, hoursOn, offOnDay, teamOf, toMinutes } from './availabilit
 import { loadDay, staffDay } from './appointmentGuard.js';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { lastReadings } from './residentDay.js';
-import { dayName } from './dayCheck.js';
+import { checkDay, dayName } from './dayCheck.js';
 import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
@@ -49,6 +49,55 @@ export async function linkLapsed(patientId: string, db: PrismaClient): Promise<b
 const HAPPENING: Prisma.AppointmentWhereInput = { status: { notIn: ['cancelled'] } };
 const mine = (who: Person): Prisma.AppointmentWhereInput =>
   who.kind === 'patient' ? { patient_id: who.id } : { OR: [{ staff_id: who.id }, { co_staff_ids: { has: who.id } }] };
+
+/**
+ * After a fix (#1427): each therapist whose day it changed, with their private
+ * link, and every patient still without cover on those days, with the reason.
+ * `batches` are the fixes just accepted; one undone since says nothing. Someone
+ * off that whole day is left out: the fix is about the people who are in.
+ */
+export async function whoToTell(batches: string[], dates: string[], prisma: PrismaClient) {
+  type Side = { staff_id?: string | null; co_staff_ids?: string[]; room_id?: string | null; start_time?: string; scheduled_date?: string; status?: string };
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  const today = centreClock(settings?.timezone || 'Asia/Kolkata').date;
+  const rows = await prisma.auditLog.findMany({ where: { id: { in: batches }, action: { in: ['replan', 'dayfix'] } } });
+  const changed = new Map<string, Set<string>>(); // date, then who
+  const days = new Set(dates);
+  for (const row of rows) {
+    const old = row.old_value as { date?: string | null; writes?: { appointment_id: string; before: Side; after: Side }[] } | null;
+    const writes = old?.writes ?? [];
+    const now = new Map((await prisma.appointment.findMany({ where: { id: { in: writes.map((w) => w.appointment_id) } }, select: { id: true, status: true } })).map((a) => [a.id, a.status]));
+    for (const w of writes) {
+      const on = (x: Side) => x.scheduled_date?.slice(0, 10) ?? old?.date ?? '';
+      const team = (x: Side) => [x.staff_id, ...(x.co_staff_ids ?? [])].filter((id): id is string => !!id);
+      const cancelled = w.after.status === 'cancelled' || now.get(w.appointment_id) === 'cancelled';
+      const same = (x: Side) => JSON.stringify([on(x), x.start_time, x.room_id ?? null, team(x)]);
+      if (!cancelled && same(w.before) === same(w.after)) continue;
+      days.add(on(w.before));
+      for (const side of cancelled ? [w.before] : [w.before, w.after]) for (const id of team(side)) changed.set(on(side), (changed.get(on(side)) ?? new Set()).add(id));
+    }
+  }
+  const told = new Map<string, string[]>();
+  for (const [date, ids] of [...changed].sort(([a], [b]) => a.localeCompare(b))) {
+    if (date < today) continue;
+    const off = new Set(staffDay(await loadDay(new Date(`${date}T00:00:00.000Z`), prisma)).filter((d) => d.off).map((d) => d.staff_id));
+    for (const id of ids) if (!off.has(id)) told.set(id, [...(told.get(id) ?? []), date]);
+  }
+  const people = [];
+  for (const s of await prisma.staff.findMany({ where: { id: { in: [...told.keys()] }, is_active: true }, orderBy: { name: 'asc' } })) {
+    const token = s.link_token ?? (await prisma.staff.update({ where: { id: s.id }, data: { link_token: newLinkToken() } })).link_token!;
+    people.push({ id: s.id, name: s.name, phone: s.phone, token, dates: told.get(s.id)! });
+  }
+  const uncovered = [];
+  for (const date of [...days].filter((d) => d >= today).sort()) {
+    const check = await checkDay(new Date(`${date}T00:00:00.000Z`), prisma);
+    for (const p of check.problems) {
+      if (!['STAFF_OFF', 'NO_THERAPIST', 'STAFF_SHORT'].includes(p.kind) || p.problem_class !== 'blocking') continue;
+      uncovered.push({ date, start_time: p.start_time, who: p.who, why: p.fix ? `${p.fix.date === date ? `${p.what} It could go` : 'Nobody else can take it that day. It could go'} to ${p.fix.label}.` : p.no_fix_reason || p.what });
+    }
+  }
+  return { people, uncovered };
+}
 
 export const linkRouter = Router();
 
