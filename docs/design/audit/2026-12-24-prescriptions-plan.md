@@ -2,7 +2,7 @@
 24 Dec 2026. A plan, nothing built. Issue #1428.
 
 ## The idea
-The doctor's paper becomes treatments and a diet in the app in under a minute, checked by a person before booking.
+The doctor's paper becomes booked treatments and a diet in under a minute, checked by a person first.
 
 ## What the evidence says
 - **Handwriting cannot be trusted yet.** On 500 real Egyptian prescriptions pharmacists got 87.4% of medicine orders
@@ -12,8 +12,8 @@ The doctor's paper becomes treatments and a diet in the app in under a minute, c
   as "F Aays": the number we need most.
 - **Therapy names can be matched without a library.** 30 spellings (Sirodhara, Kati Basti, Udwarthanam): 21 right,
   9 left for a person, none wrong. Expect less on new spellings.
-- **Orders are fairly standard, but not fixed.** The National Institute of Ayurveda's protocols, mostly for children, give Yoga
-  Basti as 8 days, classical Virechana about 15, and the diet after purification as 3, 5 or 7 days by result.
+- **Orders are fairly standard, but not fixed.** National protocols, mostly for children, give Yoga Basti as 8 days,
+  Virechana about 15, and the diet after purification as 3, 5 or 7 by result.
 - **Ruta has most of it:** starter courses, Plan next week, purification diets, the doctor's round and written plan.
 
 So the fast path is **choosing a standard plan**, not reading the paper. The photo is kept as proof.
@@ -40,8 +40,8 @@ So the fast path is **choosing a standard plan**, not reading the paper. The pho
 | 2 | Keep the photo; fill from printed paper | #1426 is live; 9 in 10 printed lines right |
 | 3 | Medicine list and times (s47) | Doctors ask for it |
 
-Stage 1 starts now: 31 centres' sites show programmes of 7, 14, 21 and 28 days (what-centres-sell). The planner stops at 7
-days today. Weekly reviews stay. Twenty real prescriptions, names covered, are still wanted before stage 2.
+Stage 1 starts now: 31 centres' sites show programmes of 7 to 28 days; the planner stops at 7. Weekly reviews stay.
+Twenty real prescriptions, names covered, are wanted before stage 2.
 
 **Not planned:** AI reading of handwriting, a cloud reader, national health codes.
 
