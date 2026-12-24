@@ -1,8 +1,8 @@
 /**
  * Search, as a phone's calendar does it (#165, docs/design/DESIGN.md): every
  * treatment past and future, grouped by day, Upcoming / Past / All, the words
- * that matched marked. Empty, it offers something to start from: recent
- * searches, the residents on the day, the therapists.
+ * that matched marked. Empty, it opens on who arrives and who leaves today, the
+ * people the desk is asked about, then recent searches and the therapists.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { API_BASE } from "@/lib/apiBase";
@@ -13,6 +13,8 @@ import { inWords } from '@/lib/words';
 export type Hit = CardAppt & { date: string; patient_name: string; therapy_name: string; room_name: string | null; staff_names: string[] };
 type Scope = "upcoming" | "past" | "all";
 type PatientHit = { id: string; name: string; when: "in" | "arriving" | "past" | "none"; start: string | null; end: string | null; room: string | null; diet: string | null };
+
+type Here = { id: string; name: string; Stays: { start_date: string; end_date: string; on_site: boolean; arriving_time: string | null; leaving_time: string | null; GuestRoom: { name: string } | null }[] };
 
 const DAY_MS = 86400000;
 // ponytail: a fixed window either side of today; widen it, or page, if a centre searches further back.
@@ -63,6 +65,13 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
   const [out, setOut] = useState<{ id: string; name: string; kind: string; when: string }[]>([]);
   const [failed, setFailed] = useState(false);
   const q = query.trim();
+  // Read when Search opens, so a guest added a minute ago is there. Unread, the rest still helps.
+  const [here, setHere] = useState<Here[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`${API_BASE}/patients?resident_on=${today}`).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((d) => { if (live) setHere(Array.isArray(d) ? d : []); });
+    return () => { live = false; };
+  }, [today]);
 
   useEffect(() => {
     if (!q) { setHits(null); setPeople([]); setOut([]); return; }
@@ -83,7 +92,21 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
         <div className="flex flex-wrap gap-1.5">{list.map((x) => <button key={x} type="button" className={chip} onClick={() => setQuery(x)}>{x}</button>)}</div>
       </>
     ) : null;
-    return <div>{chips("Recent", readRecent())}{chips(inWords("Patients"), residents.slice(0, 6))}{chips(inWords("Therapists"), therapists)}</div>;
+    if (here === null) return <Loading rows={3} />;
+    const day = (iso: string) => iso.slice(0, 10);
+    const stays = here.flatMap((p) => p.Stays.filter((s) => day(s.start_date) <= today && day(s.end_date) >= today).map((s) => ({ p, s }))).sort((a, b) => a.p.name.localeCompare(b.p.name));
+    // A visit within the day arrives; it is not listed again as leaving.
+    const arriving = stays.filter(({ s }) => day(s.start_date) === today), leaving = stays.filter(({ s }) => day(s.end_date) === today && day(s.start_date) !== today);
+    const people = (title: string, list: typeof stays, fact: (s: Here["Stays"][number]) => string) => list.length && onOpenPatient ? (
+      <ListGroup title={title} count={list.length}>
+        {list.map(({ p, s }) => <Row key={p.id} title={p.name} facts={[s.GuestRoom?.name, fact(s)].filter(Boolean).join(" · ") || undefined} trailing="›" onClick={() => onOpenPatient(p.id)} />)}
+      </ListGroup>
+    ) : null;
+    return <div>
+      {people("Arriving today", arriving, (s) => [s.arriving_time && `arrives ${s.arriving_time}`, day(s.end_date) === today ? (s.on_site ? "leaves today" : inWords("Day patient")) : `leaves ${fmt(day(s.end_date))}`].filter(Boolean).join(" · "))}
+      {people("Leaving today", leaving, (s) => (s.leaving_time ? `leaves ${s.leaving_time}` : ""))}
+      {chips("Recent", readRecent())}{arriving.length || leaving.length ? null : chips(inWords("Patients"), residents.slice(0, 6))}{chips(inWords("Therapists"), therapists)}
+    </div>;
   }
 
   const isPast = (h: Hit) => h.date < today || (h.date === today && toM(h.start_time) + h.duration_minutes <= nowMinutes);
