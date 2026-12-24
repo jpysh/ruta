@@ -42,7 +42,8 @@ export async function generateProgrammeSheetPdf(dateISO: string, prisma: PrismaC
     const names = (list: string[]) => list.map((id) => nameOf.get(id)).filter(Boolean).join(', ');
     if (ids) {
       if (guests.length && guests.every((s) => ids.includes(s.patient_id))) return 'Everyone';
-      if (e.patients_scope === 'group') return e.group_name ?? '';
+      // Its own timetable reaches here as named guests: the group's name says it shorter.
+      if (e.group_name) return e.group_name;
       return names(ids);
     }
     // Some are at their own class by day of stay then: the daily one is for the rest.

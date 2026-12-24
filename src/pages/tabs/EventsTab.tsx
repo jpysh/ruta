@@ -4,7 +4,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import PageHead from "@/components/PageHead";
 import { DateRow, Days, dayText, Dropdown, Empty, ListGroup, plural, Row, Seg, SheetFoot, Text, TimeList, timesBetween, Group } from "@/components/kit";
-import { API_TOKEN, stayDay, stayDays, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
+import { API_TOKEN, place, stayDay, stayDays, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
 import { inWords } from '@/lib/words';
 
 /**
@@ -27,8 +27,6 @@ type Form = {
 const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", from_day: 1, to_day: 1, until: "", staff_ids: [], room_id: "", is_optional: false });
 
 const STAY_DAYS = [...Array.from({ length: 30 }, (_, i) => i + 1), -2, -1];
-/** Where a day of the stay falls, for order: the ones counted from the end come after. */
-const place = (n: number) => (n > 0 ? n : 1000 + n);
 const daysOf = (ev: ApiProgramEvent) => {
   if (ev.from_day) return stayDays(ev.from_day, ev.to_day);
   const d = ev.weekdays || [];
@@ -106,7 +104,9 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
   // The daily round first, by time of day, then classes by day of stay in their own list, then one-off events by their day (#137).
   const once = (x: ApiProgramEvent) => (x.recurrence === "weekly" && (x.weekdays || []).length ? "" : String(x.date || x.start_date || ""));
   const ql = q.trim().toLowerCase();
-  const rows = [...events].filter((x) => !ql || x.activity_name.toLowerCase().includes(ql)).sort((a, b) => once(a).localeCompare(once(b)) || (a.start_time || "").localeCompare(b.start_time || "") || a.activity_name.localeCompare(b.activity_name));
+  // A group's own classes are on the group's sheet; every past group's week would bury the centre's round here.
+  const centres = events.filter((x) => (x as ApiProgramEvent & { patients_scope?: string | null }).patients_scope !== "group");
+  const rows = centres.filter((x) => !ql || x.activity_name.toLowerCase().includes(ql)).sort((a, b) => once(a).localeCompare(once(b)) || (a.start_time || "").localeCompare(b.start_time || "") || a.activity_name.localeCompare(b.activity_name));
   const who = (ev: ApiProgramEvent) => {
     const ids = (ev as ApiProgramEvent & { staff_ids?: string[] }).staff_ids?.length ? (ev as ApiProgramEvent & { staff_ids: string[] }).staff_ids : ev.staff_id ? [String(ev.staff_id)] : [];
     return ids.map((id) => staffNameById[id] || "").filter(Boolean).join(", ");
@@ -122,7 +122,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
 
   const tab = (
     <div>
-      <PageHead title="Classes and events" note={plural(events.length, "event")} />
+      <PageHead title="Classes and events" note={plural(centres.length, "event")} />
       {rows.length === 0 ? <Empty text={ql ? "No event matches." : "No classes or events yet. Tap + to add one."} /> : (
         <>
           {byDate.length ? <ListGroup>{byDate.map(line)}</ListGroup> : null}

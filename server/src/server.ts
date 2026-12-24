@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { PrismaClient, Prisma, type ProgramEvent } from '@prisma/client';
 import { loadEvents, loadProgramme } from './programme.js';
+import { copied, earlier, fit, row } from './groupTimetable.js';
 import { z } from 'zod';
 import { autoSchedule } from './scheduler.js';
 import { generateDailySchedulePdf } from './pdf/dailySchedulePdf.js';
@@ -950,9 +951,10 @@ app.get('/groups', async (_req: Request, res: Response) => {
   const tz = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
   const today = new Date(`${centreClock(tz).date}T00:00:00.000Z`);
   const stays = await prisma.patientStay.findMany({ where: { group_name: { not: null }, end_date: { gte: today } }, include: { Patient: { select: { id: true, name: true } }, GuestRoom: { select: { name: true } } }, orderBy: { start_date: 'asc' } });
-  const [holds, programme] = await Promise.all([
+  const [holds, programme, staff, rooms] = await Promise.all([
     prisma.groupHold.findMany({ where: { end_date: { gte: today } }, include: { Accommodation: { select: { name: true } } }, orderBy: { start_date: 'asc' } }),
-    prisma.programEvent.findMany({ where: { patients_scope: 'group', end_date: { gte: today } }, orderBy: { start_time: 'asc' } }),
+    prisma.programEvent.findMany({ where: { patients_scope: 'group', OR: [{ end_date: { gte: today } }, { from_day: { not: null } }] }, orderBy: { start_time: 'asc' } }),
+    prisma.staff.findMany({ select: { id: true, name: true } }), prisma.therapyRoom.findMany({ select: { id: true, name: true } }),
   ]);
   const by = new Map<string, typeof stays>();
   for (const h of holds) by.set(h.group_name, by.get(h.group_name) ?? []);
@@ -966,7 +968,7 @@ app.get('/groups', async (_req: Request, res: Response) => {
       guests: ss.map((s) => ({ stay_id: s.id, patient_id: s.Patient.id, name: s.Patient.name, start_date: ymd(s.start_date), end_date: ymd(s.end_date), room: s.GuestRoom?.name ?? null, started: s.start_date <= today })),
       /** Rooms held before the names arrive; `filled` counts the group's guests already given a room of the type. */
       /** The shared programme (#1196): what the whole group does each day; each guest's own treatments go on top. */
-      programme: programme.filter((e) => e.group_name === name).map((e) => ({ id: e.id, activity_name: e.activity_name, start_time: e.start_time, end_time: e.end_time, is_optional: e.is_optional })),
+      programme: programme.filter((e) => e.group_name === name).map((e) => ({ id: e.id, activity_name: e.activity_name, start_time: e.start_time, end_time: e.end_time, is_optional: e.is_optional, from_day: e.from_day, to_day: e.to_day, staff_ids: e.staff_ids, room_id: e.room_id, leader: staff.filter((x) => e.staff_ids.includes(x.id)).map((x) => x.name).join(', ') || null, room: rooms.find((x) => x.id === e.room_id)?.name ?? null })),
       holds: hs.map((h) => ({ accommodation_id: h.accommodation_id, type: h.Accommodation.name, rooms: h.rooms, start_date: ymd(h.start_date), end_date: ymd(h.end_date), keep_until: h.keep_until ? ymd(h.keep_until) : null, lapsed: !!h.keep_until && h.keep_until < today, filled: new Set(ss.filter((s) => s.accommodation_id === h.accommodation_id && s.guest_room_id).map((s) => s.guest_room_id)).size })),
     };
   }));
@@ -1012,24 +1014,69 @@ app.get('/groups/capacity', async (req: Request, res: Response) => {
   res.json(out);
 });
 
+/** 1 is arrival, -1 the last day. Two days counted from the same end must be in order. */
+const stayDay = z.number().int().min(-60).max(60).refine((n) => n !== 0).nullable().optional();
+const daysInOrder = (b: { from_day?: number | null; to_day?: number | null }) =>
+  (b.from_day == null) === (b.to_day == null) && (!b.from_day || !b.to_day || Math.sign(b.from_day) !== Math.sign(b.to_day) || b.from_day <= b.to_day);
+
 /**
- * The group's shared programme (#1196): yoga at 7 for everyone in it, every day of the group's dates. It prints in each
- * guest's row of the day sheet, and the day check names a treatment that covers a required part of it.
+ * The group's own timetable (#1196): a class every day or on some days of its stay, with who leads it and where. It
+ * prints in each guest's row of the day sheet, and the day check names a treatment that covers a required part of it.
+ * A leader or room that is not free is refused with the reason.
  */
-app.post('/groups/programme', async (req: Request, res: Response) => {
-  const hhmm = z.string().regex(/^\d\d:\d\d$/);
-  const body = z.object({ name: z.string().trim().min(1).max(60), activity_name: z.string().trim().min(1).max(80), start_time: hhmm, end_time: hhmm, is_optional: z.boolean().default(false) }).refine((b) => b.end_time > b.start_time, 'It must end after it starts').parse(req.body);
-  const [stays, holds] = await Promise.all([prisma.patientStay.findMany({ where: { group_name: body.name } }), prisma.groupHold.findMany({ where: { group_name: body.name } })]);
-  const dates = [...stays, ...holds];
-  if (!dates.length) { res.status(404).json({ error: 'Group not found' }); return; }
-  const start_date = dates.reduce((m, s) => (s.start_date < m ? s.start_date : m), dates[0].start_date);
-  const end_date = dates.reduce((m, s) => (s.end_date > m ? s.end_date : m), dates[0].end_date);
-  const e = await prisma.programEvent.create({ data: { activity_name: body.activity_name, start_time: body.start_time, end_time: body.end_time, start_date, end_date, is_optional: body.is_optional, patients_scope: 'group', group_name: body.name, staff_scope: 'none', required_amenities: [], weekdays: [], patient_ids: [], staff_ids: [] } });
-  res.status(201).json(e);
+const hhmm = z.string().regex(/^\d\d:\d\d$/);
+const groupName = z.string().trim().min(1).max(60);
+const groupClass = z.object({
+  name: groupName, activity_name: z.string().trim().min(1).max(80), start_time: hhmm, end_time: hhmm, is_optional: z.boolean().default(false),
+  from_day: stayDay, to_day: stayDay, staff_ids: z.array(z.string().uuid()).max(10).default([]), room_id: z.string().uuid().nullable().default(null),
+}).refine((b) => b.end_time > b.start_time, 'It must end after it starts').refine(daysInOrder, 'The first day must come before the last');
+async function saveGroupClass(req: Request, res: Response, before?: ProgramEvent) {
+  const { name, from_day, to_day, ...body } = groupClass.parse(req.body);
+  const c = { ...body, from_day: from_day ?? 1, to_day: to_day ?? -1, notes: before?.notes ?? null, required_amenities: before?.required_amenities ?? [] };
+  const today = (await fromToday()).gte;
+  const fitted = await fit(prisma, name, [c], today, before?.id);
+  if (!fitted) { res.status(404).json({ error: 'Group not found' }); return; }
+  // A new name for a class whose leader has since gone on leave is saved: only what is being chosen now is refused.
+  const asBefore = !!before && (['start_time', 'end_time', 'room_id', 'from_day', 'to_day'] as const).every((k) => before[k] === c[k]) && before.staff_ids.join() === c.staff_ids.join();
+  const no = asBefore ? [] : fitted[0].skip ? [`It would never run: ${fitted[0].skip}`] : fitted[0].without;
+  if (no.length) { res.status(409).json({ error: `${no.join('. ')}. Choose another, or leave it empty.` }); return; }
+  const saved = before ? await prisma.programEvent.update({ where: { id: before.id }, data: row(name, c) }) : await prisma.programEvent.create({ data: row(name, c) });
+  res.status(before ? 200 : 201).json({ ...saved, off: fitted[0].off });
+}
+app.post('/groups/programme', (req: Request, res: Response) => saveGroupClass(req, res));
+app.put('/groups/programme/:id', async (req: Request, res: Response) => {
+  const before = await prisma.programEvent.findFirst({ where: { id: String(req.params.id), patients_scope: 'group' } });
+  if (!before) { res.status(404).json({ error: 'Class not found' }); return; }
+  await saveGroupClass(req, res, before);
 });
+/** One, or several with commas between: the Undo of a copy takes back exactly what it added. */
 app.delete('/groups/programme/:id', async (req: Request, res: Response) => {
-  await prisma.programEvent.deleteMany({ where: { id: String(req.params.id), patients_scope: 'group' } });
+  await prisma.programEvent.deleteMany({ where: { id: { in: String(req.params.id).split(',') }, patients_scope: 'group' } });
   res.status(204).end();
+});
+
+/** An earlier group's timetable for this one: which groups have one, what copying gives, and the copy itself. */
+app.get('/groups/programme/earlier', async (req: Request, res: Response) => {
+  res.json(await earlier(prisma, groupName.parse(req.query.name), (await fromToday()).gte));
+});
+app.get('/groups/programme/copy', async (req: Request, res: Response) => {
+  const q = z.object({ name: groupName, from: groupName }).parse(req.query);
+  const classes = await copied(prisma, q.from, q.name, (await fromToday()).gte);
+  if (!classes) { res.status(404).json({ error: 'Group not found' }); return; }
+  res.json(classes);
+});
+app.post('/groups/programme/copy', async (req: Request, res: Response) => {
+  const body = z.object({ name: groupName, from: groupName }).parse(req.body);
+  const today = (await fromToday()).gte;
+  // Read and written together: two taps on a slow line copy it once, and what was free a minute ago is asked again.
+  const out = await prisma.$transaction(async (tx) => {
+    await lockStays(tx);
+    const classes = await copied(tx, body.from, body.name, today);
+    const news = classes?.filter((c) => !c.skip);
+    return news && { ids: (await tx.programEvent.createManyAndReturn({ data: news.map((c) => row(body.name, c)), select: { id: true } })).map((e) => e.id), without: news.filter((c) => c.without.length).length };
+  });
+  if (!out) { res.status(404).json({ error: 'Group not found' }); return; }
+  res.status(201).json(out);
 });
 
 /**
@@ -1839,11 +1886,6 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
-
-/** 1 is arrival, -1 the last day. Two days counted from the same end must be in order. */
-const stayDay = z.number().int().min(-60).max(60).refine((n) => n !== 0).nullable().optional();
-const daysInOrder = (b: { from_day?: number | null; to_day?: number | null }) =>
-  (b.from_day == null) === (b.to_day == null) && (!b.from_day || !b.to_day || Math.sign(b.from_day) !== Math.sign(b.to_day) || b.from_day <= b.to_day);
 
 app.post('/program-events', async (req: Request, res: Response) => {
   const schema = z.object({

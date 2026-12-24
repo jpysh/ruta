@@ -10,7 +10,6 @@ Nothing in flight.
 
 ## Next, in order
 1. **Small faults seen in walks.** Printed paper takes 22 to 33 seconds to read when the photo is noisy.
-2. **Programmes:** a group's own timetable, copied from an earlier group ([decision](design/decisions/2026-12-24-programmes.md)).
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.
