@@ -50,7 +50,7 @@ export function RestDay({ patientId, name, today, until, rest, onChanged }: { pa
         <ChangeLine label="Unwell?" value="Lighter day, or none" onClick={() => { setDate(today); setOpen(true); }} />
       </ListGroup>
       <BottomSheet open={open} onOpenChange={setOpen} title={`A lighter day for ${first}`} note="Tick what they keep. Keep nothing and no treatments can be booked that day; the doctor still can."
-        foot={<div className="flex flex-col gap-2"><Btn kind="primary" disabled={!ready} onClick={() => void save(false)}>{items && !items.length ? "No treatments that day" : `Move ${them} to another day`}</Btn>{items && !items.length ? null : <Btn kind="secondary" disabled={!ready} onClick={() => void save(true)}>{`Cancel ${them}`}</Btn>}</div>}>
+        foot={<div className="flex flex-col gap-2"><Btn kind="primary" disabled={!ready} onClick={() => void save(false)}>{items && !items.length ? "No treatments that day" : keep.length && !off.length ? "Everything stays" : `Move ${them} to another day`}</Btn>{items && (!items.length || !off.length) ? null : <Btn kind="secondary" disabled={!ready} onClick={() => void save(true)}>{`Cancel ${them}`}</Btn>}</div>}>
         <QuickDates label="Which day" value={date} today={today} min={today} max={until} onChange={setDate} />
         <div className="mt-3">
           {items === null ? <Loading rows={2} /> : items === false ? <ErrorLine text="Their day could not be read." retry={() => setAgain((n) => n + 1)} />
