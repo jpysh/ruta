@@ -80,8 +80,9 @@ try {
   const therapy = await prisma.therapy.findFirstOrThrow({ where: { is_consultation: false } });
   const staff = await prisma.staff.findFirstOrThrow({ where: { is_active: true, role: { not: 'doctor' } } });
   const guest = await (await raw('POST', '/patients', { name: `${TAG} Asha`, gender: 'female', stay: { start_date: '2030-05-01', end_date: '2030-05-07' } })).json();
-  const appt = await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: staff.id, scheduled_date: day('07'), start_time: '15:00', duration_minutes: 60, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'pending', assignment_type: 'manual' } });
-  const body = { activity_name: `${TAG} circle`, start_time: '15:00', end_time: '16:00', from_day: -1, to_day: -1, staff_scope: 'custom', staff_id: staff.id, staff_ids: [staff.id] };
+  const appt = await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: staff.id, scheduled_date: day('07'), start_time: '05:00', duration_minutes: 60, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'pending', assignment_type: 'manual' } });
+  // Before opening, so none of the example's own guests is being treated then.
+  const body = { activity_name: `${TAG} circle`, start_time: '05:00', end_time: '06:00', from_day: -1, to_day: -1, staff_scope: 'custom', staff_id: staff.id, staff_ids: [staff.id] };
   assert.equal((await raw('POST', '/program-events', body)).status, 409, 'its leader is treating someone on that last day');
   assert.ok((await raw('POST', '/program-events', { ...body, from_day: 3, to_day: 2 })).status >= 400, 'days out of order');
   await prisma.appointment.delete({ where: { id: appt.id } });
