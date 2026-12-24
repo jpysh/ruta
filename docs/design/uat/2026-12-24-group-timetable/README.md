@@ -12,5 +12,5 @@
 | Classes and events lists the centre's round only | pass |
 | Guest's link and the printed sheet on the first and last day | pass |
 
-Found and mended here: a refused save showed its reason below the fold, and one day off in the week kept a leader from a daily class.
+Found and mended here: a refused save showed its reason out of sight, and one day off in the week kept a leader from a daily class.
 The example centre's day sheet, therapist rota and kitchen sheet read the same before and after, for three days.
