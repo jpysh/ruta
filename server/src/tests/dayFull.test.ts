@@ -27,4 +27,5 @@ assert.equal(fullFrom(day([appt('a', '09:00', 420), appt('a', '17:00', 60), appt
 // A centre with no therapist in is not booked up, and says so (#1023).
 const noOne = { ...day([]), staff: staff.filter((s) => s.role === 'doctor') } as unknown as DayContext;
 assert.deepEqual(fullFrom(noOne), { from: '09:00', why: 'no therapist is in' });
+assert.equal(fullFrom({ ...noOne, settings: { ...noOne.settings!, own_treatments: false } }), null, 'guests who share a programme need no therapist in');
 console.log('PASS dayFull');

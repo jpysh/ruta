@@ -177,5 +177,5 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
     </BottomSheet>
   );
 
-  return { tab, dialogs, openAdd: () => setForm(blank()) };
+  return { tab, dialogs, openAdd: () => setForm(blank()), openEdit: (id: string) => { const ev = events.find((x) => String(x.id) === id); if (ev) setForm(formOf(ev)); } };
 }

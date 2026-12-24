@@ -75,6 +75,8 @@ type ResidentDay = {
   readings: { date: string; text: string }[];
   last_consultation: Visit | null; next_consultation: Visit | null;
   doctor_sees_guests?: boolean;
+  /** False where guests share a programme: an empty day is then an ordinary one. */
+  own_treatments?: boolean;
   /** Their own therapist: the first choice everywhere, never the only one (#1043). */
   preferred_staff_id: string | null;
   /** Who has given most of this stay's treatments, offered while there is no preference (#1077). */
@@ -341,6 +343,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   useEffect(() => { if (startOn === 'week' && d?.id === id && d.last_consultation) { setFromReview(true); setWeek(true); onStarted?.(); } }, [startOn, d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // No doctor, no review to wait for: the next week is planned from today.
   const noDoctor = d?.doctor_sees_guests === false;
+  const noTreatments = d?.own_treatments === false;
   // Before they arrive, from the day before, so the first day planned is the day they come.
   const eve = d?.coming && new Date(Date.parse(d.coming.start_date.slice(0, 10)) - 86400000).toISOString().slice(0, 10);
   const weekFrom = noDoctor ? (eve && eve > today ? eve : today) : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
@@ -353,7 +356,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const bar = d?.stay?.discharge ? <div className="mt-3"><ChecklistBar label={inWords("Discharge summary")} done={d.stay.discharge.done} total={d.stay.discharge.total} onClick={() => setChecklist(true)} /></div> : null;
   // Story s18 (#422): what a new patient needs, on the arrival days, each step opening its own line.
   const up = d?.stay ?? d?.coming ?? null;
-  const arriving = !!up && (up.day <= 3 || !up.vitals);
+  const arriving = !!up && (up.day <= 3 || (!noDoctor && !up.vitals));
   const steps = d && up && arriving ? ([
     ...(noDoctor ? [] : [['Consultation', !!(d.last_consultation || d.next_consultation), d.next_consultation ? visit(d.next_consultation, true) : d.last_consultation ? `Seen ${visit(d.last_consultation, false)}` : undefined, () => book({ id: d.id, name: d.name, consult: true })]]),
     ['Diet', !!d.plan_name, d.plan_name || undefined, () => changeMeals(d)],
@@ -380,7 +383,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
           <div className="mt-3"><ListGroup>{up ? <ChangeLine label="Dates" value={stayRange(up)} onClick={() => changeStay(d)} /> : <ChangeLine label={d.last_stay ? 'New stay' : 'Stay'} value={d.last_stay?.package ? `From today · ${d.last_stay.package.name}` : 'Not staying · add a stay'} faint={!d.last_stay} onClick={() => changeStay(d)} />}
             <ChangeLine label="Diet" value={d.plan_name ? (d.diet_next ? `${d.plan_name}, then ${d.diet_next.name} from ${dayText(d.diet_next.from)}` : d.plan_name) : "Not decided yet"} faint={!d.plan_name} onClick={() => changeMeals(d)} /></ListGroup></div>
           {/* Today first, then the coming days, so the week reads in order (#801). Not here (yet, or any more) there is no day to rest: the group is only for a guest who is staying or has something booked (#514). */}
-          {d.stay || d.treatments.length ? (
+          {(d.stay && !noTreatments) || d.treatments.length ? (
             <ListGroup title="Treatments today">
               {d.treatments.length ? d.treatments.map((t) => (
                 <Row key={t.id} onClick={() => openTreatment(t)} title={<>{t.start_time} · {t.status === 'no_show' ? <s>{t.therapy_name}</s> : t.therapy_name}</>}
@@ -388,11 +391,11 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
               )) : <Empty text={d.rest.some((r) => r.date === today) ? "No treatments today." : d.stay?.day === 1 ? "Arrives today: nothing booked yet." : "Rest day: nothing booked today."} />}
             </ListGroup>
           ) : null}
-          {d.stay ? <RestDay patientId={d.id} name={d.name} today={today} until={d.stay.end_date} rest={d.rest} onChanged={load} /> : null}
+          {d.stay && !noTreatments ? <RestDay patientId={d.id} name={d.name} today={today} until={d.stay.end_date} rest={d.rest} onChanged={load} /> : null}
           {/* Story 14 (#353): the week and the doctor come first; the change lines follow, then the arrival notes. */}
           {/* Story 14 (#350): the week the doctor planned. A day with nothing booked before the next review needs booking; after it, planning waits for the review. */}
           {/* Before arrival the week starts on the arrival day, so none of it is today (#1068). */}
-          {d.week.length > (d.stay ? 1 : 0) ? (() => {
+          {d.week.length > (d.stay ? 1 : 0) && (!noTreatments || d.week.some((w) => w.treatments.length)) ? (() => {
             const review = d.next_consultation?.date;
             const days = d.week.slice(d.stay ? 1 : 0);
             // Empty days after the review are one row: planning them is the review's job.
@@ -417,14 +420,14 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
                   return (
                     <Row key={w.date} title={dayText(w.date)} onClick={() => book({ id: d.id, name: d.name, date: w.date })}
                       facts={[...(rested(w.date) ? ['No treatments'] : empty && leaving ? ['Leaving day'] : []), ...w.treatments.map((t) => `${t.start_time} ${t.therapy_name}`)].join(' · ') || undefined}
-                      flag={empty && !leaving && !rested(w.date) ? 'Nothing booked' : undefined}
+                      flag={empty && !noTreatments && !leaving && !rested(w.date) ? 'Nothing booked' : undefined}
                       trailing={w.date === d.coming?.start_date ? 'Arrives' : w.date === review ? 'Review' : undefined} />
                   );
                 })())}
               </ListGroup>
               {/* Story 14 (#354): after the review, next week is this week again; one sheet, Book all. */}
               {/* The admin may plan before the doctor has seen them, so it stays; it is not the card's main action. */}
-              {weekFrom ? <Btn className="mt-3" onClick={() => setWeek(true)}>Plan next week</Btn> : null}
+              {weekFrom && !noTreatments ? <Btn className="mt-3" onClick={() => setWeek(true)}>Plan next week</Btn> : null}
             </>);
           })() : null}
           <ListGroup title={noDoctor ? "Notes" : "Doctor"}>
@@ -434,7 +437,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             {d.feedback ? <TextRow label="Their stay">{`${({ good: "Very good", fine: "Fine", poor: "Not good" } as Record<string, string>)[d.feedback.rating] ?? d.feedback.rating}${d.feedback.note ? `: “${d.feedback.note}”` : ""}`}</TextRow> : null}
             {d.readings.length ? <TextRow label="Readings">{d.readings.map((r) => `${r.text} · ${dayText(r.date)}`).join("  ·  ")}</TextRow> : null}
             <TextRow label="Plan" faint={!d.doctor_plan} onClick={() => setPlan(d.doctor_plan || '')}>{d.doctor_plan || 'No plan written yet'}</TextRow>
-            {up && d.prescriptions !== undefined ? <ChangeLine label="Prescription" value={d.prescriptions ? `${d.prescriptions} ${d.prescriptions === 1 ? "page" : "pages"} kept` : "Add prescription"} faint={!d.prescriptions} onClick={() => setPaper(true)} /> : null}
+            {up && d.prescriptions !== undefined && (!noDoctor || d.prescriptions) ? <ChangeLine label="Prescription" value={d.prescriptions ? `${d.prescriptions} ${d.prescriptions === 1 ? "page" : "pages"} kept` : "Add prescription"} faint={!d.prescriptions} onClick={() => setPaper(true)} /> : null}
             <TextRow label="Not for them" faint={!limitsText(d.treatment_limits)} onClick={() => setLimitsOpen(true)}>{limitsText(d.treatment_limits) || 'Nothing ruled out'}</TextRow>
           </ListGroup>
           {/* Story 4: everything a patient may have is a row with an arrow, filled when it is decided; nothing is forced. Grouped by what the admin does with it: the stay they sell and plan, then the records they keep. */}
@@ -448,7 +451,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             ) : null}
           </ListGroup>
           {/* Arrival (#219): the first days, until the intake is written. Then the plan follows from the consultation. */}
-          {d.stay && (d.stay.day <= 3 || !d.stay.vitals) ? (
+          {/* No doctor, no vitals or tests to ask for; what is already written stays in sight. */}
+          {d.stay && (noDoctor ? d.stay.vitals || d.stay.concerns || d.stay.tests : d.stay.day <= 3 || !d.stay.vitals) ? (
             <ListGroup title="Arrival notes">
               <TextRow label="Vitals and what they came about" faint={!d.stay.vitals && !d.stay.concerns} onClick={() => setIntake(startIntake(d))}>{d.stay.vitals || d.stay.concerns ? [d.stay.vitals, d.stay.concerns].filter(Boolean).join(' · ') : 'Not written yet'}</TextRow>
               <TextRow label="External tests" faint={!d.stay.tests} onClick={() => setIntake(startIntake(d))}>{d.stay.tests || 'None recorded'}</TextRow>

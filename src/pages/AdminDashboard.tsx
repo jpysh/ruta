@@ -525,7 +525,7 @@ const AdminDashboard = () => {
 
   // Each screen keeps its own state and dialogs in its own file (#147).
   const newDay = useNewDay();
-  const scheduleScreen = useScheduleScreen({ tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay: (iso: string) => { setCurrentDate(dayDate(iso)); refreshAppointmentsForDate(iso, true); }, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
+  const scheduleScreen = useScheduleScreen({ treats, eventsStamp: events, openEvent: (id: string) => eventsScreen.openEdit(id), tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay: (iso: string) => { setCurrentDate(dayDate(iso)); refreshAppointmentsForDate(iso, true); }, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
   const staffScreen = useStaffScreen({ staff, setStaff, therapies, requestDelete, centre: { opening: centreHours.opening_time, closing: centreHours.closing_time } });
   const roomsScreen = useRoomsScreen({ roomsList, setRoomsList, amenityOptions, requestDelete, out: (id) => timeOffScreen.outFor('Room', id) });
   const therapiesScreen = useTherapiesScreen({ therapies, setTherapies, amenityOptions, requestDelete, q: listQuery, out: (id) => timeOffScreen.outFor('Therapy', id), flag: (id) => notAvailable(timeOffs, 'Therapy', id, ymdInTZ(new Date())) });
@@ -605,13 +605,13 @@ const AdminDashboard = () => {
             {/* A new centre's first steps, until it can book (#60): each row opens the screen that adds it. A doctor gives only consultations, so is not a therapist here (#1162). */}
             {/* The checklist is the screen until the centre can book (#972): no date bar over an empty day. It stays until the first treatment is booked, and the example centre has Make it mine instead. */}
             {(() => {
-              // Where guests have no treatments of their own (#1453), a patient is the only first step.
-              const steps = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", inWords("Add your therapists"), staff.filter((s) => s.role !== "doctor").length], ["patients", inWords("Add your first patient"), patients.length]] as const;
-              const basics = steps.filter(([tab]) => treats || tab === "patients");
+              // Where guests have no treatments of their own (#1453), the classes come instead of therapies and rooms.
+              const steps = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", inWords("Add your therapists"), staff.filter((s) => s.role !== "doctor").length], ["events", "Add your classes", events.length], ["patients", inWords("Add your first patient"), patients.length]] as const;
+              const basics = steps.filter(([tab]) => (treats ? tab !== "events" : tab === "events" || tab === "patients"));
               const ready = basics.every(([, , n]) => n > 0);
               const booked = Object.values(appointmentsByDate).some((l) => l.length > 0);
               const show = loaded && !readOnly && !demo && !booked && (treats || !ready);
-              const open = (tab: string, n: number) => { if (tab === "rooms") { go("rooms"); roomsScreen.openAdd(); } else if (tab === "staff") { go("team"); staffScreen.openAdd(); } else if (tab === "patients") { go("patients"); patientsScreen.openAdd(); } else { go(tab); if (tab === "therapies" && !n) therapiesScreen.openLibrary(); } };
+              const open = (tab: string, n: number) => { if (tab === "rooms") { go("rooms"); roomsScreen.openAdd(); } else if (tab === "staff") { go("team"); staffScreen.openAdd(); } else if (tab === "patients") { go("patients"); patientsScreen.openAdd(); } else if (tab === "events") { go("events"); eventsScreen.openAdd(); } else { go(tab); if (tab === "therapies" && !n) therapiesScreen.openLibrary(); } };
               const next = basics.find(([, , n]) => n === 0)?.[0];
               return (<>
                 {show ? (

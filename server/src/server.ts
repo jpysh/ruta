@@ -980,7 +980,10 @@ app.get('/groups', async (_req: Request, res: Response) => {
 const GUEST_MINUTES = 120;
 app.get('/groups/capacity', async (req: Request, res: Response) => {
   const name = z.string().trim().min(1).max(60).parse(req.query.name);
-  const tz = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  // Guests without treatments of their own need no therapist's hours.
+  if (settings?.own_treatments === false) { res.json([]); return; }
+  const tz = settings?.timezone || 'Asia/Kolkata';
   const today = centreClock(tz).date;
   const stays = await prisma.patientStay.findMany({ where: { group_name: name, companion: false } });
   const holds = await prisma.groupHold.findMany({ where: { group_name: name } });
@@ -1792,11 +1795,8 @@ app.get('/program-events', async (req: Request, res: Response) => {
   }
   const d = new Date(date);
   const all = await loadEvents(prisma, d, d);
-  const items = all.filter((e) => {
-    const s = e.start_time || '';
-    const inHours = s >= '07:00' && s <= '19:00';
-    return inHours && eventHitsDay(e, d);
-  }).sort((a, b) => (a.start_time < b.start_time ? -1 : a.start_time > b.start_time ? 1 : 0));
+  // Every hour: a sitting at 5:30 is a class.
+  const items = all.filter((e) => eventHitsDay(e, d)).sort((a, b) => (a.start_time < b.start_time ? -1 : a.start_time > b.start_time ? 1 : 0));
   res.json(items);
 });
 

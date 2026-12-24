@@ -52,6 +52,8 @@ type Props = {
   /** A therapist heading's action: not in from now (or all day, on another day), with Undo. */
   onNotIn?: (staffId: string, name: string) => void;
   headerAction?: React.ReactNode;
+  /** The day's classes, where guests have no treatments of their own: then an empty list of treatments says nothing. */
+  programme?: React.ReactNode;
   /** Treatments the app moved off an absent therapist today: id → their name. */
   movedFrom?: Record<string, string>;
   /** The centre's rooms, for the day's heading. */
@@ -71,7 +73,7 @@ type Props = {
 /** Up to three first names, then how many more. */
 const namesOf = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.join(", "));
 
-export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed, openPatient }: Props) {
+export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, programme, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed, openPatient }: Props) {
   const [allOut, setAllOut] = useState(false);
   const [pickView, setPickView] = useState(false);
   const example = useExample();
@@ -256,10 +258,10 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
 
   return (
     <div className="flex flex-col">
-      <div ref={countBar} className="sticky top-[var(--strip-h,104px)] z-[3] flex min-h-11 flex-wrap items-center justify-between gap-x-2 bg-background px-1 text-sm text-muted-foreground">
+      {programme && !rows.length ? null : <div ref={countBar} className="sticky top-[var(--strip-h,104px)] z-[3] flex min-h-11 flex-wrap items-center justify-between gap-x-2 bg-background px-1 text-sm text-muted-foreground">
         <span className="flex items-center gap-2">{!loaded ? null : <>{rows.length} {rows.length === 1 ? "treatment" : "treatments"}{roomCount ? ` · ${plural(roomCount, "room")}` : ""}</>}{headerAction}</span>
         <button type="button" aria-label={`Show the day by, now ${VIEW_NAMES[view]}`} onClick={() => setPickView(true)} className="-my-1.5 min-h-11 rounded-full px-3 font-semibold text-primary active:bg-secondary">By {VIEW_NAMES[view].toLowerCase()} ▾</button>
-      </div>
+      </div>}
       <BottomSheet open={pickView} onOpenChange={setPickView} title="Show the day by" note="The same treatments, grouped another way.">
         <Seg<DayView> options={[["time", "Time"], ["therapist", inWords("Therapist")], ["room", "Room"], ["resident", inWords("Patient")]]} value={view} onChange={(v) => { setView(v); setPickView(false); }} />
       </BottomSheet>
@@ -274,7 +276,8 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
           ) : null}
         </div>
       ) : null}
-      {rows.length ? body : !loaded ? (navigator.onLine ? <Loading rows={4} /> : <Empty text="No signal, so this day is not loaded. It shows when the connection is back." />) : <div className="p-3 text-center text-sm text-muted-foreground">{q ? `Nothing matches "${query}" on this day.` : comings && (comings.in.length || comings.out.length) ? "No treatments on this day." : "Nothing booked on this day."}</div>}
+      {programme}
+      {rows.length ? body : programme ? <div className="pb-20" /> : !loaded ? (navigator.onLine ? <Loading rows={4} /> : <Empty text="No signal, so this day is not loaded. It shows when the connection is back." />) : <div className="p-3 text-center text-sm text-muted-foreground">{q ? `Nothing matches "${query}" on this day.` : comings && (comings.in.length || comings.out.length) ? "No treatments on this day." : "Nothing booked on this day."}</div>}
       {rows.length ? <div className="px-3 pt-3 pb-20 text-center text-sm text-muted-foreground">End of the day</div> : null}
     </div>
   );
