@@ -5,7 +5,7 @@
  */
 import 'dotenv/config';
 import assert from 'node:assert/strict';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 const API = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
@@ -217,6 +217,50 @@ try {
   assert.equal((await needs()).length, 1, 'still waiting for the admin');
   extra.push((await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } })).id);
   assert.equal((await needs()).length, 0, 'a treatment booked since clears it');
+  // A review offers words, never a booking (#1436): the week just given, and the centre's own standard plans that can be given.
+  const savedStarters = (await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).starter_courses;
+  const steam = await prisma.therapy.create({ data: { name: `Steam ${tag}`, required_amenities: [`none_${tag}`], duration_minutes: 30 } });
+  const oil = await prisma.therapy.create({ data: { name: `Oil ${tag}`, required_amenities: [], duration_minutes: 30 } });
+  try {
+    await prisma.staff.update({ where: { id: therapist.id }, data: { specializations: [therapy.id, oil.id] } });
+    const line = (therapy_id: string, sessions: number) => ({ therapy_id, sessions });
+    await prisma.settings.update({ where: { id: 'singleton' }, data: { starter_courses: [
+      { name: 'Rest', days: 7, diet_template_id: null, lines: [line(therapy.id, 7), line(oil.id, 3)] }, { name: 'Rest', days: 28, diet_template_id: null, lines: [line(therapy.id, 28)] },
+      { name: 'Steam', days: 7, diet_template_id: null, lines: [line(steam.id, 7)] }, { name: 'Oil only', days: 7, diet_template_id: null, lines: [line(oil.id, 7)] }] } });
+    const due = await mk('Due', 9);
+    await prisma.patient.update({ where: { id: due }, data: { treatment_limits: { not_for: [{ therapy_id: oil.id, why: 'Fever' }] } } });
+    const dueReview = await prisma.appointment.create({ data: { patient_id: due, therapy_id: consult.id, staff_id: doctor.id, scheduled_date: iso(0), start_time: '09:40', duration_minutes: 20, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+    const gave = await prisma.appointment.create({ data: { patient_id: due, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(-1), start_time: '11:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual' } });
+    extra.push(dueReview.id, gave.id);
+    const offer = async (id: string) => (await rowOf(id)).row as unknown as { choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; booked_plan: { on: string; text: string } | null };
+    const { choices } = await offer(due);
+    assert.deepEqual(choices!.plans.map((c) => c.name), ['Rest, 7 days'], 'not one with no room for it, one the doctor ruled out, or one longer than the stay');
+    assert.match(choices!.plans[0].text, new RegExp(`^From \\w{3} \\d+ \\w{3}: Rest, 7 days\\. ${therapy.name} ×7\\.$`), 'without the therapy ruled out for them');
+    assert.match(choices!.same!, new RegExp(`: same again\\. ${therapy.name} ×1\\.$`));
+    assert.equal(choices!.example, false, 'the centre\'s own');
+    assert.equal((await offer(calm)).choices, null, 'offered on a review, not to everyone');
+    const countOf = () => prisma.appointment.count({ where: { patient_id: due } });
+    const had = await countOf();
+    assert.equal((await see(d, due, { plan: choices!.plans[0].text, was: null })).status, 200);
+    assert.equal(await countOf(), had, 'choosing books nothing');
+    // What the desk books from paper is marked until a doctor has seen the patient since.
+    assert.equal((await offer(due)).booked_plan, null);
+    const paper = await (await call(`/patients/${due}/next-week`, { date: today, days: 7, review: false, lines: [{ from_therapy_id: therapy.id, therapy_id: therapy.id, sessions: 2 }], prescriber_id: doctor.id }, admin)).json();
+    const marked = (await offer(due)).booked_plan;
+    assert.ok(marked?.on === today && marked.text.startsWith('Booked plan: ') && marked.text.includes(`Prescribed by ${doctor.name}`), JSON.stringify([paper, marked]));
+    assert.equal((await see(d, due, { seen: true })).status, 200, 'seen again after it, though seen already today');
+    assert.equal((await offer(due)).booked_plan, null, 'and the mark goes');
+    assert.equal((await see(d, due, { seen: false })).status, 200);
+    assert.ok((await offer(due)).booked_plan, 'Undo brings it back');
+    assert.equal((await rowOf(due)).row?.seen?.changed, true, 'and keeps the visit before it');
+    assert.equal((await call(`/patients/${due}/next-week/undo`, { undo_id: paper.undo_id }, admin)).status, 200);
+    assert.equal((await offer(due)).booked_plan, null, 'a booking undone is not marked');
+    await prisma.appointment.deleteMany({ where: { patient_id: due } });
+    await prisma.auditLog.deleteMany({ where: { entity_id: due } });
+  } finally {
+    await prisma.settings.update({ where: { id: 'singleton' }, data: { starter_courses: savedStarters ?? Prisma.DbNull } });
+    await prisma.therapy.deleteMany({ where: { id: { in: [steam.id, oil.id] } } });
+  }
   // A guest not here yet opens on their first day and is told when it is (#498).
   const later = await prisma.patientStay.create({ data: { patient_id: patient.id, start_date: iso(5), end_date: iso(9), duration_days: 5 } });
   stays.push(later.id);
