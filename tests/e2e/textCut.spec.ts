@@ -23,6 +23,12 @@ test('At 200% text the day and the team show every word whole', async ({ page })
     expect(await page.evaluate(cutText), `day, scrolled to ${y}`).toEqual([]);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
+  // By therapist, the name was squeezed to nothing beside "1 to go" and On leave.
+  await page.getByRole('button', { name: /^Show the day by/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Therapist', exact: true }).click();
+  await expect(page.locator('section .truncate').first()).toBeVisible();
+  const cut = await page.locator('section .truncate').evaluateAll((all) => all.filter((e) => (e as HTMLElement).offsetWidth < 60).map((e) => e.textContent));
+  expect(cut, 'therapist names with no room').toEqual([]);
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Staff/ }).click();
   await page.waitForTimeout(800);

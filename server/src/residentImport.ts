@@ -97,27 +97,132 @@ export function readDate(s: string): string | null {
   return date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? date.toISOString().slice(0, 10) : null;
 }
 
+// Dates as they stand in a sentence: 2030-01-02, 2/1/2030, 2/1, 2 Jan 2030, 2nd January, Jan 2, and "2 to 16 Jan" or "2-16 Jan".
+const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+const YEAR = "(?:,?[\\s-]+'?(\\d{4}|\\d{2})(?![\\d:/.-]|\\s*(?:st|nd|rd|th)?[\\s-]+(?:[a-z]{3}|to\\b)))?";
+const DATE = new RegExp([
+  '(?<![\\d/.-])(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)',
+  '(?<![\\d/.+-])(\\d{1,2})([/.-])(\\d{1,2})\\5(\\d{4}|\\d{2})(?!\\d)',
+  '(?<![\\d/.+-])(\\d{1,2})/(\\d{1,2})(?![\\d/])',
+  `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|till|until)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH}${YEAR}(?![a-z])`,
+  `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of)?[\\s-]*${MONTH}${YEAR}(?![a-z])`,
+  `(?<![a-z])${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?![\\d:])`,
+].join('|'), 'gi');
+type Said = { d: number; m: number; y: number | null };
+
+/** The dates in a line, in order, and the line with each taken out. */
+function takeDates(line: string): { said: Said[]; rest: string } {
+  const said: Said[] = [];
+  const month = (w: string) => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1;
+  const year = (y?: string) => (y ? (+y < 100 ? +y + 2000 : +y) : null);
+  const rest = line.replace(DATE, (all, ...g: string[]) => {
+    // "Mary 12" or "Jan 5" inside a word is not a month: the word must be the month's own name, short or whole.
+    const word = g[11] ?? g[14] ?? g[16];
+    if (word && !/^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/i.test(all.match(/[a-z]{3,}/gi)!.find((w) => w.toLowerCase().startsWith(word.toLowerCase()) && w.toLowerCase() !== 'to') ?? '')) return all;
+    if (g[0]) said.push({ y: +g[0], m: +g[1], d: +g[2] });
+    else if (g[3]) said.push({ d: +g[3], m: +g[5], y: year(g[6]) });
+    else if (g[7]) said.push({ d: +g[7], m: +g[8], y: null });
+    else if (g[9]) said.push({ d: +g[9], m: month(g[11]), y: year(g[12]) }, { d: +g[10], m: month(g[11]), y: year(g[12]) });
+    else if (g[13]) said.push({ d: +g[13], m: month(g[14]), y: year(g[15]) });
+    else said.push({ d: +g[17], m: month(g[16]), y: year(g[18]) });
+    return ' | ';
+  });
+  return { said, rest };
+}
+
+const isoOf = (x: Said, y: number) => readDate(`${y}-${x.m}-${x.d}`);
+
+/**
+ * Arriving and leaving from what was said, a missing year filled in: the first stay that has not been over for a month,
+ * so in December "2 Jan to 16 Jan" is next month's, and one that ended last week still says "Already left".
+ */
+function stayOf(all: Said[], today: string): { arriving: string | null; leaving: string | null } {
+  const now = +today.slice(0, 4);
+  // A year long gone is a date of birth.
+  const [a, b] = all.filter((x) => x.y === null || x.y >= now - 1);
+  if (!a) return { arriving: null, leaving: null };
+  const lately = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
+  for (const y of [now - 1, now, now + 1]) {
+    let from: string | null, to: string | null;
+    if (!b) { from = isoOf(a, a.y ?? y); to = null; }
+    else if (a.y === null && b.y !== null) { to = isoOf(b, b.y); from = isoOf(a, b.y); if (from && to && from > to) from = isoOf(a, b.y - 1); }
+    else { const start = a.y ?? y; from = isoOf(a, start); to = isoOf(b, b.y ?? start); if (b.y === null && from && to && to < from) to = isoOf(b, start + 1); }
+    const settled = a.y !== null || !!b?.y;
+    if (settled || ((to ?? from) ?? '9') >= lately) return { arriving: from, leaving: to };
+  }
+  return { arriving: null, leaving: null };
+}
+
+const FILLER = /^(?:[\s,;:|/()\-–—•*.]|\b(?:to|till|until|from|for|on|arriv(?:es|ing|al|e)|leav(?:es|ing|e)|depart(?:s|ing|ure)?|check[ -]?(?:in|out)|dates?|stay(?:ing)?|coming|phone|mobile|mob|tel|ph|whatsapp|contact|gender|sex|name|guest|patient|dob|born|nights?|days?)\b)+/i;
+const FILLER_END = new RegExp(`${FILLER.source.slice(1)}$`, 'i');
+
+/**
+ * One line as a person writes it (#1426): 'Maria Lopez F 2 Jan to 16 Jan +34 612 345 678', or a row of a printed list read
+ * from a photo. Dates, gender and phone are found wherever they stand; the words before them are the name. A line with
+ * none of them is all name, as it always was.
+ */
+export function readLine(line: string, today: string): { name: string; gender: CheckedRow['gender']; arriving: string | null; leaving: string | null; phone: string } {
+  // "[24/12/26, 10:15] Reception:" is how WhatsApp copies a message; "3." or "-" is a list's own mark.
+  const bare = line.slice(0, 300).trim().replace(/^\[[^\]]*\d:\d\d[^\]]*\]\s*[^:]*:\s*/, '').replace(/^(?:\d{1,3}[.)]\s*|[-•*]\s+)/, '');
+  const { said, rest } = takeDates(bare);
+  let phone = '';
+  let left = rest.replace(/\S+@\S+\.\S+/g, ' | ').replace(/(?:\+|\b)\(?\d[\d\s().-]{6,}\d/g, (p) => { if (p.replace(/\D/g, '').length < 8) return p; phone ||= p.trim(); return ' | '; });
+  let gender: CheckedRow['gender'] = null;
+  const take = (re: RegExp) => { if (!gender) left = left.replace(re, (all, w: string) => { gender = GENDERS[w.toLowerCase()] ?? null; return gender ? ' | ' : all; }); };
+  take(/\b(female|male|woman|man|lady)\b/i);
+  take(/^\s*(mrs|mr|ms)\b\.?/i);
+  // A lone F or M is a gender only beside dates or a phone, or in brackets: "Ramesh K M" is a name.
+  if (said.length || phone) take(/(?<![\p{L}.'-])([FM])(?![\p{L}.'-])(?:\s*\/?\s*\d{1,3}\b)?(?!.*(?<![\p{L}.'-])[FM](?![\p{L}.'-]))/iu);
+  else take(/[(/]\s*([FM])\s*\)?\s*$/i);
+  if (!said.length && !phone && !gender) return { name: bare, gender, arriving: null, leaving: null, phone };
+  left = left.replace(/\b\d{1,3}\s*(?:yrs?|years?|y)\b(?:\s*old)?/gi, ' | ');
+  const words = left.split('|').map((w) => w.replace(/^\s*\d{1,3}\s+(?=\p{L})/u, '').replace(FILLER, '').replace(FILLER_END, '').replace(/[\s,;:(/\-–]+\d*$/, '').trim());
+  const name = words.find((w) => /\p{L}{2}/u.test(w)) ?? '';
+  return { name: name.replace(/\s+/g, ' '), gender, phone, ...stayOf(said, today) };
+}
+
 /** `today` is the centre's date (Settings.timezone), YYYY-MM-DD. */
 export function checkResidentRows(text: string, today: string): { columns: Record<keyof typeof COLUMNS, boolean>; rows: CheckedRow[] } {
   const table = parseTable(text.replace(/^﻿/, ''));
-  const header = table[0].map((h) => h.toLowerCase());
-  const col = Object.fromEntries(Object.entries(COLUMNS).map(([k, re]) => [k, header.findIndex((h) => re.test(h))])) as Record<keyof typeof COLUMNS, number>;
-  // A paste without a header row is read as name, gender, arriving, leaving, phone.
-  const headed = col.name >= 0;
+  const headings = (r: string[]) => Object.fromEntries(Object.entries(COLUMNS).map(([k, re]) => [k, r.findIndex((h) => re.test(h.toLowerCase()))])) as Record<keyof typeof COLUMNS, number>;
+  // A spreadsheet often has its title above the headings: the first row naming three columns or more is the headings.
+  const under = table.slice(0, 10).findIndex((r) => new Set(Object.values(headings(r)).filter((i) => i >= 0)).size >= 3 && !takeDates(r.join(' ')).said.length);
+  const top = Math.max(under, 0);
+  const col = headings(table[top]);
+  // A paste without a header row is read as name, gender, arriving, leaving, phone. "Patient Maria Lopez F 2 Jan" is a patient, not a heading.
+  const headed = col.name >= 0 && !takeDates(table[top].join(' ')).said.length;
   const at = headed ? col : { name: 0, gender: 1, arriving: 2, leaving: 3, phone: 4 };
+  // "First name" and "Surname" are one name.
+  const surname = headed && /first|given/i.test(table[top][col.name]) ? table[top].findIndex((h) => /surname|last|family/i.test(h)) : -1;
   const cell = (r: string[], i: number) => (i >= 0 ? r[i] ?? '' : '');
   const rows: CheckedRow[] = [];
   table.forEach((r, i) => {
-    if ((headed && i === 0) || r.every((c) => !c)) return;
-    const name = cell(r, at.name), rawArriving = cell(r, at.arriving), rawLeaving = cell(r, at.leaving);
-    const gender = GENDERS[cell(r, at.gender).toLowerCase().replace(/\./g, '')] ?? null;
-    const arriving = rawArriving ? readDate(rawArriving) : null, leaving = rawLeaving ? readDate(rawLeaving) : null;
+    if ((headed && i <= top) || r.every((c) => !c)) return;
+    let name = [cell(r, at.name), cell(r, surname)].filter(Boolean).join(' '), phone = cell(r, at.phone);
+    const rawArriving = cell(r, at.arriving), rawLeaving = cell(r, at.leaving);
+    let gender = GENDERS[cell(r, at.gender).toLowerCase().replace(/\./g, '')] ?? null;
+    let arriving = rawArriving ? readDate(rawArriving) : null, leaving = rawLeaving ? readDate(rawLeaving) : null;
+    if (!arriving || !leaving) {
+      const full = r.filter(Boolean);
+      if (full.length === 1 || !headed) {
+        // One line of words, or commas in no order we know: read it as a sentence, and keep that only if it says more.
+        const line = full.join(', ');
+        // The headings of a printed list, read as one line.
+        if (full.length === 1 && !/\d/.test(line) && Object.values(COLUMNS).filter((re) => re.test(line.toLowerCase())).length >= 3) return;
+        const said = readLine(line, today);
+        if (full.length === 1 || (said.arriving && said.leaving)) ({ name, gender, arriving, leaving, phone } = said);
+      } else {
+        // Dates without a year, under their headings.
+        const said = stayOf(takeDates(`${rawArriving} | ${rawLeaving}`).said, today);
+        if (said.arriving && said.leaving) ({ arriving, leaving } = said);
+      }
+    }
     const problems: RowProblem[] = [];
     if (!name) problems.push('no_name');
     if (!gender) problems.push('no_gender');
     if (!arriving || !leaving) problems.push('bad_date');
     else if (leaving < today) problems.push('leaving_past');
-    const row = { line: i + 1, name, gender, arriving, leaving, phone: cell(r, at.phone), problems };
+    const row = { line: i + 1, name, gender, arriving, leaving, phone, problems };
     if (!problems.length) {
       const check = patientSchema.safeParse({ name, gender, phone: row.phone || undefined, stay: { start_date: arriving, end_date: leaving } });
       if (!check.success) problems.push(check.error.issues.some((x) => x.path.includes('stay')) ? 'leaving_before_arriving' : 'invalid');

@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BottomSheet, saveError, deleteAll, Btn, Callout, ChangeLine, Consequence, EntryRow, Area, Empty, Group, LineDate, LineSelect, ListGroup, Loading, Picker, Row, SearchField, SheetFoot, Seg, Tag, TwoFoot, WhoPicker, dayText, say, undoBatch, refusalHelp, HelpLink } from "@/components/kit";
+import { fixAction } from "@/lib/attention";
+import type { Fixed } from "@/components/NewDay";
 import { API_BASE } from "@/lib/apiBase";
 import { StaySheet, type StayTarget } from "@/components/CardSheets";
 import { VITALS } from "@/components/SetupSheets";
@@ -58,6 +60,8 @@ type Props = {
   therapyNameById: Record<string, string>;
   refresh: () => Promise<void>;
   /** Not in from now, and out of use from now: the same actions as the day's headings. */
+  /** Says what a fix did, and whose day it changed (#1427). */
+  tell: (f: Fixed) => Promise<void>;
   staffNotIn: (staffId: string, name: string) => Promise<void>;
   roomOut: (roomId: string, name: string) => Promise<void>;
   /** Set when opened from search: go to the treatment's day. */
@@ -68,7 +72,7 @@ type Props = {
   problem?: { what: string; short: string; blocking: boolean; fixes: { label: string; move: Record<string, unknown> }[] } | null;
 };
 
-export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem }: Props) {
+export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz, patients, staff, roomsList, therapyNameById, refresh, staffNotIn, roomOut, onShowDay, openResident, problem, tell }: Props) {
   const [page, setPage] = useState<Page>("card");
   const [choices, setChoices] = useState<Choice[] | null>(null);
   /** Of two therapists, the one being replaced (#873); null lists the two. */
@@ -149,7 +153,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
       if (!res.ok) { toast.error(body.message || "The day changed; open the card again for a new answer."); return; }
       onClose();
       await refresh();
-      toast(`${first}: ${f.label}`, { duration: 8000, action: body.batch_id ? { label: "Undo", onClick: () => { void undoBatch(body.batch_id, refresh); } } : undefined });
+      await tell({ text: `${first}: ${f.label}`, duration: 8000, batches: body.batch_id ? [body.batch_id] : [], undo: body.batch_id ? () => undoBatch(body.batch_id, refresh) : undefined });
     } finally {
       setBusy(false);
     }
@@ -197,7 +201,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
         {problem && !locked && !noShow ? (
           <div className="mb-2">
             <Callout tone={problem.blocking ? "alert" : "plain"} title={problem.short}
-              actions={problem.fixes.map((f, i) => <Btn key={f.label} kind={i === 0 ? "quiet" : "secondary"} inline disabled={busy} onClick={() => fixIt(f)}>{f.label}</Btn>)}>{problem.what}</Callout>
+              actions={problem.fixes.map((f, i) => <Btn key={f.label} kind={i === 0 ? "quiet" : "secondary"} inline disabled={busy} onClick={() => fixIt(f)}>{fixAction({ label: f.label, cancel: !!f.move.cancel })}</Btn>)}>{problem.what}</Callout>
           </div>
         ) : null}
         <div>
@@ -313,6 +317,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   onAddPatient?: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => void;
 }) {
   const [who, setWho] = useState<{ none: Who[]; recent: Who[]; all: Who[] } | null>(null);
+  // No answer is not an empty house: said as it is.
+  const [noWho, setNoWho] = useState(false);
   const [facts, setFacts] = useState<TherapyFact[] | null>(null);
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<Who | null>(null);
@@ -344,8 +350,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
 
   useEffect(() => {
     if (!open) return;
-    setQ(""); setChosen(null); setOpts(null); setDate(day); setWho(null); setSessions(1); setOtherDays(false); setTherapyId(""); setFacts(null); setBooked(null);
-    fetch(`${API_BASE}/appointments/who?date=${day}`).then((r) => (r.ok ? r.json() : { none: [], recent: [], all: [] })).then(setWho).catch(() => setWho({ none: [], recent: [], all: [] }));
+    setQ(""); setChosen(null); setOpts(null); setDate(day); setWho(null); setSessions(1); setOtherDays(false); setTherapyId(""); setFacts(null); setBooked(null); setNoWho(false);
+    fetch(`${API_BASE}/appointments/who?date=${day}`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setWho).catch(() => setNoWho(true));
   }, [open, day]);
   // The day's fullness, as under the week (#1014), said before the admin looks for a time that is not there.
   const [full, setFull] = useState<string | null>(null);
@@ -527,7 +533,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
           <div className="mt-1 text-center"><Btn kind="quiet" inline disabled={busy} onClick={undoBooked}>Undo</Btn></div>
         </div>
       ) : !chosen ? (
-        who === null ? <Loading rows={3} /> : (
+        noWho ? <Empty text={`${navigator.onLine ? "The patients could not be read." : "No signal, so nothing can be booked now."} Close this and try again${navigator.onLine ? "" : " when the connection is back"}.`} /> : who === null ? <Loading rows={3} /> : (
           <WhoPicker q={q} chosen={null} all={who.all} onChoose={choose} onAdd={onAddPatient ? addInline : undefined}
             groups={[{ title: `No treatment yet ${day === today ? "today" : "that day"}`, list: who.none }, { title: "Recently booked", list: who.recent }]} />
         )

@@ -28,3 +28,7 @@ export const changesOf = (rules: Rule[]) => Object.fromEntries(rules.flatMap((r)
   const c = { ...(!r.locked && r.on !== r.default_on ? { on: r.on } : {}), ...(r.hours !== undefined && r.hours !== r.default_hours ? { hours: r.hours } : {}) };
   return Object.keys(c).length ? [[r.id, c]] : [];
 }));
+
+/** A fix's button says what it does: "Give to Meera Nair, same time", "Move to Fri 25 Dec, 12:30 with Raj Das". */
+export const fixAction = (f: { label: string; cancel?: boolean }) =>
+  f.cancel || /^(Move|Cancel)/.test(f.label) ? f.label : `${/^(\d\d:|\w{3},? \d)/.test(f.label) ? "Move" : "Give"} to ${f.label}`;

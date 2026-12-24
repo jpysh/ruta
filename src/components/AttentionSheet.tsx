@@ -10,7 +10,8 @@
  */
 import { useEffect, useState } from "react";
 import { InboxSheet, saveError, dayText, ItemRow, ListGroup, Row, Btn, undoBatch, toastUndo } from "@/components/kit";
-import type { AttentionItem } from "@/lib/attention";
+import type { Fixed } from "@/components/NewDay";
+import { fixAction, type AttentionItem } from "@/lib/attention";
 
 export type Fix = {
   label: string;
@@ -56,12 +57,12 @@ export type ReplanBatch = {
   unplaced: unknown[];
 };
 
-type Done = { text: string; undo: (() => Promise<boolean>) | null };
+type Done = { text: string; undo: (() => Promise<boolean>) | null; batch?: string };
 
 const listed = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 const first = (name: string) => name.split(" ")[0];
 
-export function AttentionSheet({ open, onOpenChange, apiBase, day, today, problems, tomorrow, coming, replans, dismissed, dismiss, undoReplan, onChanged, seeIt, afterConsultation, items, onItem, openRules, addStaff, dayOver, roomOut, reloadItems }: {
+export function AttentionSheet({ open, onOpenChange, apiBase, day, today, problems, tomorrow, coming, replans, dismissed, dismiss, undoReplan, onChanged, seeIt, afterConsultation, items, onItem, openRules, addStaff, dayOver, roomOut, reloadItems, tell }: {
   open: boolean;
   /** A dead end's fix (#368): the add-a-therapist sheet, with the therapy ticked. */
   addStaff: (a: { gender?: string; therapy_id?: string }) => void;
@@ -94,8 +95,12 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   roomOut: (roomId: string, reason: string | null) => void;
   /** Reads the patient items again after a bulk change. */
   reloadItems: () => void;
+  /** Whose day a fix changed, each with their link (#1427). */
+  tell: (f: Fixed) => Promise<void>;
 }) {
   const [done, setDone] = useState<Done | null>(null);
+  // Every fix accepted while the sheet is open, so a therapist changed twice is told once (#1427).
+  const [batches, setBatches] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A cause opened to choose row by row (#418).
@@ -104,7 +109,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   const [shown, setShown] = useState<string[]>([]);
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
   const [plan, setPlan] = useState("");
-  useEffect(() => { if (open) { setDone(null); setError(null); setOpened([]); setShown([]); setPlan(""); fetch(`${apiBase}/diet-templates`).then((r) => r.json()).then((d) => setPlans(Array.isArray(d) ? d : [])).catch(() => setPlans([])); } }, [open, apiBase]);
+  useEffect(() => { if (open) { setDone(null); setBatches([]); setError(null); setOpened([]); setShown([]); setPlan(""); fetch(`${apiBase}/diet-templates`).then((r) => r.json()).then((d) => setPlans(Array.isArray(d) ? d : [])).catch(() => setPlans([])); } }, [open, apiBase]);
 
   const act = problems.filter((p) => p.problem_class === "blocking");
   // Only rows with one answer, except a closed day (#1074): its move is taken in bulk, but a cancel is never chosen for the admin.
@@ -158,7 +163,9 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
       setDone({
         text: !p ? `${fixes.length} treatments fixed as shown.` : f.cancel ? `${p.patient_name}'s treatment at ${p.start_time} cancelled.` : `${p.patient_name}: ${f.label}.`,
         undo: batch ? () => undoBatch(batch, onChanged) : null,
+        batch: batch ?? undefined,
       });
+      if (batch) setBatches((b) => [...b, batch]);
       await onChanged();
     } finally {
       setBusy(null);
@@ -185,7 +192,8 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
     if (!done?.undo) return;
     setBusy("undo");
     try {
-      if (await done.undo()) setDone({ text: "Put back as it was.", undo: null });
+      const batch = done.batch;
+      if (await done.undo()) { setBatches((b) => b.filter((x) => x !== batch)); setDone({ text: "Put back as it was.", undo: null }); }
     } finally {
       setBusy(null);
     }
@@ -203,14 +211,14 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
     if (p.choices.length > 1) {
       return item(p.id, title, facts(p.no_fix_reason), <>
         {p.choices.map((c, i) => (
-          <button key={c.choice || i} type="button" data-main={i === 0 || undefined} className={`${tb(i === 0)} text-right`} disabled={busy !== null} onClick={() => apply(p, c)}>{c.label}</button>
+          <button key={c.choice || i} type="button" data-main={i === 0 || undefined} className={`${tb(i === 0)} text-right`} disabled={busy !== null} onClick={() => apply(p, c)}>{fixAction(c)}</button>
         ))}
         {see}
       </>, true);
     }
     if (p.fix) {
       return item(p.id, title, facts(p.fix.cost_note), <>
-        <button type="button" data-main className={`${tb(true)}`} disabled={busy !== null} onClick={() => apply(p, p.fix!)}>→ {p.fix.label}</button>
+        <button type="button" data-main className={`${tb(true)}`} disabled={busy !== null} onClick={() => apply(p, p.fix!)}>{fixAction(p.fix)}</button>
         {see}
       </>);
     }
@@ -244,7 +252,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
     // ponytail: trims the server's label text; a label format change only makes the line longer, never wrong.
     const short = (l: string) => sameDay ? l.replace(`${sameDay}, `, "").replace(/ \(\d+ days? later\)| \(\d+ days? later, /, (m) => m.endsWith(", ") ? " (" : "").replace(" with ", " · ") : l;
     return [item(key, sameDay && one ? `${n} move to ${sameDay}` : `${n} to move`,
-      <><span className="block text-destructive">{key.replace(/ on this day/, "")}</span>{sameDay && !one ? <span className="block font-semibold">Moves to {sameDay}</span> : null}{g.map((p) => <span key={p.id} className="block">{p.start_time} {p.patient_name}{suggested(p) ? ` → ${short(suggested(p)!.label)}` : <span className="text-muted-foreground"> · you choose</span>}</span>)}</>, <>
+      <><span className="block text-destructive">{key.replace(/ on this day/, "")}</span>{sameDay && !one ? <span className="block font-semibold">Moves to {sameDay}</span> : null}{g.map((p) => <span key={p.id} className="block">{p.start_time} {p.patient_name}{suggested(p) ? ` → ${short(suggested(p)!.label)}` : <span className="text-muted-foreground"> · {p.no_fix_reason ?? "you choose"}</span>}</span>)}</>, <>
         {/* With one cause the foot's button already says it (#1074). */}
         {one && causes.length > 1 ? <button type="button" data-main className={tb(true)} disabled={busy !== null} onClick={() => apply(null, ...g.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : `Fix all ${g.length} as shown`}</button> : null}
         <button type="button" className={tb(!one)} onClick={() => setOpened([...opened, key])}>{one ? "Choose each" : `Open the ${n}`}</button>
@@ -318,6 +326,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
                     if (await undoReplan(b)) setDone({ text: `${first(b.staff_name)}'s treatments are back on their name.`, undo: null });
                   } finally { setBusy(null); }
                 }}>Undo</button>
+                {b.moved.length ? <button type="button" className={tb(true)} disabled={busy !== null} onClick={() => { onOpenChange(false); void tell({ text: `${b.staff_name}'s treatments moved`, batches: [b.batch_id] }); }}>Send the new day</button> : null}
                 <button type="button" className={tb()} onClick={() => dismiss(b.batch_id)}>Dismiss</button>
               </>))}
             {notes.map((p) => item(p.id, [p.start_time, p.who].filter(Boolean).join(" · "), p.what, p.kind === "CONSULTED" ? <>
@@ -332,9 +341,12 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
               </ListGroup> : null,
       }]}>
       {done ? (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-primary">
-          <span>✓ {done.text}</span>
-          {done.undo ? <button type="button" className={tb()} disabled={busy === "undo"} onClick={undoDone}>Undo</button> : null}
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-primary">
+          <span className="min-w-0 flex-1 basis-40">✓ {done.text}</span>
+          <span className="ml-auto flex flex-wrap justify-end">
+            {batches.length ? <button type="button" className={tb(true)} disabled={busy !== null} onClick={() => { onOpenChange(false); void tell({ text: done.text, batches, undo: done.undo ?? undefined }); }}>Send the new day</button> : null}
+            {done.undo ? <button type="button" className={tb()} disabled={busy === "undo"} onClick={undoDone}>Undo</button> : null}
+          </span>
         </div>
       ) : null}
       {error ? <p className="mb-2 text-sm text-destructive">{error}</p> : null}

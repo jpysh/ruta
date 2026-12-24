@@ -37,7 +37,8 @@ if (typeof window !== "undefined") {
       // A write that never left the phone: one visible message, not a hidden "Failed to fetch" per attempt.
       if (method !== "GET") {
         const why = "No signal, so nothing was saved. Try again when the connection is back.";
-        toast.error(why, { id: "not-saved", duration: 10000 });
+        // The app's own error report is a write too; nobody asked for it to be saved.
+        if (!url.includes("/api/client-errors")) toast.error(why, { id: "not-saved", duration: 10000 });
         return new Response(JSON.stringify({ error: why, message: why }), { status: 503, headers: { "Content-Type": "application/json" } });
       }
       throw err;
@@ -45,7 +46,8 @@ if (typeof window !== "undefined") {
     if (cacheable && res.ok) {
       lastFresh = Date.now();
       window.dispatchEvent(new Event("fresh-data"));
-      res.clone().text().then((body) => writeStale(url, body)).catch(() => {});
+      // Answers only: a PDF kept as text came back as a blank sheet.
+      if (res.headers.get("Content-Type")?.includes("json")) res.clone().text().then((body) => writeStale(url, body)).catch(() => {});
     }
     if (isApiCall && res.status === 401 && window.location.pathname !== "/login") {
       // A save refused only because the sign-in expired is kept for this tab and sent again once the same person signs back in (#1073).
@@ -82,11 +84,14 @@ if (typeof window !== "undefined") {
 createRoot(document.getElementById("root")!).render(<App />);
 
 if (typeof window !== "undefined") {
-  window.addEventListener("online", () => {
-    if (window.location.pathname !== "/login") {
-      location.reload();
-    }
-  });
+  // Signal back: start clean, but never over a sheet being filled in, which a reload would empty. The day is read
+  // again under it, as on coming back to the app. And never before the centre answers: a reload with no server is a dead page.
+  const signalBack = async () => {
+    if (window.location.pathname === "/login" || !(await fetch(`${API_BASE}/health`, { cache: "no-store" }).then((r) => r.ok).catch(() => false))) return;
+    if (document.querySelector("[role=dialog], input:focus, textarea:focus")) window.dispatchEvent(new Event("focus"));
+    else location.reload();
+  };
+  window.addEventListener("online", signalBack);
   let failCount = 0;
   const extractMessage = (val: unknown): string => {
     if (typeof val === "string") return val;
@@ -100,6 +105,8 @@ if (typeof window !== "undefined") {
   const isBenignAbort = (val: unknown) => {
     try {
       const s = extractMessage(val);
+      // A read with no signal: the line at the top already says so.
+      if (/^(Failed to fetch|Load failed|NetworkError)/.test(s)) return true;
       return s.includes("AbortError") || s.includes("ERR_ABORTED") || s.includes("The operation was aborted");
     } catch {
       return false;
@@ -157,18 +164,12 @@ if (typeof window !== "undefined") {
       const timer = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`${API_BASE}/health`, { cache: "no-store", signal: controller.signal });
       clearTimeout(timer);
-      if (res.ok) {
-        failCount = 0;
-      } else {
-        failCount++;
-      }
+      if (!res.ok) { failCount++; return; }
+      const wasDown = failCount >= 3;
+      failCount = 0;
+      if (wasDown) void signalBack();
     } catch {
       failCount++;
-    }
-    if (failCount >= 3 && navigator.onLine) {
-      if (window.location.pathname !== "/login") {
-        location.reload();
-      }
     }
   };
   setInterval(check, 150000);
