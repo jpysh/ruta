@@ -103,7 +103,7 @@ export default function MakeItMine() {
 
   // Which steps ask what follows the two facts the kind starts with, never its name.
   const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
-  const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...(treats ? therapists : []).map((p) => ({ ...p, doctor: false }))];
+  const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
   const teamOk = !!centre.trim() && (!seen || doctors.length > 0) && (!treats || therapists.length > 0) && team.every((p) => p.gender);
   // Pasted therapies (#1308): a name the example already has is ticked, never made twice.
   const pasted = names(otherText, []).map((p) => p.name);
@@ -122,7 +122,7 @@ export default function MakeItMine() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           centre_name: centre.trim(), kind, classes, team, opening_time: opens, closing_time: closes,
-          rooms: rooms.filter((r) => treats && r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
+          rooms: rooms.filter((r) => r.on && r.name.trim()).map((r) => ({ id: r.id, name: r.name.trim() })),
           consult_room: opd.trim() || undefined,
           therapy_ids: treats ? kept.map((t) => t.id) : [], new_therapies: treats ? fresh : [],
         }),
@@ -161,7 +161,7 @@ export default function MakeItMine() {
       {back ? <Btn kind="quiet" disabled={busy} onClick={() => setStep(back)}>Back</Btn> : <Btn kind="quiet" disabled={busy} onClick={() => navigate("/admin/schedule")}>Not now</Btn>}
     </div>
   );
-  const TITLES = ["", treats || seen ? "Who works here?" : "Your centre", treats ? "Your rooms and therapies" : "Your day", "Who arrives tomorrow?"];
+  const TITLES = ["", "Who works here?", treats ? "Your rooms and therapies" : "Your rooms and classes", "Who arrives tomorrow?"];
 
   return (
     <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; the rest is in Settings.`}>
@@ -180,19 +180,17 @@ export default function MakeItMine() {
               onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
             <WhoIs people={doctors} set={setDoctors} />
           </> : null}
-          {treats ? <>
-          <Area label={inWords("Therapists")} rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
+          <Area label={treats ? inWords("Therapists") : inWords("Therapists (optional)")} rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
             note="Each name below gets its own Woman or Man choice."
             onChange={(e) => { setTherapistsText(e.target.value); setTherapists(names(e.target.value, therapists)); }} />
           <WhoIs people={therapists} set={setTherapists} />
-          </> : null}
           {foot(teamOk, "Continue", undefined, !centre.trim() ? "Add the centre's name." : seen && !doctors.length ? "Add at least one doctor." : treats && !therapists.length ? inWords("Add at least one therapist.") : "Choose Woman or Man for each person.")}
         </form>
       )}
 
       {step === 2 && (
         <form onSubmit={(e) => { e.preventDefault(); setStep(3); }}>
-          {treats ? <Group label="Treatment rooms" note="Rename them as your centre calls them; untick any you do not have.">
+          {rooms.length ? <Group label={treats ? "Treatment rooms" : "Rooms for classes"} note="Rename them as your centre calls them; untick any you do not have.">
             {rooms.map((r, i) => (
               <div key={r.id} className="grid grid-cols-[auto_1fr] items-center gap-3">
                 <Tick label="" on={r.on} set={(on) => setRooms((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />

@@ -268,7 +268,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).
-    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes, stay_day,
+    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes, stay_day, own_treatments: settings?.own_treatments !== false,
     feedback: ended ? { given: (ended.feedback as { rating: string; note: string } | null) ?? null, visit: !ended.on_site } : null,
     items: appts.map((a) => {
       const record = (a.record || {}) as Record;

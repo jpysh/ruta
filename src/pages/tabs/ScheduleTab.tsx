@@ -1,4 +1,5 @@
 import DayList, { type DayView } from "@/components/DayList";
+import DayClasses from "@/components/DayClasses";
 import { BookSheet, TreatmentCard, type CardAppt } from "@/components/TreatmentCard";
 import { SearchScreen } from "@/components/SearchScreen";
 import { useState } from "react";
@@ -56,7 +57,7 @@ export const canSharePdf = (() => {
   try { return !!navigator.canShare?.({ files: [new File([''], 'day.pdf', { type: 'application/pdf' })] }); } catch { return false; }
 })();
 
-export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient, tell }: Record<string, any>) {
+export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient, tell, treats, eventsStamp, openEvent }: Record<string, any>) {
   const [view, setView] = useState<DayView>("time");
   const [query, setQuery] = useState("");
   // Search is its own screen over every day (#165); the day list does not filter.
@@ -207,6 +208,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       therapyNameById={therapyNameById}
       onOpen={setCard}
       onNotIn={(id, name) => notIn(id, name)}
+      programme={treats === false ? <DayClasses day={dayKeyMemo} stamp={eventsStamp} staff={staff} rooms={roomsList} open={openEvent} /> : undefined}
       movedFrom={movedFrom}
       roomCount={roomsList.filter((r: { is_active?: boolean }) => r.is_active !== false).length}
       flags={flagsFor(problems || [], history)}

@@ -1,6 +1,7 @@
 declare module 'pdfkit';
 import { roomOn } from '../guestRooms.js';
 import { loadProgramme } from '../programme.js';
+import { generateProgrammeSheetPdf } from './programmeSheetPdf.js';
 import { eventHitsDay, teamOf, offOnDay, overlaps } from '../availability.js';
 import PDFDocument from 'pdfkit';
 import { loadDietsForDay, mealLabel, mealOrder } from '../dietResolution.js';
@@ -58,6 +59,9 @@ export const toMinutes = (t: string) => {
 export const eventWindow = (e: { activity_name: string; start_time: string; end_time: string }) => `${e.activity_name} ${e.start_time}\u2013${e.end_time}`;
 
 export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaClient): Promise<Buffer> {
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  const centreName = settings?.centre_name || process.env.CENTRE_NAME || 'Wellness Centre';
+  if (settings?.own_treatments === false) return generateProgrammeSheetPdf(dateISO, prisma, centreName);
   const margin = 36;
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: margin, bottom: margin, left: margin, right: margin } });
   const chunks: Buffer[] = [];
@@ -65,9 +69,6 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
   const day = new Date(dateISO);
-
-  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
-  const centreName = settings?.centre_name || process.env.CENTRE_NAME || 'Wellness Centre';
 
   const [rooms, patients, therapies, staff, appts, { events: allEvents, dayOf }, diets, staysToday, timeOff] = await Promise.all([
     prisma.therapyRoom.findMany(),

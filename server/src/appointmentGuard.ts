@@ -344,7 +344,8 @@ export async function oncePerCourse(c: { id?: string; patient_id: string; therap
  * The reason is the server's too (#1023): a day with nobody in is not a busy one.
  */
 export function fullFrom(ctx: DayContext): { from: string; why: string } | null {
-  if (centreClosed(ctx.settings, ctx.timeOff, ctx.day)) return null;
+  // Where guests have no treatments of their own, nobody waits for a therapist's free hour.
+  if (ctx.settings?.own_treatments === false || centreClosed(ctx.settings, ctx.timeOff, ctx.day)) return null;
   const open = toMinutes(ctx.settings?.opening_time || '09:00');
   const close = toMinutes(ctx.settings?.closing_time || '18:00');
   const therapists = new Set(ctx.staff.filter((s) => s.role !== 'doctor').map((s) => s.id));
