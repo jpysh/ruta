@@ -11,6 +11,7 @@ import { keepDraft, readDraft } from "@/lib/draft";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
 import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
 import { checkReading, notDoneYet } from "../../server/src/readings";
+import { MorningCheck } from "@/components/MorningCheck";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 
 type Check = { text: string; required: boolean; done: boolean };
@@ -29,7 +30,7 @@ const asked = (d: Details) => ASK.filter(([k]) => !k.startsWith("visa") || forei
 /** One thing said about a guest: unwell, or an unusual reading the therapist confirmed. */
 type Told = { kind: string; by: string; at: string; yesterday: boolean; note: string | null };
 type Said = { kind: string; note?: string | null; appointment_id: string | null; seen: boolean; at: string };
-type Day = { said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null }[]; items: Item[] };
+type Day = { morning_check?: boolean; said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null }[]; items: Item[] };
 
 const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weight (kg)", temp: "Temperature", spo2: "SpO₂", sugar: "Blood sugar" };
 const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", "Co-therapist not here"], ["patient_absent", "Patient not here"], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
@@ -294,10 +295,12 @@ export default function LinkView() {
         </section>
       ) : null}
 
+      {day.morning_check && day.date === day.today ? <MorningCheck token={token} folded={isDoctor} /> : null}
+
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
       <div className="mt-3">
-        {day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
+        {day.items.length === 0 && day.morning_check && !day.off ? null : day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
           const over = day.date < day.today || (day.date === day.today && end <= hm((toMin(day.now) + Math.floor((Date.now() - loadedAt.current) / 60000)) % 1440));
           const facts = [staff ? it.patient : null, it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
