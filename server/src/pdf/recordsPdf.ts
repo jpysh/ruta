@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { PrismaClient } from '@prisma/client';
 import { centreClock } from '../availability.js';
+import { inWords } from '../words.js';
 
 const DAY_MS = 86400000;
 const nice = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
@@ -33,7 +34,7 @@ export async function generateRecordsPdf(month: string, prisma: PrismaClient): P
   const w = doc.page.width - 2 * margin;
   const title = from.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   doc.font('Helvetica-Bold').fontSize(16).text(settings?.centre_name || 'Wellness Centre', x, margin, { width: w });
-  doc.font('Helvetica').fontSize(11).text(`Patient records, ${title} · ${stays.length} ${stays.length === 1 ? 'stay' : 'stays'}`, { width: w });
+  doc.font('Helvetica').fontSize(11).text(inWords(`Patient records, ${title} · ${stays.length} ${stays.length === 1 ? 'stay' : 'stays'}`), { width: w });
   doc.moveDown(0.8);
   if (!stays.length) doc.text('Nobody stayed this month.', { width: w });
 
@@ -48,8 +49,8 @@ export async function generateRecordsPdf(month: string, prisma: PrismaClient): P
     const missed = mine.length - given.length;
     const no = (s.discharge as { no?: string } | null)?.no;
     const lines = [
-      `Stay ${nice(s.start_date)} to ${nice(s.end_date)}${s.on_site === false ? ' · day patient' : ''}${p.country ? ` · ${p.country}` : ''}`,
-      no ? `Discharge summary No. ${no}` : 'No discharge summary',
+      `Stay ${nice(s.start_date)} to ${nice(s.end_date)}${s.on_site === false ? inWords(' · day patient') : ''}${p.country ? ` · ${p.country}` : ''}`,
+      no ? inWords(`Discharge summary No. ${no}`) : inWords('No discharge summary'),
       counts.size ? `Treatments: ${[...counts].map(([n, c]) => `${n} ×${c}`).join(', ')}` : 'No treatments given this month',
       visits.length ? `Consultations: ${visits.length}${doctors.length ? ` (${doctors.join(', ')})` : ''}` : '',
       missed ? `Cancelled or missed: ${missed}` : '',

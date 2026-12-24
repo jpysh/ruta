@@ -34,6 +34,7 @@ import { indiaHolidays } from './indiaHolidays.js';
 import { firstFreeRoom, guestRoomRefusal, guestRoomsFor, lockStays, moveRooms, nightsEnd, ownStayOverlap, roomOn, strangerRoommates } from './guestRooms.js';
 import { checkResidentRows, patientSchema, staySchema } from './residentImport.js';
 import { listIn, oneAtATime, passportIn, readable } from './readPicture.js';
+import { inWords } from './words.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
@@ -594,9 +595,9 @@ async function hasRecord(id: string, today: { gte: Date }) {
 app.delete('/patients/:id', async (req: Request, res: Response) => {
   const id = req.params.id;
   const patient = await prisma.patient.findUnique({ where: { id }, select: { created_at: true } });
-  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+  if (!patient) return res.status(404).json({ error: inWords('Patient not found') });
   if (Date.now() - patient.created_at.getTime() > 10 * 60_000 || await hasRecord(id, await fromToday())) {
-    return res.status(409).json({ error: 'This patient has a record now and cannot be removed.' });
+    return res.status(409).json({ error: inWords('This patient has a record now and cannot be removed.') });
   }
   await prisma.$transaction(async (tx) => {
     const prev = await tx.patient.findUnique({ where: { id } });
@@ -621,7 +622,7 @@ app.post('/patients/:id/remove', requireAdmin, async (req: Request, res: Respons
   const { check } = z.object({ check: z.boolean().optional() }).parse(req.body ?? {});
   const id = String(req.params.id);
   const patient = await prisma.patient.findUnique({ where: { id } });
-  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+  if (!patient) return res.status(404).json({ error: inWords('Patient not found') });
   const today = await fromToday();
   const [kept, ahead] = await Promise.all([
     hasRecord(id, today),
@@ -652,7 +653,7 @@ app.post('/patients/:id/remove', requireAdmin, async (req: Request, res: Respons
 app.post('/patients/:id/restore', requireAdmin, async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const { count } = await prisma.patient.updateMany({ where: { id, archived_at: { not: null } }, data: { archived_at: null } });
-  if (!count) return res.status(404).json({ error: 'No removed patient by that id' });
+  if (!count) return res.status(404).json({ error: inWords('No removed patient by that id') });
   res.status(204).end();
 });
 
@@ -666,7 +667,7 @@ app.get('/log', async (req: Request, res: Response) => {
 app.get('/patients/:id/day', async (req: Request, res: Response) => {
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date);
   const out = await residentDay(String(req.params.id), date, prisma);
-  if (!out) { res.status(404).json({ error: 'Patient not found' }); return; }
+  if (!out) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   res.json(out);
 });
 
@@ -873,7 +874,7 @@ app.put('/patients/:id/stays/:stayId', async (req: Request, res: Response) => {
     const overlap = await ownStayOverlap(tx, id, dates.start_date, dates.end_date, stay.id);
     if (overlap) return { refused: overlap };
     // A day patient sleeps at home (#1189): no guest room, so no bed taken without a check.
-    if (roomId && !stay.on_site && extras.guest_room_id) return { refused: { reason: 'NOT_ON_SITE', message: 'A day patient has no guest room. Mark them as staying here first.' } };
+    if (roomId && !stay.on_site && extras.guest_room_id) return { refused: { reason: 'NOT_ON_SITE', message: inWords('A day patient has no guest room. Mark them as staying here first.') } };
     if (roomId && stay.on_site) {
       const refused = await guestRoomRefusal(tx, roomId, checkFrom, dates.end_date, stay.id, extras.group_name === undefined ? stay.group_name : extras.group_name);
       if (refused) return { refused };
@@ -1743,7 +1744,7 @@ async function eventClashRefusal(next: EventRow, before: EventRow | null): Promi
   const shown = lines.slice(0, 5).join('; ');
   const more = lines.length > 5 ? `; and ${lines.length - 5} more` : '';
   return {
-    error: `This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`,
+    error: inWords(`This would double-book a therapist or a room: ${shown}${more}. Move those treatments first, or change the therapist, room or time.`),
     clashes: clashes.map((a) => ({ appointment_id: a.id, date: a.scheduled_date, start_time: a.start_time, staff_id: a.staff_id })),
   };
 }
@@ -2108,7 +2109,7 @@ app.get('/appointments/who', async (req: Request, res: Response) => {
 app.get('/appointments/options', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), patient_id: z.string().uuid(), therapy_id: z.string().uuid(), staff_id: z.string().uuid().optional(), at: z.string().regex(/^\d\d:\d\d$/).optional(), now: z.string().regex(/^\d\d:\d\d$/).optional() }).parse(req.query);
   const out = await bookingOptions(q.date, q.now ? Number(q.now.slice(0, 2)) * 60 + Number(q.now.slice(3)) : null, q, q.at, prisma);
-  if (!out) { res.status(404).json({ error: 'Patient or therapy not found' }); return; }
+  if (!out) { res.status(404).json({ error: inWords('Patient or therapy not found') }); return; }
   res.json(out);
 });
 
@@ -2126,7 +2127,7 @@ app.get('/patients/:id/next-week', async (req: Request, res: Response) => {
     start: z.string().max(600).regex(/^[0-9a-f-]{36}:\d{1,2}(,[0-9a-f-]{36}:\d{1,2}){0,11}$/).optional(), review: z.enum(['true', 'false']).default('true') }).parse(req.query);
   const start = q.start?.split(',').map((x) => x.split(':'));
   const plan = await planNextWeek(String(req.params.id), q.date, prisma, { days: q.days, review: q.review === 'true', only: start?.map((x) => x[0]), sessions: start && Object.fromEntries(start.map(([id, n]) => [id, Number(n)])) });
-  if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
+  if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const id = String(req.params.id);
   // Who prescribed it, for the sheet to offer: the doctor they last saw, else the only one there is (#1428).
   const today = centreClock((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata').date;
@@ -2155,7 +2156,7 @@ app.post('/patients/:id/next-week', async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const sessions = Object.fromEntries(b.lines.filter((l) => l.sessions).map((l) => [l.from_therapy_id, l.sessions!]));
   const plan = await planNextWeek(id, b.date, prisma, { only: b.lines.map((l) => l.from_therapy_id), swaps: Object.fromEntries(b.lines.map((l) => [l.from_therapy_id, l.therapy_id])), review: b.review, sessions, days: b.days });
-  if (!plan) { res.status(404).json({ error: 'Patient not found' }); return; }
+  if (!plan) { res.status(404).json({ error: inWords('Patient not found') }); return; }
   const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   // One line, never a day-by-day list (#1022): the team's reason when that is the cause, else one entry per therapy.
   const known = (therapy_id: string, date: string) => b.leave_out.some((x) => x.therapy_id === therapy_id && x.date === date);
@@ -2252,7 +2253,7 @@ app.post('/appointments/one', async (req: Request, res: Response) => {
   if (!therapy) { res.status(404).json({ error: 'Therapy not found' }); return; }
   const scheduled_date = new Date(`${b.date}T00:00:00.000Z`);
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: b.patient_id, start_date: { lte: scheduled_date }, end_date: { gte: scheduled_date } } });
-  if (!stay) { res.status(409).json({ reason: 'NOT_STAYING', ...(await notStaying(b.patient_id, scheduled_date, prisma)), message: 'This patient is not staying on that day.' }); return; }
+  if (!stay) { res.status(409).json({ reason: 'NOT_STAYING', ...(await notStaying(b.patient_id, scheduled_date, prisma)), message: inWords('This patient is not staying on that day.') }); return; }
   const candidate = { scheduled_date, start_time: b.start_time, duration_minutes: therapy.duration_minutes, staff_id: b.staff_id, co_staff_ids: b.co_staff_ids, room_id: b.room_id, patient_id: b.patient_id, therapy_id: b.therapy_id };
   const ctx = await loadDay(scheduled_date, prisma);
   const conflict = findConflict(candidate, ctx);

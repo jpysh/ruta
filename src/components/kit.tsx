@@ -3,6 +3,7 @@ import { Lock, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { API_BASE } from "@/lib/apiBase";
+import { inWords } from '@/lib/words';
 
 /**
  * The form kit (#283): every form is built from these parts, so a field has one
@@ -132,7 +133,7 @@ export const dayText = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`
 /** A date to copy into a government form: the year is part of it ("12 Mar 1984"). */
 export const dayYear = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** "1 room", "2 rooms": a count with its noun (#463). */
-export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, noun: string) => `${n} ${inWords(noun)}${n === 1 ? "" : "s"}`;
 
 /**
  * A date as a row reading "Wed 30 Sept ›" that opens the phone's own calendar.
@@ -529,11 +530,11 @@ export function WhoPicker<T extends { id: string; name: string; note?: string }>
   const row = (p: T) => <Row key={p.id} title={p.name} facts={p.note} trailing={chosen === p.id ? "✓" : undefined} onClick={() => onChoose(p)} />;
   if (ql) {
     const list = all.filter((p) => p.name.toLowerCase().includes(ql)).slice(0, 8);
-    if (!list.length && onAdd) return <ListGroup title="No one found"><Row title={`Add “${q.trim()}” as a new patient`} trailing="+" onClick={() => onAdd(q.trim())} /></ListGroup>;
+    if (!list.length && onAdd) return <ListGroup title="No one found"><Row title={inWords(`Add “${q.trim()}” as a new patient`)} trailing="+" onClick={() => onAdd(q.trim())} /></ListGroup>;
     return <ListGroup title="Matches">{list.length ? list.map(row) : <Empty text="No one found." />}</ListGroup>;
   }
   const shown = groups.filter((g) => g.list.length);
-  return <div>{shown.length ? shown.map((g) => <ListGroup key={g.title} title={g.title} count={g.list.length}>{g.list.map(row)}</ListGroup>) : <><Empty text="No one is staying on this day." />{onAdd ? <ListGroup><Row title="Add a new patient" trailing="+" onClick={() => onAdd("")} /></ListGroup> : null}</>}</div>;
+  return <div>{shown.length ? shown.map((g) => <ListGroup key={g.title} title={g.title} count={g.list.length}>{g.list.map(row)}</ListGroup>) : <><Empty text="No one is staying on this day." />{onAdd ? <ListGroup><Row title={inWords("Add a new patient")} trailing="+" onClick={() => onAdd("")} /></ListGroup> : null}</>}</div>;
 }
 
 /** The field at the bottom of a sheet, above the keyboard: the same box as Search in the bar. */

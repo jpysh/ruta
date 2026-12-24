@@ -1,4 +1,4 @@
-import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet } from './kind.js';
+import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet, AYURVEDA_WORDS } from './kind.js';
 
 /**
  * The standard therapy library (#219): what a residential Ayurveda centre
@@ -269,4 +269,4 @@ const classes: StarterClass[] = [
   { name: 'Temple Havan Ritual', start: '08:30', end: '09:30', days: ['monday'] },
 ];
 
-export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, facts: { own_treatments: true, doctor_sees_guests: true } };
+export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, facts: { own_treatments: true, doctor_sees_guests: true }, words: AYURVEDA_WORDS };

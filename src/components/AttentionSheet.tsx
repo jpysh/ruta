@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { InboxSheet, saveError, dayText, ItemRow, ListGroup, Row, Btn, undoBatch, toastUndo } from "@/components/kit";
 import type { Fixed } from "@/components/NewDay";
 import { fixAction, needCount, type AttentionItem } from "@/lib/attention";
+import { inWords } from '@/lib/words';
 
 export type Fix = {
   label: string;
@@ -297,7 +298,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
           {teamInfo.filter((i) => i.rule !== "on_leave").map((i) => <Row key={i.id} title={i.what} />)}
         </ListGroup> : null,
       }, {
-        name: "Patients", count: needCount(patientAll),
+        name: inWords("Patients"), count: needCount(patientAll),
         body: patientRows.length + planRows.length + patientInfo.length + groups.length ? <ListGroup>{planRows.map((i) => (
           <Row key={i.id} title={i.who} facts={i.what} trailing={i.action === "week" ? "Plan next week ›" : "Open card ›"} onClick={() => onItem(i)} />
         ))}{groups.map((g) => {

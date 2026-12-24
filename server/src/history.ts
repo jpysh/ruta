@@ -5,6 +5,7 @@
  * therapist not in) and 'dayfix' (Verify's plan) batches that list it.
  */
 import type { PrismaClient } from '@prisma/client';
+import { inWords } from './words.js';
 
 export type Entry = { at: string; who: 'you' | 'the app'; text: string };
 
@@ -37,7 +38,7 @@ export async function historyOf(appointmentId: string, prisma: PrismaClient): Pr
     }
     const writes = (((r.old_value || {}) as { writes?: { appointment_id: string; before: Snapshot; after: Snapshot }[] }).writes || [])
       .filter((w) => w.appointment_id === appointmentId);
-    const why = r.action === 'replan' ? ` (${((r.new_value || {}) as { staff_name?: string }).staff_name || 'a therapist'} not in)` : " (Verify's plan)";
+    const why = r.action === 'replan' ? ` (${((r.new_value || {}) as { staff_name?: string }).staff_name || inWords('a therapist')} not in)` : " (Verify's plan)";
     for (const w of writes) for (const text of describe(w.before || {}, w.after || {})) entries.push({ at, who: 'the app', text: text + why });
   }
   entries.push({ at: appt.created_at.toISOString(), who: appt.assignment_type === 'auto' ? 'the app' : 'you', text: `Booked: session ${appt.session_number} of ${appt.total_sessions}` });
@@ -69,8 +70,8 @@ export function describer(staff: Named, rooms: Named, therapies: Named) {
       const now = team(after, after.staff_id !== undefined ? after.staff_id : before.staff_id);
       const same = was.length === now.length && was.every((id) => now.includes(id));
       const names = (ids: string[]) => ids.map((id) => nameIn(staff, id)).join(' and ');
-      if (was.length < 2 && now.length < 2) { if (after.staff_id !== undefined && after.staff_id !== before.staff_id) out.push(`Therapist changed from ${nameIn(staff, before.staff_id)} to ${nameIn(staff, after.staff_id)}`); }
-      else if (!same) out.push(`Therapists changed from ${names(was)} to ${names(now)}`);
+      if (was.length < 2 && now.length < 2) { if (after.staff_id !== undefined && after.staff_id !== before.staff_id) out.push(inWords(`Therapist changed from ${nameIn(staff, before.staff_id)} to ${nameIn(staff, after.staff_id)}`)); }
+      else if (!same) out.push(inWords(`Therapists changed from ${names(was)} to ${names(now)}`));
     }
     if (after.room_id !== undefined && after.room_id !== before.room_id) out.push(`Room changed from ${nameIn(rooms, before.room_id)} to ${nameIn(rooms, after.room_id)}`);
     if (after.therapy_id !== undefined && after.therapy_id !== before.therapy_id) out.push(`Treatment changed from ${nameIn(therapies, before.therapy_id)} to ${nameIn(therapies, after.therapy_id)}`);

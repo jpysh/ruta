@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { Area, ChangeLine, Dropdown, LineDate, Text, dayText, noteText, Btn } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 export type Med = { name: string; dose: string; timing: string; from: string; days: string };
 export type DischargeDraft = { meds_stay: Med[]; meds_home: Med[]; no: string; final: boolean; [k: string]: unknown };
@@ -16,10 +17,10 @@ export type DischargeView = {
 const LINES: [string, string, string?][][] = [
   [["admitted_time", "Arrived at", "09:00"], ["discharged_time", "Leaves at", "11:00"], ["registration_no", "Registration no."]],
   [["address", "Address"], ["country", "Country"], ["passport", "Passport no."]],
-  [["weight", "Weight"], ["bp", "BP"], ["bowel", "Bowel"], ["appetite", "Appetite"], ["sleep", "Sleep"], ["menstrual", "Menstrual cycle"], ["dosha", "Doshic dominance"], ["discharge_type", "Type of discharge"]],
+  [["weight", "Weight"], ["bp", "BP"], ["bowel", "Bowel"], ["appetite", "Appetite"], ["sleep", "Sleep"], ["menstrual", "Menstrual cycle"], ["dosha", "Doshic dominance"], ["discharge_type", inWords("Type of discharge")]],
   [["payment_amount", "Total payment"], ["payment_mode", "Mode"], ["payment_date", "Date of payment"]],
 ];
-const PARAS: [string, string][] = [["condition", "Condition at discharge"], ["diagnosis", "Final diagnosis"], ["reason", "Reason for admission"], ["investigations", "Investigations"]];
+const PARAS: [string, string][] = [["condition", inWords("Condition at discharge")], ["diagnosis", "Final diagnosis"], ["reason", "Reason for admission"], ["investigations", "Investigations"]];
 const AFTER: [string, string][] = [["instructions", "Special instructions"], ["follow_up", "Follow-up"], ["urgent_when", "When to obtain urgent care"], ["urgent_how", "How to obtain urgent care"]];
 const blank = (): Med => ({ name: "", dose: "", timing: "", from: "", days: "" });
 

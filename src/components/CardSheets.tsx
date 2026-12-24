@@ -12,6 +12,7 @@ import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 import {
   Area, BottomSheet, ChangeLine, Consequence, Empty, Foot, Group, ListGroup, Loading, LineDate, LineSelect, Picker, QuickDates, Row, Seg, Switch, SwitchRow, Text, TextRow, Timeline, TimeList, timesBetween,
   dayText, datePair, DateRow, noteText, money, NightChips, toastUndo, Btn, saveError, undoWrite, EXAMPLE_PRICE, ownNote } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 const DAY_MS = 86400000;
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -112,7 +113,7 @@ export function DietSheet({ patient, today, onClose, onChanged, onDayMeals }: { 
         <Timeline items={line.entries.map((e) => {
           return {
             key: e.id || "gap", from: dayText(e.from), title: e.name,
-            note: e.id ? [e.changed_for_patient ? "Changed for this patient" : "", e.patients > 1 ? `Used by ${e.patients} patients` : ""].filter(Boolean).join(" · ") : "Choose a plan below",
+            note: e.id ? [e.changed_for_patient ? inWords("Changed for this patient") : "", e.patients > 1 ? inWords(`Used by ${e.patients} patients`) : ""].filter(Boolean).join(" · ") : "Choose a plan below",
           };
         })} />
         {line.course ? <>
@@ -201,7 +202,7 @@ export function PlanEditor({ plan, patient, segmentId = "", onClose, onSaved }: 
         ))}
         {!patient ? (
           // Day 1 is the day a patient starts the plan; a meal a day leaves empty comes from the plan's own (#1082).
-          <Group label="Day by day (optional)" note="For a plan that changes each day. A meal left empty is the plan's own; after the last day the patient moves to the everyday plan.">
+          <Group label="Day by day (optional)" note={inWords("For a plan that changes each day. A meal left empty is the plan's own; after the last day the patient moves to the everyday plan.")}>
             <div className="grid gap-6">
               {steps.map((d, i) => (
                 <div key={i} className="grid gap-4">
@@ -432,7 +433,7 @@ export function StaySheet({ patient, target, today, now, cover, onClose, onSaved
   const timeChanged = leaveAt !== (target.leaving_time ?? null) || arriveAt !== (target.arriving_time ?? null);
   const changed = start !== target.start || end !== target.end || timeChanged;
   const lines = [
-    missed ? (late === "cancel" ? `${plural(missed, "treatment")} before ${dayText(start)} ${missed === 1 ? "is" : "are"} cancelled, "arrived late"; the leaving day stays.` : `Every treatment moves ${plural(Math.round((Date.parse(start) - Date.parse(target.start)) / DAY_MS), "day")} later with the same therapist, room and time; where one clashes, the day's check offers the fix.`) : "",
+    missed ? (late === "cancel" ? `${plural(missed, "treatment")} before ${dayText(start)} ${missed === 1 ? "is" : "are"} cancelled, "arrived late"; the leaving day stays.` : inWords(`Every treatment moves ${plural(Math.round((Date.parse(start) - Date.parse(target.start)) / DAY_MS), "day")} later with the same therapist, room and time; where one clashes, the day's check offers the fix.`)) : "",
     delta < 0 ? `${plural(-delta, "day")} shorter.${cancels ? ` ${plural(cancels, "treatment")} after ${dayText(end)} will be marked cancelled (stay shortened) and stay in the record.` : ""} ${end < target.end ? `Meals stop that day.${target.accommodation?.room ? ` ${target.accommodation.room.name} is free from ${dayText(end)}.` : ""}` : `Meals start on ${dayText(start)}.`}` : "",
     delta > 0 ? `${plural(delta, "day")} longer. Meals carry on to ${dayText(end)}.` : "",
     changed && target.accommodation ? `Accommodation: ${plural(between(start, end), "night")}, ${money(between(start, end) * target.accommodation.price_per_day)}.` : "",
@@ -598,7 +599,7 @@ export function DischargeSheet({ patient, stay, onClose, openField, write, print
   if (!patient || !stay?.discharge) return null;
   const { done, total, missing } = stay.discharge;
   return (
-    <BottomSheet open onOpenChange={(o) => { if (!o) onClose(); }} title={`Discharge summary · ${first(patient.name)}`} note={`${done} of ${total} ready. It prints either way.`}
+    <BottomSheet open onOpenChange={(o) => { if (!o) onClose(); }} title={inWords(`Discharge summary · ${first(patient.name)}`)} note={`${done} of ${total} ready. It prints either way.`}
       foot={<div className="grid gap-1"><Btn kind="primary" onClick={print}>Print summary</Btn><p className={`text-center ${noteText}`}>Missing items print as blank lines to fill in by hand.</p></div>}>
       {missing.length ? (
         <ListGroup title="Still missing" count={missing.length}>

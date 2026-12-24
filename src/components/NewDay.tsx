@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { waHref } from "@/components/ShareLink";
 import { BottomSheet, Btn, dayText, ListGroup, Row } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 type Tell = {
   people: { id: string; name: string; phone: string | null; token: string; dates: string[] }[];
@@ -31,14 +32,14 @@ export function useNewDay() {
   const href = (p: Tell["people"][number]) => waHref(p.phone, `${p.name.split(" ")[0]}, your day has changed (${p.dates.map(dayText).join(", ")}). Your new day: ${window.location.origin}/l/${p.token}?date=${p.dates[0]}`);
   const undo = shown?.undo;
   const sheet = (
-    <BottomSheet open={!!shown} onOpenChange={(o) => { if (!o) setShown(null); }} title={shown?.people.length ? "Send the new day" : "Still without a therapist"}
+    <BottomSheet open={!!shown} onOpenChange={(o) => { if (!o) setShown(null); }} title={shown?.people.length ? "Send the new day" : inWords("Still without a therapist")}
       foot={<Btn onClick={() => setShown(null)}>Done</Btn>}>
       {shown ? <>
         <div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-primary">
           <span>✓ {shown.text}</span>
           {undo ? <Btn kind="quiet" inline onClick={() => { setShown(null); return undo(); }}>Undo</Btn> : null}
         </div>
-        {shown.uncovered.length ? <ListGroup title="Still without a therapist" count={shown.uncovered.length}>
+        {shown.uncovered.length ? <ListGroup title={inWords("Still without a therapist")} count={shown.uncovered.length}>
           {shown.uncovered.map((u, i) => <Row key={i} title={[u.start_time, u.who].filter(Boolean).join(" · ")} facts={`${dayText(u.date)} · ${u.why}`} />)}
         </ListGroup> : null}
         {shown.people.length ? <ListGroup title="Their day changed" count={shown.people.length}>

@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 import type { PrismaClient } from '@prisma/client';
 import { dischargeOf, letterheadOf, type DischargeView, type Letterhead, type Med } from '../discharge.js';
+import { inWords } from '../words.js';
 
 /**
  * The discharge summary on A4, at most two pages: letterhead, the facts grid,
@@ -48,7 +49,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   }
   doc.y = Math.max(doc.y, M + 60) + 6;
   doc.moveTo(M, doc.y).lineTo(M + W, doc.y).lineWidth(1).strokeColor('#1d4d33').stroke();
-  doc.moveDown(0.5).font('Helvetica-Bold').fontSize(13).fillColor('#000').text('Discharge Summary', M, doc.y, { width: W, align: 'center' });
+  doc.moveDown(0.5).font('Helvetica-Bold').fontSize(13).fillColor('#000').text(inWords('Discharge Summary'), M, doc.y, { width: W, align: 'center' });
   doc.moveDown(0.4);
 
   // The facts grid: three label/value pairs a row.
@@ -77,14 +78,14 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   };
   const when = (ymd: string, t: string) => `${nice(ymd)}${t ? `, ${t}` : ''}`;
   grid([
-    [['Discharge no.', d.no], ['Registration no.', d.registration_no], ['Duration', `${v.days} days`]],
+    [[inWords('Discharge no.'), d.no], ['Registration no.', d.registration_no], ['Duration', `${v.days} days`]],
     [['Name', v.name], ['Age / gender', `${v.age ?? '—'} / ${v.gender}`], ['Admitted', when(v.from, d.admitted_time)]],
-    [['Mobile', v.phone || ''], ['Email', v.email || ''], ['Discharged', when(v.to, d.discharged_time)]],
+    [['Mobile', v.phone || ''], ['Email', v.email || ''], [inWords('Discharged'), when(v.to, d.discharged_time)]],
     [['Address', d.address], ['Country', d.country], ['Passport no.', d.passport]],
     ...(d.payment_amount ? [[['Total payment', d.payment_amount], ['Mode', d.payment_mode], ['Date of payment', /^\d{4}-\d\d-\d\d$/.test(d.payment_date || '') ? nice(d.payment_date) : d.payment_date]] as [string, string][]] : []),
     [['Weight', d.weight], ['Blood pressure', d.bp], ['Bowel', d.bowel]],
     [['Appetite', d.appetite], ['Sleep', d.sleep], ['Menstrual cycle', d.menstrual]],
-    [...(v.dosha ? [['Doshic dominance', d.dosha] as [string, string]] : []), ['Type of discharge', d.discharge_type], ['Doctor', v.doctor?.name || '']],
+    [...(v.dosha ? [['Doshic dominance', d.dosha] as [string, string]] : []), [inWords('Type of discharge'), d.discharge_type], ['Doctor', v.doctor?.name || '']],
   ]);
   doc.moveDown(0.6);
 
@@ -100,7 +101,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
     }
     doc.moveDown(0.5);
   };
-  section('Condition at discharge', d.condition, true);
+  section(inWords('Condition at discharge'), d.condition, true);
   section('Final diagnosis', d.diagnosis, true);
   section('Reason for admission', d.reason);
 
@@ -148,7 +149,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
     section(title, lines.join('\n'));
   };
   meds('Medication during stay', d.meds_stay);
-  meds(`Advised medicines at discharge${d.meds_home_for ? `, for ${d.meds_home_for}` : ''}`, d.meds_home);
+  meds(inWords(`Advised medicines at discharge${d.meds_home_for ? `, for ${d.meds_home_for}` : ''}`), d.meds_home);
   section('Special instructions', d.instructions);
   section('Follow-up', [d.follow_up_date ? `On ${nice(d.follow_up_date)}.` : '', d.follow_up].filter(Boolean).join(' '), true);
   section('When to obtain urgent care', d.urgent_when);
@@ -159,7 +160,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   const y = doc.y + 10;
   const [date, time] = d.signed_at.split(' ');
   const signed = `Date: ${nice(date)}${time ? `   Time: ${time}` : ''}`;
-  doc.font('Helvetica-Bold').fontSize(9).fillColor('#000').text('Signature of the patient', M, y + 48);
+  doc.font('Helvetica-Bold').fontSize(9).fillColor('#000').text(inWords('Signature of the patient'), M, y + 48);
   doc.font('Helvetica').fontSize(8).text(signed, M, y + 60);
   const rx = M + W - 200;
   image(doc, v.doctor?.signature, rx, y, { fit: [140, 44] });
@@ -189,5 +190,5 @@ export async function renderDischarge(stayId: string, prisma: PrismaClient) {
   if (!v) return null;
   const s = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   const pdf = await generateDischargePdf(v, { name: s?.centre_name || 'Wellness Centre', address: s?.address ?? null, logo: s?.logo ?? null }, letterheadOf(s?.letterhead));
-  return { pdf, filename: `${v.name} - discharge summary.pdf` };
+  return { pdf, filename: inWords(`${v.name} - discharge summary.pdf`) };
 }

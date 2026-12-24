@@ -8,6 +8,7 @@
  */
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, roomEventBusy, staffEventBusy, teamOf, toMinutes, type EventRow, NO_TREATMENTS } from './availability.js';
+import { inWords } from './words.js';
 
 export type Conflict = { reason: string; message: string; details?: Record<string, unknown> };
 
@@ -82,7 +83,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
   // room, and cannot be anywhere else.
   const team = teamOf(c);
   for (const staffId of team) {
-    const name = ctx.staff.find((s) => s.id === staffId)?.name || 'That therapist';
+    const name = ctx.staff.find((s) => s.id === staffId)?.name || inWords('That therapist');
 
     const clash = others.find((a) => teamOf(a).includes(staffId) && hits(a));
     if (clash) {
@@ -142,7 +143,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
   }
   const patientOff = offOnDay(ctx.timeOff, 'patient', c.patient_id, ctx.day).find((b) => overlaps(b.s, b.e, start, end));
   if (patientOff && !(patientOff.label === NO_TREATMENTS && therapy?.is_consultation)) {
-    return { reason: 'PATIENT_OFF', message: `${patient?.name || 'The patient'} has no treatments ${whenOff(patientOff)} (${patientOff.label}).`, details: { patient_id: c.patient_id } };
+    return { reason: 'PATIENT_OFF', message: `${patient?.name || inWords('The patient')} has no treatments ${whenOff(patientOff)} (${patientOff.label}).`, details: { patient_id: c.patient_id } };
   }
 
   // A therapy that needs a therapist of the resident's own gender, where the
@@ -153,7 +154,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
     if (s) {
       return {
         reason: 'GENDER_MISMATCH',
-        message: `${therapy.name} is given by therapists of the patient's own gender, and ${s.name} is not.`,
+        message: inWords(`${therapy.name} is given by therapists of the patient's own gender, and ${s.name} is not.`),
         details: { staff_id: s.id },
       };
     }
@@ -165,7 +166,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
   if (team.length > 0 && team.length < needed) {
     return {
       reason: 'STAFF_SHORT',
-      message: `${therapy!.name} needs ${needed} therapists together${therapy!.requires_gender_match && patient && ctx.settings?.enforce_gender_match !== false ? ` (${patient.gender === 'female' ? 'women' : patient.gender === 'male' ? 'men' : `of ${patient.name.split(' ')[0]}'s gender`})` : ''}, and only ${ctx.staff.filter((x) => team.includes(x.id)).map((x) => x.name).join(' and ') || team.length} ${team.length === 1 ? 'is' : 'are'} on it. Choose another therapist as well.`,
+      message: inWords(`${therapy!.name} needs ${needed} therapists together${therapy!.requires_gender_match && patient && ctx.settings?.enforce_gender_match !== false ? ` (${patient.gender === 'female' ? 'women' : patient.gender === 'male' ? 'men' : `of ${patient.name.split(' ')[0]}'s gender`})` : ''}, and only ${ctx.staff.filter((x) => team.includes(x.id)).map((x) => x.name).join(' and ') || team.length} ${team.length === 1 ? 'is' : 'are'} on it. Choose another therapist as well.`),
       details: { needed, has: team.length },
     };
   }
@@ -186,7 +187,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
 
   const patientClash = others.find((a) => a.patient_id === c.patient_id && hits(a));
   if (patientClash) {
-    return { reason: 'PATIENT_BUSY', message: `This patient already has a treatment at ${patientClash.start_time}.`, details: { start_time: patientClash.start_time } };
+    return { reason: 'PATIENT_BUSY', message: inWords(`This patient already has a treatment at ${patientClash.start_time}.`), details: { start_time: patientClash.start_time } };
   }
 
   return null;
@@ -353,5 +354,5 @@ export function fullFrom(ctx: DayContext): { from: string; why: string } | null 
   const from = last < 0 ? Math.floor(open / 60) * 60 : Math.ceil((last + 1) / 60) * 60;
   // A last hour that is taken is an ordinary day, not a full one.
   if (from + 120 > close) return null;
-  return { from: `${String(from / 60).padStart(2, '0')}:00`, why: working.length ? 'no therapist has a free hour' : 'no therapist is in' };
+  return { from: `${String(from / 60).padStart(2, '0')}:00`, why: working.length ? inWords('no therapist has a free hour') : inWords('no therapist is in') };
 }

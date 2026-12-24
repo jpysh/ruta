@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { API_BASE } from "@/lib/apiBase";
 import type { CardAppt } from "@/components/TreatmentCard";
 import { Empty, ListGroup, Loading, Row, SectionHead, dayText, Seg, chip, say } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 export type Hit = CardAppt & { date: string; patient_name: string; therapy_name: string; room_name: string | null; staff_names: string[] };
 type Scope = "upcoming" | "past" | "all";
@@ -82,7 +83,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
         <div className="flex flex-wrap gap-1.5">{list.map((x) => <button key={x} type="button" className={chip} onClick={() => setQuery(x)}>{x}</button>)}</div>
       </>
     ) : null;
-    return <div>{chips("Recent", readRecent())}{chips("Patients", residents.slice(0, 6))}{chips("Therapists", therapists)}</div>;
+    return <div>{chips("Recent", readRecent())}{chips(inWords("Patients"), residents.slice(0, 6))}{chips(inWords("Therapists"), therapists)}</div>;
   }
 
   const isPast = (h: Hit) => h.date < today || (h.date === today && toM(h.start_time) + h.duration_minutes <= nowMinutes);
@@ -103,7 +104,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
   return (
     <div>
       {onOpenPatient && people.length ? (
-        <ListGroup title="Patients" count={Math.min(people.length, 5)}>
+        <ListGroup title={inWords("Patients")} count={Math.min(people.length, 5)}>
           {people.slice(0, 5).map((p) => (
             <Row key={p.id} onClick={() => { remember(q); onOpenPatient(p.id); }} title={marked(p.name, q)} facts={stayLine(p)} />
           ))}
@@ -126,7 +127,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
               return (
                 <Row key={h.id} onClick={() => { remember(q); onOpen(h); }}
                   title={<span className={p ? "font-medium text-muted-foreground" : ""}>{h.status === "no_show" ? <s>{marked(h.patient_name, q)}</s> : marked(h.patient_name, q)}</span>}
-                  facts={<>{marked(say(h.therapy_name), q)} · {others.length ? <>with {others.map((n, i) => <span key={i}>{i ? " & " : ""}{marked(n, q)}</span>)}</> : "no therapist"} · {marked(h.room_name || "No room", q)}</>}
+                  facts={<>{marked(say(h.therapy_name), q)} · {others.length ? <>with {others.map((n, i) => <span key={i}>{i ? " & " : ""}{marked(n, q)}</span>)}</> : inWords("no therapist")} · {marked(h.room_name || "No room", q)}</>}
                   trailing={<span className="tabular-nums">{h.start_time}<small className="block text-sm">{hm(toM(h.start_time) + h.duration_minutes)}</small></span>} />
               );
             })}

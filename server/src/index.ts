@@ -9,6 +9,7 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { app } from './server.js';
 import { prisma } from './server.js';
+import { setWords } from './words.js';
 import { authRouter, requireAuth, warnIfDefaultAdminUnchanged, loadJwtSecret } from './auth.js';
 import { settingsRouter, publicSettingsRouter, resetDemo } from './settings.js';
 import { DEMO, demoGuard, scheduleDemoResets } from './demo.js';
@@ -156,6 +157,11 @@ expressApp.post('/api/auth/login', (req: Request, res: Response, next: NextFunct
       else e.count += 1;
     }
   });
+  next();
+});
+// The centre's words, read once per request so every message and sheet uses them.
+expressApp.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+  setWords(await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { word_patient: true, word_therapist: true, word_leaving: true } }));
   next();
 });
 expressApp.use('/api/auth', authRouter);

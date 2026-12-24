@@ -13,6 +13,7 @@ import { WeekStrip } from "@/components/BottomBar";
 import { Btn, DateRow, datePair, Empty, LinkRow, ListGroup, Loading, Row, SectionHead, Seg, WeekBars, dayText, money, noteText, type WeekBar } from "@/components/kit";
 import { AddGuestRooms, ManageGuestRooms } from "@/components/GuestRoomManage";
 import type { GuestRoomNight } from "@/components/CardSheets";
+import { inWords } from '@/lib/words';
 
 type Guest = { stay_id: string; patient_id: string; name: string; start_date: string; end_date: string; from_room?: string | null; to_room?: string | null; leaving_time?: string | null };
 type Room = GuestRoomNight & { guests: Guest[] };
@@ -78,7 +79,7 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
   if (night && !night.length) return (
     <div>
       <PageHead title="Guest rooms" />
-      <Empty text="No guest rooms yet. Add the rooms patients sleep in, and every stay can have one." action={<Btn kind="primary" inline onClick={() => setAdding(true)}>Add guest rooms</Btn>} />
+      <Empty text={inWords("No guest rooms yet. Add the rooms patients sleep in, and every stay can have one.")} action={<Btn kind="primary" inline onClick={() => setAdding(true)}>Add guest rooms</Btn>} />
       {sheets}
     </div>
   );
@@ -99,7 +100,7 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
           </div>
           {range === null ? <Loading rows={3} /> : range.some((r) => r.free) ? byType(range.filter((r) => r.free)).map(([type, rooms]) => (
             <ListGroup key={type} title={`${type}${rooms[0].price_per_day ? ` · ${money(rooms[0].price_per_day)} a night` : ""}`} count={`${rooms.length} free`}>
-              {rooms.map((r) => <Row key={r.id} title={r.name} facts={r.beds > 1 ? `${r.beds} beds` : undefined} trailing="Add a patient ›" onClick={() => newPatient({ arriving: from, leaving: to, room: r.id })} />)}
+              {rooms.map((r) => <Row key={r.id} title={r.name} facts={r.beds > 1 ? `${r.beds} beds` : undefined} trailing={inWords("Add a patient ›")} onClick={() => newPatient({ arriving: from, leaving: to, room: r.id })} />)}
             </ListGroup>
           )) : <Empty text="Every guest room is taken on at least one of those nights. Try other dates." />}
         </div>

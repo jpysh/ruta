@@ -26,6 +26,7 @@ import { fetchJsonWithTimeout, API_TOKEN, type ApiAppointment, type ApiProgramEv
 import PageHead, { BackContext } from "@/components/PageHead";
 import { BottomSheet } from "@/components/BottomBar";
 import { Consequence, Strip, dayText, ListGroup, Row, SheetFoot, saveError, setCurrency, undoBatch } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 /** Builds the schedule's time rows from the centre's opening hours. */
 const buildTimeSlots = (openingTime: string, closingTime: string, slotMinutes: number) => {
@@ -553,10 +554,10 @@ const AdminDashboard = () => {
   const guard = (adds: string, what: string, run: () => void) => ({ adds, run: () => { if (readOnly) { toast(`The free trial has ended, so nothing new can be ${what}. Nothing is deleted.`, { duration: 10000, action: { label: "Choose a plan", onClick: () => { setSettingsSheet('help'); go('settings'); } } }); return; } run(); } });
   const dietScreen = useDietScreen({ active: activeTab === 'diet' });
   const plusFor = activeTab === 'schedule' ? guard('Book a treatment', 'booked', scheduleScreen.openBook)
-    : activeTab === 'patients' ? guard('New patient', 'added', patientsScreen.openAdd)
+    : activeTab === 'patients' ? guard(inWords('New patient'), 'added', patientsScreen.openAdd)
     : activeTab === 'timeoff' ? guard('Mark not available', 'added', () => timeOffScreen.openAdd())
     : activeTab === 'diet' ? guard('New diet plan', 'added', dietScreen.openAdd)
-    : activeTab === 'team' ? guard('Add a therapist or doctor', 'added', () => staffScreen.openAdd())
+    : activeTab === 'team' ? guard(inWords('Add a therapist or doctor'), 'added', () => staffScreen.openAdd())
     : activeTab === 'rooms' ? guard('Add a room', 'added', roomsScreen.openAdd)
     : activeTab === 'guestrooms' ? guard('Add guest rooms', 'added', () => setAddingRooms(true))
     : activeTab === 'therapies' ? guard('Add therapy', 'added', therapiesScreen.openAdd)
@@ -601,7 +602,7 @@ const AdminDashboard = () => {
             {/* The checklist is the screen until the centre can book (#972): no date bar over an empty day. It stays until the first treatment is booked, and the example centre has Make it mine instead. */}
             {(() => {
               // Where guests have no treatments of their own (#1453), a patient is the only first step.
-              const steps = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", "Add your therapists", staff.filter((s) => s.role !== "doctor").length], ["patients", "Add your first patient", patients.length]] as const;
+              const steps = [["therapies", "Add your therapies", therapies.length], ["rooms", "Add your rooms", roomsList.length], ["staff", inWords("Add your therapists"), staff.filter((s) => s.role !== "doctor").length], ["patients", inWords("Add your first patient"), patients.length]] as const;
               const basics = steps.filter(([tab]) => treats || tab === "patients");
               const ready = basics.every(([, , n]) => n > 0);
               const booked = Object.values(appointmentsByDate).some((l) => l.length > 0);
@@ -703,8 +704,8 @@ const AdminDashboard = () => {
         search={['team', 'rooms', 'therapies', 'events'].includes(activeTab)
           ? { query: listQuery, setQuery: setListQuery, on: listSearching, setOn: setListSearching, placeholder: activeTab === 'team' ? 'Search staff' : `Search ${activeTab}`, label: `Search ${activeTab === 'team' ? 'staff' : activeTab}`, start: () => setListSearching(true) }
           : activeTab === 'patients'
-          ? { query: patientsScreen.query, setQuery: patientsScreen.setQuery, on: patientsScreen.searching, setOn: patientsScreen.setSearching, placeholder: 'Search patients', label: 'Search patients', start: () => patientsScreen.setSearching(true) }
-          : { query: scheduleScreen.query, setQuery: scheduleScreen.setQuery, on: scheduleScreen.searching, setOn: scheduleScreen.setSearching, placeholder: 'Name, therapy or room', label: 'Search', hint: 'Patients, therapists, treatments, any day', start: () => { go('schedule'); scheduleScreen.setSearching(true); } }}
+          ? { query: patientsScreen.query, setQuery: patientsScreen.setQuery, on: patientsScreen.searching, setOn: patientsScreen.setSearching, placeholder: inWords('Search patients'), label: inWords('Search patients'), start: () => patientsScreen.setSearching(true) }
+          : { query: scheduleScreen.query, setQuery: scheduleScreen.setQuery, on: scheduleScreen.searching, setOn: scheduleScreen.setSearching, placeholder: 'Name, therapy or room', label: 'Search', hint: inWords('Patients, therapists, treatments, any day'), start: () => { go('schedule'); scheduleScreen.setSearching(true); } }}
         // A patient with nothing booked is a rest day, not a note (#144).
         attention={{
           fix: dayCheck.problems.filter((p) => p.problem_class === 'blocking' || (p.urgent && !dismissed.includes(p.id))).length + tomorrowFix + needCount(attention.items),
@@ -779,7 +780,7 @@ const AdminDashboard = () => {
         foot={<SheetFoot save={executeDelete} label={confirmDelete?.kind === 'staff' && confirmDelete.counts?.appointments ? `Hand their ${confirmDelete.counts.appointments} treatment${confirmDelete.counts.appointments === 1 ? '' : 's'} to others first` : 'Delete'} tone="destructive" />}>
         {confirmDelete?.kind === 'staff' && confirmDelete.counts ? (
           <Consequence>{[
-            confirmDelete.counts.appointments ? `Their ${confirmDelete.counts.appointments} coming treatment${confirmDelete.counts.appointments === 1 ? ' goes' : 's go'} to other therapists, then they are deleted. Any nobody can take wait under What needs you.` : '',
+            confirmDelete.counts.appointments ? inWords(`Their ${confirmDelete.counts.appointments} coming treatment${confirmDelete.counts.appointments === 1 ? ' goes' : 's go'} to other therapists, then they are deleted. Any nobody can take wait under What needs you.`) : '',
             confirmDelete.counts.done ? `${confirmDelete.counts.done} already done stay on the records.` : '',
             confirmDelete.counts.timeoff ? `${confirmDelete.counts.timeoff} leave entr${confirmDelete.counts.timeoff === 1 ? 'y' : 'ies'} will go too.` : '',
           ].filter(Boolean).join(' ') || 'Nothing else depends on them.'}</Consequence>
@@ -792,7 +793,7 @@ const AdminDashboard = () => {
           ].filter(Boolean).join(' ') || 'Nothing else depends on it.'}</Consequence>
         ) : null}
       </BottomSheet>
-      <BottomSheet open={!!handed} onOpenChange={(open) => !open && setHanded(null)} title={handed ? `${handed.left.length} treatment${handed.left.length === 1 ? '' : 's'} still need a therapist` : ''}
+      <BottomSheet open={!!handed} onOpenChange={(open) => !open && setHanded(null)} title={handed ? inWords(`${handed.left.length} treatment${handed.left.length === 1 ? '' : 's'} still need a therapist`) : ''}
         note={handed ? `${handed.moved} went to others. These wait under What needs you.` : undefined}
         foot={<SheetFoot save={() => setHanded(null)} label="Done" />}>
         <ListGroup>{handed?.left.map((l, i) => <Row key={i} title={l.patient_name} facts={`${dayText(l.date)} · ${l.start_time} · ${l.therapy_name}`} />)}</ListGroup>
