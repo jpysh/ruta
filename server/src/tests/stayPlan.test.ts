@@ -22,6 +22,7 @@ const upTo = (n: number) => Array.from({ length: n }, (_, i) => day(i + 1));
 async function tidy(prisma: PrismaClient) {
   const patients = (await prisma.patient.findMany({ where: { name: { startsWith: TAG } }, select: { id: true } })).map((p) => p.id);
   await prisma.appointment.deleteMany({ where: { patient_id: { in: patients } } });
+  await prisma.auditLog.deleteMany({ where: { action: 'round', entity_id: { in: patients } } });
   await prisma.dietPlanSegment.deleteMany({ where: { patient_id: { in: patients } } });
   await prisma.patientStay.deleteMany({ where: { patient_id: { in: patients } } });
   await prisma.patient.deleteMany({ where: { id: { in: patients } } });
@@ -57,7 +58,7 @@ async function main() {
     const consult = await call('POST', '/therapies', { name: `${TAG} Consultation`, duration_minutes: 30, is_consultation: true });
     const asha = await call('POST', '/staff', { name: `${TAG} Asha`, gender: 'female', specializations: [abhy.id, shiro.id, kizhi.id, vire.id, sneha.id], weekly_schedule: allWeek });
     const doc = await call('POST', '/staff', { name: `${TAG} Dr Rao`, gender: 'female', role: 'doctor', specializations: [], weekly_schedule: allWeek });
-    await call('POST', '/rooms', { name: `${TAG} Room`, amenities: amen, weekly_schedule: allWeek });
+    const troom = await call('POST', '/rooms', { name: `${TAG} Room`, amenities: amen, weekly_schedule: allWeek });
     const croom = await call('POST', '/rooms', { name: `${TAG} Consult room`, amenities: [], weekly_schedule: allWeek });
     // Seen too late in the day for a treatment after it, so these plans start the day after (#1461; nextWeek.test has the other case).
     const guest = async (name: string, leaves: number) => {
@@ -68,6 +69,8 @@ async function main() {
     const of = async (id: string, therapy_id: string) => (await prisma.appointment.findMany({ where: { patient_id: id, therapy_id, scheduled_date: { gt: at(REVIEW) } }, orderBy: { scheduled_date: 'asc' } })).map((a) => a.scheduled_date.toISOString().slice(0, 10));
     const line = (t: { id: string }, sessions?: number) => ({ from_therapy_id: t.id, therapy_id: t.id, sessions });
     const undo = async (ids: string[]) => { await prisma.appointment.deleteMany({ where: { id: { in: ids } } }); };
+
+    const patientOf = (id: string) => prisma.patient.findUniqueOrThrow({ where: { id } });
 
     // 14 days for a stay longer than the plan, with the reviews of day 7 and 14.
     const long = await guest('Long', 35);
@@ -188,6 +191,28 @@ async function main() {
     assert.deepEqual(await eats(), [[weightDiet.id, REVIEW, day(20)]], 'from the arrival day to the leaving day');
     await call('POST', `/patients/${fresh}/next-week/undo`, { undo_id: first.undo_id });
     assert.deepEqual(await eats(), [], 'Undo leaves them with no diet again');
+
+    // Mid-stay, the doctor picks a standard plan on the round: the planner opens filled with it, not with this week again.
+    const mid = await guest('Mid', 20);
+    for (const n of [-2, -1, 2]) await prisma.appointment.create({ data: { patient_id: mid, therapy_id: n === -1 ? kizhi.id : abhy.id, scheduled_date: at(day(n)), start_time: '15:00', duration_minutes: 60, staff_id: asha.id, room_id: troom.id, co_staff_ids: [], session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+    const said = `From Thu 6 Jun: Back care, 14 days. ${TAG} Abhyanga ×10, ${TAG} Shirodhara ×5, Moon bath ×3. Diet: ${weightDiet.name}.`;
+    const midPlan = async () => call('GET', `/patients/${mid}/next-week?date=${REVIEW}&days=14`);
+    await prisma.patient.update({ where: { id: mid }, data: { doctor_plan: said } });
+    assert.equal((await midPlan()).chosen, null, 'typed at the desk, not chosen by a doctor');
+    await prisma.auditLog.create({ data: { admin_id: doc.id, action: 'round', entity_type: 'patient', entity_id: mid, new_value: { date: REVIEW, staff_id: doc.id, by: doc.name, changed: true, plan: said } } });
+    const opened = await midPlan();
+    assert.deepEqual([opened.chosen.name, opened.chosen.days, opened.chosen.diet_template_id, opened.chosen.by, opened.chosen.date], ['Back care', 14, weightDiet.id, doc.name, REVIEW]);
+    assert.deepEqual(opened.chosen.lines, [{ therapy_id: abhy.id, sessions: 10 }, { therapy_id: shiro.id, sessions: 5 }]);
+    assert.equal(opened.chosen.unread, 'Moon bath ×3', 'a therapy the centre does not have is said, never guessed');
+    assert.deepEqual(opened.booked, [{ therapy_name: `${TAG} Abhyanga`, count: 1 }]);
+    const taken = await call('POST', `/patients/${mid}/next-week`, { ...order, name: 'Back care', review: false, fresh: true, lines: [line(abhy, 10), line(shiro, 5)] });
+    assert.equal(taken.count, 14, 'ten and five, less the one already booked');
+    assert.deepEqual(await of(mid, abhy.id), upTo(11).filter((d) => d !== day(4)), 'ten open days, past the holiday'); assert.deepEqual(await of(mid, kizhi.id), [], 'last week is not repeated');
+    assert.equal((await prisma.appointment.findFirstOrThrow({ where: { patient_id: mid, therapy_id: abhy.id, scheduled_date: at(day(1)) } })).start_time, '15:00', 'at the hour they are used to');
+    assert.equal((await midPlan()).chosen, null, 'once booked, the choice is spent');
+    await call('POST', `/patients/${mid}/next-week/undo`, { undo_id: taken.undo_id });
+    assert.deepEqual([await of(mid, abhy.id), (await patientOf(mid)).doctor_plan], [[day(2)], said], 'one Undo leaves what was there before');
+    assert.equal((await midPlan()).chosen.name, 'Back care', 'and the choice is offered again');
 
     console.log('PASS stayPlan');
   } finally {
