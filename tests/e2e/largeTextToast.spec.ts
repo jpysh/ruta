@@ -21,7 +21,7 @@ test('Undo anyway at large text leaves the message readable', async ({ page, req
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^\d\d:\d\d/ }).filter({ hasNotText: "didn't come" }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: /^Something wrong/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /didn't come$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /wants to cancel$/ }).click();
   await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click();
   const words = page.getByText('It was changed since, on another phone or link.');
   await expect(words).toBeVisible();

@@ -122,8 +122,8 @@ async function main() {
     const consult = await prisma.therapy.findFirstOrThrow({ where: { is_consultation: true } });
     const plain = await prisma.therapy.findFirstOrThrow({ where: { is_consultation: false } });
     const appt = (therapy_id: string, date: string, start_time = '09:00') => prisma.appointment.create({ data: { patient_id: kiran.id, therapy_id, scheduled_date: at(date), start_time, duration_minutes: 30, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
-    // A first consultation later today (15:00; an asked day reads at midday) is not a review yet (#966).
-    await appt(consult.id, DAY, '15:00');
+    // A first consultation on a day still to come is not a review yet, whatever its hour (#966, #1414).
+    await appt(consult.id, DAY, '09:00');
     o = await read();
     assert.deepEqual(mine('next_week'), [], 'a consultation still ahead is not the review');
     await appt(consult.id, '2030-08-19');
