@@ -10,7 +10,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import { Area, BottomSheet, ChangeLine, Empty, Foot, LineSelect, ListGroup, Row, SheetFoot, Switch, Tick, dayText, noteText, say, wide, Btn } from "@/components/kit";
 
-export type Backups = { count: number; latest: { name: string; size: number; at: string } | null };
+export type Backups = { count: number; latest: { name: string; size: number; at: string } | null; /** None yet, and none expected yet: the app has only just started. */ due?: boolean };
 export type Trial = { ends_at: string | null; read_only: boolean; plan: string | null; paid_until: string | null };
 
 export const planHint = (t: Trial) => {
@@ -70,7 +70,7 @@ export function BackupsSheet({ open, onOpenChange, backups }: { open: boolean; o
       foot={backups?.latest ? <Btn kind="primary" onClick={download}>Download the newest backup</Btn> : undefined}>
       <ListGroup>
         <Row title={backups?.latest ? `Newest ${ago(backups.latest.at)}` : "No backup yet"}
-          facts={backups?.latest ? `${(backups.latest.size / 1024 / 1024).toFixed(1)} MB · ${backups.count} kept` : "Ask whoever set up the app to check the backup service is running."} />
+          facts={backups?.latest ? `${(backups.latest.size / 1024 / 1024).toFixed(1)} MB · ${backups.count} kept` : backups?.due ? "The first is made about ten minutes after the app starts." : "Ask whoever set up the app to check the backup service is running."} />
       </ListGroup>
       <p className={`mt-2 ${noteText}`}>Keep a copy somewhere else too: download the newest now and then, and save it to your phone or email it to yourself.</p>
       <ListGroup title="Move to another computer">

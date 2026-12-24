@@ -110,6 +110,9 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, share
       {search.on ? (
         <BottomSearch value={search.query} onChange={search.setQuery} onClose={() => { search.setOn(false); search.setQuery(""); }} placeholder={search.placeholder} label={search.label} />
       ) : (
+        <>
+        {/* At large text a row is too tall to read around the buttons, so the list ends above them (#1418): from 125% the band is there, below it has no height. */}
+        <div aria-hidden data-kit="bar-band" className="pointer-events-none fixed inset-x-0 bottom-0 z-[39] h-[clamp(0px,calc((1rem-19px)*1000),calc(var(--bar-h)+2*var(--bar-gap)+env(safe-area-inset-bottom)))] overflow-hidden"><div className="h-full border-t bg-background" /></div>
         <nav aria-label="Main" data-kit="bar" className="pointer-events-none fixed inset-x-[var(--bar-gap)] bottom-[calc(var(--bar-gap)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl justify-end gap-3">
           {/* The screen's one main action, beside the menu and only where it means something (#313). */}
           {plus ? <button type="button" aria-label={plus.adds} onClick={plus.run} className="pointer-events-auto grid h-[var(--bar-h)] w-[var(--bar-h)] place-items-center rounded-full bg-primary text-primary-foreground shadow-float active:bg-[hsl(var(--primary-hover))]"><Plus className="h-7 w-7" /></button> : null}
@@ -120,6 +123,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, share
             {inbox ? <span aria-hidden className={`absolute -right-1 -top-1 grid h-6 min-w-6 place-items-center rounded-full border-2 border-background px-1 text-xs font-bold text-white ${inbox.need ? "bg-destructive" : "bg-muted-foreground"}`}>{inbox.need || inbox.info}</span> : null}
           </button>
         </nav>
+        </>
       )}
 
       {sheet === "menu" ? <BottomSheet open onOpenChange={(o) => setSheet(o ? "menu" : null)} title="" label="Menu">

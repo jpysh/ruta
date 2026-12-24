@@ -77,7 +77,7 @@ test('@smoke admin signs in with Enter and every tab shows its content', async (
     ['Therapies', 'Therapies'],
     ['Diet plans', 'Plans'],
     ['Availability', 'Centre closed days'],
-    ['Events', 'Events'],
+    ['Events', 'Classes and events'],
     ['Patients', 'in house'],
     ['Settings', 'Centre and letterhead'],
     // The day the app opens on may be one of the centre's closed days (Dussehra, 20 Oct 2026).

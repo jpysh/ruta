@@ -118,7 +118,7 @@ async function main() {
         centre_name: 'Mine Test Centre',
         team: [{ name: 'Dr Asha', gender: 'female', doctor: true }, { name: 'Ravi', gender: 'male', doctor: false }, { name: 'Lata', gender: 'female', doctor: false }],
         rooms: [{ id: rooms[0].id, name: 'Lotus' }, { id: rooms[1].id, name: rooms[1].name }], consult_room: 'OPD',
-        therapy_ids: therapies.slice(0, 3).map((t) => t.id), new_therapies: ['Kati Basti'],
+        therapy_ids: therapies.slice(0, 3).map((t) => t.id), new_therapies: ['Kati Basti'], opening_time: '07:00', closing_time: '19:00',
       });
       assert.equal(await tx.patient.count(), 0, 'Make it mine kept the example residents');
       assert.deepEqual((await tx.staff.findMany({ orderBy: { name: 'asc' } })).map((s) => `${s.name} ${s.role}`), ['Dr Asha doctor', 'Lata therapist', 'Ravi therapist']);
@@ -131,6 +131,9 @@ async function main() {
       assert.deepEqual([...(ravi?.specializations ?? [])].sort(), active.filter((t) => !t.is_consultation).map((t) => t.id).sort(), 'A new therapist cannot give the ticked and pasted therapies');
       const s = await tx.settings.findUnique({ where: { id: 'singleton' } });
       assert.equal(s?.demo_data, false); assert.equal(s?.setup_complete, true); assert.equal(s?.centre_name, 'Mine Test Centre');
+      assert.deepEqual([s?.opening_time, s?.closing_time], ['07:00', '19:00'], 'The hours asked for in setup were not kept (#1418)');
+      assert.deepEqual((await tx.therapyRoom.findMany({ where: { is_active: true } })).map((r) => r.weekly_schedule).filter((w) => Object.keys(w as object).length), [], "A kept room still has the example's hours (#1418)");
+      assert.equal(await tx.accommodationType.count({ where: { name: { in: ['Trishul House', 'Nanda House'] }, notes: { startsWith: 'Example' } } }), 0, "The example's house names stayed (#1418)");
       assert.deepEqual([s?.address, s?.logo], [null, null], "The new centre kept the example's address or logo (#1412)");
       assert.equal(await tx.timeOff.count({ where: { entity_type: 'room' } }), 0, 'A kept room is still out of use from the example (#1412)');
       throw ROLLBACK;
