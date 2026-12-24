@@ -491,7 +491,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     doc.font('Helvetica-Bold').fontSize(cellFont + 1).text(title, x + 4, yy + 3, { width: w - 8 });
     yy += h;
   };
-  const startPage = (first: boolean) => {
+  const startPage = (first: boolean, columns = true) => {
     if (!first) {
       doc.addPage();
       addHeader(doc, dateISO, `${centreName} — Therapist rota`);
@@ -500,14 +500,15 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     pageNo++;
     doc.font('Helvetica').fontSize(8)
       .text(`Page ${pageNo} of ${totalPages}`, x, pageBottom + 4, { width: w, align: 'center', lineBreak: false });
-    drawHeaderRow();
+    // The morning, afternoon and evening columns mean nothing over the list of what to set out.
+    if (columns) drawHeaderRow();
   };
 
   startPage(true);
   for (let r = 0; r < items.length; r++) {
     const it = items[r];
     if (r > 0 && pageStarts.has(r)) {
-      startPage(false);
+      startPage(false, it.kind !== 'key' && !(it.kind === 'heading' && items[r + 1]?.kind === 'key'));
       if (it.kind !== 'heading' && it.group >= 0) drawHeading(continuedTitle(it));
     }
     if (it.kind === 'heading') {
