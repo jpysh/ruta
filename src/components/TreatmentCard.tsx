@@ -316,6 +316,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   onAddPatient?: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => void;
 }) {
   const [who, setWho] = useState<{ none: Who[]; recent: Who[]; all: Who[] } | null>(null);
+  // No answer is not an empty house: said as it is.
+  const [noWho, setNoWho] = useState(false);
   const [facts, setFacts] = useState<TherapyFact[] | null>(null);
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<Who | null>(null);
@@ -347,8 +349,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
 
   useEffect(() => {
     if (!open) return;
-    setQ(""); setChosen(null); setOpts(null); setDate(day); setWho(null); setSessions(1); setOtherDays(false); setTherapyId(""); setFacts(null); setBooked(null);
-    fetch(`${API_BASE}/appointments/who?date=${day}`).then((r) => (r.ok ? r.json() : { none: [], recent: [], all: [] })).then(setWho).catch(() => setWho({ none: [], recent: [], all: [] }));
+    setQ(""); setChosen(null); setOpts(null); setDate(day); setWho(null); setSessions(1); setOtherDays(false); setTherapyId(""); setFacts(null); setBooked(null); setNoWho(false);
+    fetch(`${API_BASE}/appointments/who?date=${day}`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setWho).catch(() => setNoWho(true));
   }, [open, day]);
   // The day's fullness, as under the week (#1014), said before the admin looks for a time that is not there.
   const [full, setFull] = useState<string | null>(null);
@@ -530,7 +532,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
           <div className="mt-1 text-center"><Btn kind="quiet" inline disabled={busy} onClick={undoBooked}>Undo</Btn></div>
         </div>
       ) : !chosen ? (
-        who === null ? <Loading rows={3} /> : (
+        noWho ? <Empty text={`${navigator.onLine ? "The patients could not be read." : "No signal, so nothing can be booked now."} Close this and try again${navigator.onLine ? "" : " when the connection is back"}.`} /> : who === null ? <Loading rows={3} /> : (
           <WhoPicker q={q} chosen={null} all={who.all} onChoose={choose} onAdd={onAddPatient ? addInline : undefined}
             groups={[{ title: `No treatment yet ${day === today ? "today" : "that day"}`, list: who.none }, { title: "Recently booked", list: who.recent }]} />
         )

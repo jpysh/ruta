@@ -47,6 +47,7 @@ function offerHomeScreen() {
   toast('Open Ruta in one tap tomorrow', { description: how, duration: Infinity, action: { label: 'OK', onClick: () => {} } });
 }
 
+const NO_PDF = () => (navigator.onLine ? 'The PDF could not be made. Try again.' : 'No signal, so the PDF could not be made. Try again when the connection is back.');
 const sheetName = (kind: PrintKind, iso: string) => `ayurcalm-${kind === 'patient' ? 'daily-schedule' : kind === 'kitchen' ? 'kitchen-sheet' : kind === 'rooms' ? 'guest-rooms' : kind === 'all' ? 'all-sheets' : `${kind}-rota`}-${iso}.pdf`;
 
 /** The phone's own share sheet takes a PDF (#1427): asked once, with an empty one. */
@@ -90,7 +91,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       return true;
     } catch {
       tab?.close();
-      toast.error('Failed to generate PDF');
+      toast.error(NO_PDF());
       return false;
     } finally {
       setPdfLoading(null);
@@ -114,7 +115,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       });
     } catch {
       toast.dismiss(wait);
-      toast.error('The sheet could not be shared. Try Print.');
+      toast.error(NO_PDF());
     } finally {
       setPdfLoading(null);
     }
@@ -193,6 +194,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   ) : (
     <DayList
       appointments={Array.isArray(appointmentsByDate?.[dayKeyMemo]) ? appointmentsByDate[dayKeyMemo] : []}
+      loaded={Array.isArray(appointmentsByDate?.[dayKeyMemo])}
       isToday={isToday}
       nowMinutes={now}
       view={view}
