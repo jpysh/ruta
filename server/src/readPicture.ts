@@ -49,7 +49,7 @@ export function bareJpeg(b: Buffer): Buffer | null {
     const end = i + 2 + b.readUInt16BE(i + 2);
     if (end > b.length) return null;
     if (m === 0xda) {
-      // The picture itself, to its last end mark: a phone may hide a second photo, with its own data, after the first.
+      // The picture itself, to its first end mark and no further: a phone may hide a second photo, with its own data, after the first.
       const stop = b.indexOf(Buffer.from([0xff, 0xd9]), end);
       return stop < 0 ? null : Buffer.concat([...keep, b.subarray(i, stop + 2)]);
     }
