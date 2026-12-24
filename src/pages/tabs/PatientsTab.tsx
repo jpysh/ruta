@@ -70,6 +70,7 @@ type ResidentDay = {
   /** What therapists recorded after treatments, newest first (#508). */
   readings: { date: string; text: string }[];
   last_consultation: Visit | null; next_consultation: Visit | null;
+  doctor_sees_guests?: boolean;
   /** Their own therapist: the first choice everywhere, never the only one (#1043). */
   preferred_staff_id: string | null;
   /** Who has given most of this stay's treatments, offered while there is no preference (#1077). */
@@ -331,7 +332,9 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   // From "Next week not planned" (#805) the week is the past review's, which the rule found unbooked.
   const [fromReview, setFromReview] = useState(false);
   useEffect(() => { if (startOn === 'week' && d?.id === id && d.last_consultation) { setFromReview(true); setWeek(true); onStarted?.(); } }, [startOn, d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const weekFrom = d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
+  // No doctor, no review to wait for: the next week is planned from today.
+  const noDoctor = d?.doctor_sees_guests === false;
+  const weekFrom = noDoctor ? today : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
   const startIntake = (x: ResidentDay) => ({ vitals: x.stay!.vitals || '', concerns: x.stay!.concerns || '', tests: x.stay!.tests || '' });
   const visit = (v: Visit, withTime: boolean) => `${dayText(v.date)}${withTime ? ` ${v.start_time}` : ''}${v.doctor ? ` · ${v.doctor}` : ''}`;
   // On the last day the discharge comes first and nothing more is booked (#406).
@@ -343,7 +346,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const up = d?.stay ?? d?.coming ?? null;
   const arriving = !!up && (up.day <= 3 || !up.vitals);
   const steps = d && up && arriving ? ([
-    ['Consultation', !!(d.last_consultation || d.next_consultation), d.next_consultation ? visit(d.next_consultation, true) : d.last_consultation ? `Seen ${visit(d.last_consultation, false)}` : undefined, () => book({ id: d.id, name: d.name, consult: true })],
+    ...(noDoctor ? [] : [['Consultation', !!(d.last_consultation || d.next_consultation), d.next_consultation ? visit(d.next_consultation, true) : d.last_consultation ? `Seen ${visit(d.last_consultation, false)}` : undefined, () => book({ id: d.id, name: d.name, consult: true })]]),
     ['Diet', !!d.plan_name, d.plan_name || undefined, () => changeMeals(d)],
     ['Package', !!up.package, up.package ? `${up.package.days} days` : undefined, () => changePackage(d)],
     ...(up.on_site !== false ? [['Guest room', !!up.accommodation, up.accommodation?.room?.name ?? up.accommodation?.name, () => changeHouse(d)]] : []),
@@ -415,10 +418,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
               {weekFrom ? <Btn className="mt-3" onClick={() => setWeek(true)}>Plan next week</Btn> : null}
             </>);
           })() : null}
-          <ListGroup title="Doctor">
-            {d.coming && !d.last_consultation ? null : d.last_consultation?.note ? <TextRow label={`Last seen · ${visit(d.last_consultation, false)}`}>{d.last_consultation.note}</TextRow>
+          <ListGroup title={noDoctor ? "Notes" : "Doctor"}>
+            {noDoctor || (d.coming && !d.last_consultation) ? null : d.last_consultation?.note ? <TextRow label={`Last seen · ${visit(d.last_consultation, false)}`}>{d.last_consultation.note}</TextRow>
               : <ChangeLine label="Last seen" value={d.last_consultation ? visit(d.last_consultation, false) : 'Not seen yet'} faint={!d.last_consultation} />}
-            {d.coming && d.next_consultation && d.week.some((w) => w.date === d.next_consultation!.date.slice(0, 10)) ? null : <ChangeLine label="Next" value={d.next_consultation ? visit(d.next_consultation, true) : leavingToday ? 'None · leaving today' : 'None booked · book one'} faint={!d.next_consultation} onClick={d.next_consultation || leavingToday ? undefined : () => book({ id: d.id, name: d.name, consult: true })} />}
+            {noDoctor || (d.coming && d.next_consultation && d.week.some((w) => w.date === d.next_consultation!.date.slice(0, 10))) ? null : <ChangeLine label="Next" value={d.next_consultation ? visit(d.next_consultation, true) : leavingToday ? 'None · leaving today' : 'None booked · book one'} faint={!d.next_consultation} onClick={d.next_consultation || leavingToday ? undefined : () => book({ id: d.id, name: d.name, consult: true })} />}
             {d.feedback ? <TextRow label="Their stay">{`${({ good: "Very good", fine: "Fine", poor: "Not good" } as Record<string, string>)[d.feedback.rating] ?? d.feedback.rating}${d.feedback.note ? `: “${d.feedback.note}”` : ""}`}</TextRow> : null}
             {d.readings.length ? <TextRow label="Readings">{d.readings.map((r) => `${r.text} · ${dayText(r.date)}`).join("  ·  ")}</TextRow> : null}
             <TextRow label="Plan" faint={!d.doctor_plan} onClick={() => setPlan(d.doctor_plan || '')}>{d.doctor_plan || 'No plan written yet'}</TextRow>
@@ -578,8 +581,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   useEffect(() => {
     if (!showAddPatient || !newPatient.arriving) return;
     setConsult((c) => (c === 'later' ? c : 0)); setChanging(false);
-    fetchJsonWithTimeout<{ slots: Slot[]; why?: string }>(`${API_BASE}/consultations/next?date=${newPatient.arriving}${newPatient.arriving === today ? `&now=${clock(timezone)}` : ''}`)
-      .then((r) => { setSlots((r.slots || []).filter((x) => x.date <= newPatient.leaving)); setWhy(r.why || ''); }).catch(() => setSlots([]));
+    fetchJsonWithTimeout<{ slots: Slot[]; why?: string; off?: boolean }>(`${API_BASE}/consultations/next?date=${newPatient.arriving}${newPatient.arriving === today ? `&now=${clock(timezone)}` : ''}`)
+      .then((r) => { setSlots(r.off ? null : (r.slots || []).filter((x) => x.date <= newPatient.leaving)); setWhy(r.why || ''); }).catch(() => setSlots([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAddPatient, newPatient.arriving]);
   const toRow = (c: any): PatientRow => ({
