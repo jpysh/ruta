@@ -25,6 +25,7 @@ const publicFields = {
   rest_dinner: true,
   rest_snacks: true,
   steps: true,
+  purpose: true,
   is_active: true,
   updated_at: true,
 } as const;

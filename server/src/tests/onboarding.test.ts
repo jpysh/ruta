@@ -155,6 +155,22 @@ async function main() {
       assert.equal(await tx.timeOff.count({ where: { entity_type: 'room' } }), 0, 'A kept room is still out of use from the example (#1412)');
       throw ROLLBACK;
     }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    // Another kind (#1453): its own lists come in, the example's go, and a diet the centre has edited stays.
+    await prisma.$transaction(async (tx) => {
+      const sattvic = await tx.dietTemplate.update({ where: { name: 'General sattvic plan' }, data: { therapy_lunch: 'Our own lunch' } });
+      await makeItMine(tx, { centre_name: 'Nature Test', kind: 'naturopathy', team: [{ name: 'Dr Asha', gender: 'female', doctor: true }, { name: 'Ravi', gender: 'male', doctor: false }],
+        rooms: [{ id: 'Hydrotherapy Room 1', name: 'Baths' }, { id: 'Massage Room 1', name: 'Massage' }], consult_room: 'OPD', therapy_ids: ['Hip Bath', 'Full Body Massage'], new_therapies: ['Sun Bath'], classes: ['Lunch'] });
+      assert.deepEqual((await tx.therapy.findMany({ orderBy: { name: 'asc' } })).map((t) => t.name), ['Consultation', 'Full Body Massage', 'Hip Bath', 'Sun Bath'], "the example's therapies stayed, or one is missing");
+      assert.deepEqual((await tx.therapyRoom.findMany({ orderBy: { name: 'asc' } })).map((r) => r.name), ['Baths', 'Massage', 'OPD']);
+      assert.ok((await tx.therapyRoom.findFirstOrThrow({ where: { name: 'Baths' } })).amenities.includes('hip_bath_tub'), 'a renamed room lost its equipment');
+      assert.deepEqual((await tx.programEvent.findMany()).map((e) => e.activity_name), ['Lunch']);
+      const diets = await tx.dietTemplate.findMany({ orderBy: { name: 'asc' } });
+      assert.deepEqual(diets.map((d) => d.name), ['Constructive diet', 'Eliminative diet (juices and liquids)', 'General sattvic plan', 'Soothing diet'], 'an untouched Ayurveda diet stayed, or the edited one went');
+      assert.deepEqual(diets.filter((d) => d.purpose === 'everyday').map((d) => d.id), [sattvic.id], 'one everyday plan: the one the centre made its own');
+      assert.ok((await tx.package.findMany()).every((p) => p.name.startsWith('Nature cure')), 'an untouched Panchakarma package stayed');
+      assert.equal((await tx.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).centre_kind, 'naturopathy');
+      throw ROLLBACK;
+    }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
     // One treatment room kept: the doctor still has an OPD room, and the treatment room is left as it was (#1147).
     await prisma.$transaction(async (tx) => {
       const consult = await tx.therapy.findFirstOrThrow({ where: { is_consultation: true } });

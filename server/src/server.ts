@@ -321,6 +321,7 @@ app.post('/therapies', async (req: Request, res: Response) => {
     description: z.string().optional(),
     is_consultation: z.boolean().default(false),
     once_per_course: z.boolean().default(false),
+    is_purification: z.boolean().default(false),
     before_purification: z.boolean().default(false),
     products: z.array(z.string().max(100)).max(20).default([]),
     checklist: z.array(z.object({ text: z.string().trim().min(1).max(100), required: z.boolean() })).max(20).default([]),
@@ -356,6 +357,7 @@ app.post('/therapies/import', requireAdmin, async (req: Request, res: Response) 
     requires_gender_match: z.boolean().default(false),
     is_consultation: z.boolean().default(false),
     once_per_course: z.boolean().default(false),
+    is_purification: z.boolean().default(false),
     before_purification: z.boolean().default(false),
   })).min(1).max(100) }).parse(req.body);
   const have = new Set((await prisma.therapy.findMany({ where: { is_active: true }, select: { name: true } })).map((t) => t.name.toLowerCase()));
@@ -375,6 +377,7 @@ app.put('/therapies/:id', async (req: Request, res: Response) => {
     description: z.string().optional(),
     is_consultation: z.boolean().optional(),
     once_per_course: z.boolean().optional(),
+    is_purification: z.boolean().optional(),
     before_purification: z.boolean().optional(),
     products: z.array(z.string().max(100)).max(20).optional(),
     checklist: z.array(z.object({ text: z.string().trim().min(1).max(100), required: z.boolean() })).max(20).optional(),

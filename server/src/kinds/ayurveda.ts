@@ -43,8 +43,8 @@ const therapies: LibraryTherapy[] = [
   T('Padabhyanga', 'Foot massage with warm oil.', 40, 1, [], ['Ksheerabala oil'], true),
   T('Marma Massage', 'Gentle pressure on the body\'s marma points with oil.', 75, 1, [...table, 'herbal_oil'], ['Mahanarayana oil'], true),
   { ...T('Snehapana', 'A measured dose of medicated ghee taken in the morning, before a cleanse.', 20, 1, [], ['Tiktaka ghee']), before: true },
-  { ...T('Vamana', 'Therapeutic vomiting under supervision, one morning of the course.', 120, 2, ['shower'], ['Madanaphala', 'Milk', 'Rock salt'], true), once: true },
-  { ...T('Virechana', 'Therapeutic purgation, given in the morning and watched through the day.', 60, 1, [], ['Trivrit lehyam', 'Castor oil']), once: true },
+  { ...T('Vamana', 'Therapeutic vomiting under supervision, one morning of the course.', 120, 2, ['shower'], ['Madanaphala', 'Milk', 'Rock salt'], true), once: true, purification: true },
+  { ...T('Virechana', 'Therapeutic purgation, given in the morning and watched through the day.', 60, 1, [], ['Trivrit lehyam', 'Castor oil']), once: true, purification: true },
   T('Kashaya Vasti', 'Decoction enema (Niruha), given on an empty stomach.', 60, 1, [...table, 'shower'], ['Dashamoola decoction', 'Honey', 'Rock salt'], true),
   T('Anuvasana Vasti', 'Oil enema, given after a meal.', 45, 1, [...table, 'shower'], ['Sahacharadi oil'], true),
   T('Uttara Vasti', 'Medicated oil through the urinary or genital tract; by a doctor.', 45, 1, table, ['Medicated oil'], true),
@@ -108,6 +108,7 @@ const rooms = roomNames.map((name, i) => ({ name, amenities: i % 2 ? amenitiesSe
 const diets: StarterDiet[] = [
   {
     name: 'General sattvic plan',
+    purpose: 'everyday',
     description:
       'Everyday plan for a patient with no specific restriction. Freshly cooked, warm, moderate portions, the largest meal at midday.',
     therapy_breakfast: 'Mung dal porridge or vegetable upma; soaked almonds; ginger tea',
@@ -121,6 +122,7 @@ const diets: StarterDiet[] = [
   },
   {
     name: 'Internal oleation (snehapana)',
+    purpose: 'oleation',
     description:
       'Days on medicated ghee. The dose is set by the physician each morning and is deliberately not fixed here; what is fixed is that nothing follows it until the patient is genuinely hungry.',
     therapy_breakfast: 'Medicated ghee before sunrise, on an empty stomach; warm water after',
@@ -134,6 +136,7 @@ const diets: StarterDiet[] = [
   },
   {
     name: 'After purification (samsarjana krama)',
+    purpose: 'after_purification',
     description:
       'The graduated return to normal food after vamana or virechana. The step a patient is on is set by the physician each day and depends on how the purification went — this plan describes the ladder, not the rung.',
     therapy_breakfast: 'Thin rice gruel (peya), small quantity',
@@ -156,6 +159,7 @@ const diets: StarterDiet[] = [
   },
   {
     name: 'Before purification (deepana–pachana)',
+    purpose: 'before_purification',
     description:
       'The preparatory days that kindle digestion and clear ama before oleation begins. Food is deliberately lighter than the patient wants; the point is to arrive at genuine hunger, which is the sign the physician is waiting for.',
     therapy_breakfast: 'Warm water with ginger; thin gruel only if hungry',
@@ -265,4 +269,4 @@ const classes: StarterClass[] = [
   { name: 'Temple Havan Ritual', start: '08:30', end: '09:30', days: ['monday'] },
 ];
 
-export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, rules: {} };
+export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, rules: {} };

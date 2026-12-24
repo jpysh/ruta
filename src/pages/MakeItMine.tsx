@@ -201,7 +201,7 @@ export default function MakeItMine() {
           </Group>
           <Area label="Other therapies you give" rows={4} value={otherText} placeholder={"One per line, or paste a list"} onChange={(e) => setOtherText(e.target.value)}
             note={fresh.length ? `Adds ${fresh.join(", ")}: an hour each, in any room. Change either in Therapies.` : "Copied from WhatsApp or a spreadsheet."} />
-          {offered.length ? <Group label="Classes and meals you run (optional)" note="Tick what your day has. The hours and who leads them are in Events.">
+          {offered.length ? <Group label="Classes and meals you run (optional)" note="Tick what your day has. The hours and who leads them are in Classes and events.">
             {offered.map((c) => <Tick key={c.name} label={`${c.name}, ${c.start} to ${c.end}`} on={classes.includes(c.name)} set={(on) => setClasses((all) => (on ? [...all, c.name] : all.filter((n) => n !== c.name)))} />)}
           </Group> : null}
           {foot(kitOk, "Continue", 1, "Name the consultation room, and keep at least one treatment room and one therapy.")}

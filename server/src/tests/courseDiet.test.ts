@@ -32,7 +32,15 @@ async function main() {
 
     const book = async (name: string, date: string) => prisma.appointment.create({ data: { patient_id: p.id, therapy_id: (await prisma.therapy.findFirstOrThrow({ where: { name } })).id, scheduled_date: at(date), start_time: '07:00', duration_minutes: 30, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
     await book('Snehapana', '2030-09-04');
+    // Once a stay is not a purification by itself (#1453): the same booking, unmarked, asks for no diet.
+    const vire = { name: 'Virechana' };
     await book('Virechana', '2030-09-07');
+    await prisma.therapy.updateMany({ where: vire, data: { is_purification: false } });
+    try { assert.equal(await courseDiet(p.id, '2030-09-01', prisma), null, 'a once-only treatment was offered the purification diets'); } finally { await prisma.therapy.updateMany({ where: vire, data: { is_purification: true } }); }
+    // The diets are found by their mark, whatever the centre calls them.
+    const after = await prisma.dietTemplate.findFirstOrThrow({ where: { purpose: 'after_purification' } });
+    await prisma.dietTemplate.update({ where: { id: after.id }, data: { name: 'Samsarjana test' } });
+    try { assert.ok((await courseDiet(p.id, '2030-09-01', prisma))?.parts.some((x) => x.name === 'Samsarjana test'), 'a renamed diet was not found'); } finally { await prisma.dietTemplate.update({ where: { id: after.id }, data: { name: after.name } }); }
     const offer = await courseDiet(p.id, '2030-09-01', prisma);
     assert.deepEqual(offer?.parts.map((x) => [x.from, x.name.split(' ')[0]]), [['2030-09-04', 'Internal'], ['2030-09-07', 'After'], ['2030-09-12', 'General']]);
 

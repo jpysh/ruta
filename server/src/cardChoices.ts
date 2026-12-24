@@ -709,8 +709,9 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   // A line per therapy, as last given; its days are this week's weekdays, week after week.
   const byTherapy = new Map<string, { last: (typeof past)[number]; dates: Set<string> }>();
   // Snehapana prepares for the stay's purification (#375): never proposed on or after its day.
-  const once = await prisma.appointment.findMany({ where: { patient_id: patientId, ...HAPPENING, Therapy: { once_per_course: true }, ...(stay ? { scheduled_date: { gte: stay.start_date, lte: stay.end_date } } : {}) }, orderBy: { scheduled_date: 'asc' } });
-  const purgeISO = once[0] ? isoOf(once[0].scheduled_date) : null;
+  const once = await prisma.appointment.findMany({ where: { patient_id: patientId, ...HAPPENING, Therapy: { once_per_course: true }, ...(stay ? { scheduled_date: { gte: stay.start_date, lte: stay.end_date } } : {}) }, orderBy: { scheduled_date: 'asc' }, include: { Therapy: true } });
+  const purge = once.find((a) => a.Therapy.is_purification);
+  const purgeISO = purge ? isoOf(purge.scheduled_date) : null;
   const weekly = (a: (typeof past)[number], from: string) => {
     // A consultation is the review line below; a once-a-course therapy is not repeated (#365).
     if (a.Therapy?.is_consultation || a.Therapy?.once_per_course) return;
@@ -757,7 +758,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
-    else if (t.once_per_course) l._dates = open.length ? [open[Math.min(prep, open.length - 1)]] : [];
+    else if (t.once_per_course) l._dates = open.length ? [open[Math.min(t.is_purification ? prep : 0, open.length - 1)]] : [];
     else if (t.before_purification) l._dates = open.filter((d) => !purgeISO || d < purgeISO).slice(0, n);
     else {
       l._moves = true;
