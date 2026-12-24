@@ -12,11 +12,11 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 
 // Parents before children, so every row's references exist when it arrives.
 const TABLES = [
-  'settings', 'user', 'dietTemplate', 'package', 'accommodationType', 'groupHold', 'guestRoom', 'staff', 'therapyRoom', 'therapy', 'patient', 'patientPhoto', 'patientFace', 'patientStay',
+  'settings', 'user', 'dietTemplate', 'package', 'accommodationType', 'groupHold', 'guestRoom', 'staff', 'therapyRoom', 'therapy', 'patient', 'patientPhoto', 'patientFace', 'prescriptionPage', 'patientStay',
   'appointment', 'timeOff', 'dietPlan', 'dietPlanSegment', 'programEvent', 'auditLog', 'linkIssue', 'printedSheet',
 ] as const;
 type Table = (typeof TABLES)[number];
-const isPhoto = (t: Table) => t === 'patientPhoto' || t === 'patientFace';
+const isPhoto = (t: Table) => t === 'patientPhoto' || t === 'patientFace' || t === 'prescriptionPage';
 type Delegate = { findMany: () => Promise<Record<string, unknown>[]>; deleteMany: () => Promise<unknown>; createMany: (a: { data: Record<string, unknown>[] }) => Promise<unknown> };
 const table = (db: PrismaClient | Prisma.TransactionClient, t: Table) => (db as unknown as Record<Table, Delegate>)[t];
 
