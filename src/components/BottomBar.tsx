@@ -120,7 +120,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, share
             <Menu className="h-6 w-6" />
             {/* The count is the button's description, so a screen reader hears what needs the admin (#843). */}
             {inbox ? <span id="menu-count" className="sr-only">{inbox.need ? `${inbox.need} need you` : `${inbox.info} to know`}</span> : null}
-            {inbox ? <span aria-hidden className={`absolute -right-1 -top-1 grid h-6 min-w-6 place-items-center rounded-full border-2 border-background px-1 text-xs font-bold text-white ${inbox.need ? "bg-destructive" : "bg-muted-foreground"}`}>{inbox.need || inbox.info}</span> : null}
+            {inbox ? <span aria-hidden className={`absolute -right-1 -top-1 grid h-[min(1.5rem,28px)] min-w-[min(1.5rem,28px)] place-items-center rounded-full border-2 border-background px-1 text-[min(0.75rem,15px)] leading-none font-bold text-white ${inbox.need ? "bg-destructive" : "bg-muted-foreground"}`}>{inbox.need || inbox.info}</span> : null}
           </button>
         </nav>
         </>
