@@ -16,7 +16,7 @@ No stress retreat's day-by-day timetable could be opened.
 - **The form gains one choice, "By day of stay"**: first day, last day, or from one day to another. "Silent from noon" is a class, "Silence begins", at 12:00 on day 2.
 - **Arriving any day:** days count from each guest's own arrival. The class runs when someone in house is on that day, for them only.
 - **Arriving together:** days count from the group's dates: its held rooms, else the arrival most of its guests share. A late guest joins on the group's day.
-- **A group follows the centre's timetable** unless it has day-numbered classes of its own; then only those. They can be copied from an earlier group.
+- **A group follows the centre's timetable.** One of its own, copied from an earlier group, comes later.
 - **Nothing is stored per guest.** The server works out each day's classes from the stays, so a moved or longer stay needs no repair.
 - **One function turns these into ordinary dated classes** before any rule reads them. Leader and room are then taken, and the day check, links and sheets follow the rules they have.
 - **It replaces an overlapping daily class only for its own guests.**

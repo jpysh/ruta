@@ -23,20 +23,24 @@ export type EventRow = {
   staff_scope: string | null;
   staff_ids: string[];
   room_id?: string | null;
+  /** Set on a class by day of stay: `loadEvents` has already given it its date and guests. */
+  from_day?: number | null;
 };
 
 export type Busy = { s: number; e: number; label: string };
 
-export type RequiredEventRow = EventRow & { patients_scope: string | null; is_optional: boolean; group_name?: string | null };
+export type RequiredEventRow = EventRow & { patients_scope: string | null; is_optional: boolean; group_name?: string | null; patient_ids?: string[] };
 /**
  * A required all-guests event a treatment from s to e would cover whole. The day
  * check reports one, so the planner must never move a treatment into one (#1135).
  */
-export const coversRequiredEvent = (events: RequiredEventRow[], day: Date, s: number, e: number, group?: string | null) =>
+export const coversRequiredEvent = (events: RequiredEventRow[], day: Date, s: number, e: number, group?: string | null, patientId?: string | null) =>
   events.find((row) => {
     // A group's shared programme (#1196) is required of that group only.
     const scope = row.patients_scope || 'all';
-    if (!(scope === 'all' || (scope === 'group' && group && row.group_name === group)) || row.is_optional) return false;
+    // A class by day of stay is required of the guests on that day only.
+    const theirs = scope === 'all' || (scope === 'group' && group && row.group_name === group) || (row.from_day && patientId && row.patient_ids?.includes(patientId));
+    if (!theirs || row.is_optional) return false;
     if (!eventHitsDay(row, day)) return false;
     return s <= toMinutes(row.start_time) && e >= toMinutes(row.end_time);
   });
@@ -131,7 +135,8 @@ const specificity = (e: EventRow) => {
 /**
  * The events actually running on a day. Where two overlap in time, the more
  * specific one replaces the other for that day: the centre does not hold the
- * daily morning prayer on the Monday the havan runs over it.
+ * daily morning prayer on the Monday the havan runs over it. A class by day of stay
+ * is for some guests only, so it never takes the daily one from the rest.
  */
 export const activeEventsOnDay = (events: EventRow[], day: Date): EventRow[] => {
   const onDay = events.filter((e) => eventHitsDay(e, day));
@@ -140,6 +145,7 @@ export const activeEventsOnDay = (events: EventRow[], day: Date): EventRow[] => 
     return !onDay.some(
       (other) =>
         other !== e &&
+        !other.from_day &&
         specificity(other) < mine &&
         overlaps(toMinutes(e.start_time), toMinutes(e.end_time), toMinutes(other.start_time), toMinutes(other.end_time)),
     );

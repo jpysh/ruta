@@ -1,4 +1,5 @@
 declare module 'pdfkit';
+import { loadEvents } from '../programme.js';
 import { eventHitsDay, hoursOn, teamOf, offOnDay, overlaps } from '../availability.js';
 import PDFDocument from 'pdfkit';
 import { PrismaClient } from '@prisma/client';
@@ -270,7 +271,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     prisma.staff.findMany(staffId ? undefined : { where: { role } }),
     // A cancelled treatment is not on paper (#161); a no-show still is, marked (#94).
     prisma.appointment.findMany({ where: { scheduled_date: day, status: { not: 'cancelled' } } }),
-    prisma.programEvent.findMany(),
+    loadEvents(prisma, day, day),
     prisma.timeOff.findMany({ where: { entity_type: { in: ['staff', 'room'] } } }),
   ]);
 

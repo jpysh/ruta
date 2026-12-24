@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { keepDraft, readDraft } from "@/lib/draft";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
-import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
+import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, plural, toastUndo } from "@/components/kit";
 import { checkReading, notDoneYet } from "../../server/src/readings";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 import { inWords } from '@/lib/words';
@@ -30,7 +30,7 @@ const asked = (d: Details) => ASK.filter(([k]) => !k.startsWith("visa") || forei
 /** One thing said about a guest: unwell, or an unusual reading the therapist confirmed. */
 type Told = { kind: string; by: string; at: string; yesterday: boolean; note: string | null };
 type Said = { kind: string; note?: string | null; appointment_id: string | null; seen: boolean; at: string };
-type Day = { said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null }[]; items: Item[] };
+type Day = { said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null; guests?: number }[]; stay_day?: { n: number; of: number } | null; items: Item[] };
 
 const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weight (kg)", temp: "Temperature", spo2: "SpO₂", sugar: "Blood sugar" };
 const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", inWords("Co-therapist not here")], ["patient_absent", inWords("Patient not here")], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
@@ -254,7 +254,7 @@ export default function LinkView() {
   const label = longDay(day.date);
   const classList = classes.length ? (
     <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
-      {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={c.room ?? undefined} />)}
+      {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={[c.room, c.guests === undefined ? null : plural(c.guests, "patient")].filter(Boolean).join(" · ") || undefined} />)}
     </ListGroup>
   ) : null;
 
@@ -262,7 +262,7 @@ export default function LinkView() {
     <FullPage title={day.who.name} note={day.centre}>
       <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-2 print:grid-cols-1">
         <Btn inline className="print:hidden" aria-label="Day before" onClick={() => setDate(shift(day.date, -1))}>‹</Btn>
-        <div className="text-center"><div className="font-semibold">{label}</div>{day.date === day.today ? <div className="text-sm font-semibold text-primary">Today</div> : <Btn kind="quiet" inline className="min-h-0 py-1 text-sm" onClick={() => setDate(day.today)}>Back to today</Btn>}</div>
+        <div className="text-center"><div className="font-semibold">{label}</div>{day.stay_day ? <div className="text-sm">Day {day.stay_day.n} of {day.stay_day.of}</div> : null}{day.date === day.today ? <div className="text-sm font-semibold text-primary">Today</div> : <Btn kind="quiet" inline className="min-h-0 py-1 text-sm" onClick={() => setDate(day.today)}>Back to today</Btn>}</div>
         <Btn inline className="print:hidden" aria-label="Day after" onClick={() => setDate(shift(day.date, 1))}>›</Btn>
       </div>
 

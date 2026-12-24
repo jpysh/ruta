@@ -1,0 +1,50 @@
+// E2E_BASE_URL=http://localhost:8116 node scripts/uat-programme.mjs — classes by day of stay at 375x812: added on the
+// screen, then read on two guests' links, the leader's link and the printed sheet. A throwaway stack showing the example.
+import { chromium } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const APP = process.env.E2E_BASE_URL;
+if (!APP || APP.includes(':8080')) throw new Error('Name a throwaway stack in E2E_BASE_URL.');
+const OUT = process.env.OUT || 'docs/design/uat/2026-12-24-programmes'; mkdirSync(OUT, { recursive: true });
+let token;
+const raw = (path, method = 'GET', body) => fetch(`${APP}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) });
+const api = async (...a) => { const r = await raw(...a); assert.ok(r.ok, `${a[0]} ${r.status} ${await r.clone().text()}`); return r.json(); };
+({ token } = await api('/auth/login', 'POST', { email: 'admin@example.com', password: 'demo1234' }));
+const at = (n) => new Date(Date.now() + 5.5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+const guest = (name, from, to, group_name) => api('/patients', 'POST', { name, gender: 'female', on_site: false, group_name, stay: { start_date: at(from), end_date: at(to) } });
+const asha = await guest('Specimen Asha', 1, 7), bina = await guest('Specimen Bina', -1, 1);
+await guest('Specimen Group One', 0, 6, 'Specimen Silent Week'); const late = await guest('Specimen Group Late', 1, 6, 'Specimen Silent Week'); await guest('Specimen Group Two', 0, 6, 'Specimen Silent Week');
+const lead = (await api('/staff')).filter((s) => s.role !== 'doctor' && s.is_active)[0];
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const ctx = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Kolkata' });
+await ctx.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
+const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+const errors = []; p.on('pageerror', (e) => errors.push(e.message));
+const shot = async (n, full = false) => { await p.waitForTimeout(600); await p.screenshot({ path: `${OUT}/${n}.png`, fullPage: full }); };
+for (const [name, first, last, from, to] of [['Arrival talk', '1', '1', '20:00', '20:30'], ['Silence begins', '2', '2', '20:30', '20:45'], ['Closing circle', '-1', '-1', '20:45', '21:15'], ['Silent sitting', '2', '-2', '21:15', '21:45']]) {
+  await p.goto(`${APP}/admin/events`); await p.waitForLoadState('networkidle').catch(() => {});
+  await p.getByRole('button', { name: 'Add event' }).first().click();
+  const d = p.getByRole('dialog').last();
+  await d.getByLabel('Name').fill(name);
+  await d.getByRole('combobox', { name: /^From/ }).selectOption(from); await d.getByRole('combobox', { name: /^To/ }).selectOption(to);
+  await d.getByRole('button', { name: 'By day of stay' }).click();
+  await d.getByRole('combobox', { name: /^First day/ }).selectOption(first);
+  if (last !== first) await d.getByRole('combobox', { name: /^Last day/ }).selectOption(last);
+  await d.getByRole('combobox', { name: /^Run by/ }).selectOption({ label: lead.name });
+  if (name === 'Silent sitting') await shot('1-add');
+  await d.getByRole('button', { name: 'Add the event' }).click(); await p.waitForTimeout(1200);
+}
+await p.goto(`${APP}/admin/events`); await p.waitForTimeout(1500);
+await p.getByText('By day of stay').first().scrollIntoViewIfNeeded(); await shot('2-list');
+const link = async (kind, id) => `/l/${(await api(`/${kind}/${id}/link`, 'POST')).token}`;
+const open = async (n, kind, id) => { await p.goto(`${APP}${await link(kind, id)}`); await p.waitForTimeout(1500); if (!(await p.getByText('Back to today').count())) await p.getByRole('button', { name: 'Day after' }).click(); await shot(n, true); return p.evaluate(() => document.body.innerText); };
+let t = await open('3-guest-first-day', 'patients', asha.id); assert.match(t, /Day 1 of 7/); assert.match(t, /Arrival talk/); assert.doesNotMatch(t, /Closing circle|Silence begins/);
+t = await open('4-guest-last-day', 'patients', bina.id); assert.match(t, /Day 3 of 3/); assert.match(t, /Closing circle/); assert.doesNotMatch(t, /Arrival talk/);
+t = await open('5-late-in-group', 'patients', late.id); assert.match(t, /Day 2 of 7/); assert.match(t, /Silence begins/); assert.doesNotMatch(t, /Arrival talk/);
+t = await open('6-leader', 'staff', lead.id); assert.match(t, /Arrival talk/); assert.match(t, /Arrival talk\n\d+ patients?/);
+const file = `${process.env.PDF || '.'}/programme.pdf`; const r = await raw(`/daily-schedule-pdf?date=${at(1)}`); writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+const text = execFileSync('pdftotext', ['-layout', file, '-']).toString(); assert.match(text, /Arrival talk/); assert.match(text, /Day 1 of 7/); assert.match(text, /Closing/);
+execFileSync('pdftoppm', ['-png', '-r', '70', file, `${process.env.PDF || '.'}/7-sheet`]);
+console.log('PASS', errors);
+await b.close();

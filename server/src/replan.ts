@@ -18,6 +18,7 @@
  * them, so it is put to the admin: only their Accept applies it.
  */
 import { PrismaClient, Prisma } from '@prisma/client';
+import { loadEvents } from './programme.js';
 import { centreClock, centreClosed, coversRequiredEvent, type RequiredEventRow, gives, offOnDay, staffAwayOnDay, stayOn, overlaps, startedBefore, roomEventBusy, staffEventBusy, teamOf, toMinutes, type Clock, type EventRow, type OffRow } from './availability.js';
 import { HAPPENING, findConflict, loadDay, type Action, type Conflict } from './appointmentGuard.js';
 import { inWords } from './words.js';
@@ -119,7 +120,7 @@ export async function planDay(
     prisma.therapy.findMany(),
     prisma.therapyRoom.findMany({ where: { is_active: true } }),
     prisma.patient.findMany(),
-    prisma.programEvent.findMany() as unknown as Promise<EventRow[]>,
+    loadEvents(prisma, date) as Promise<EventRow[]>,
     prisma.timeOff.findMany(),
     prisma.patientStay.findMany(),
   ]);
@@ -308,7 +309,7 @@ export async function planDay(
     const shut = (d: Date, s: number, e: number) => s < open || e > close ||
       [...(appt.therapy_id ? offOnDay(timeOff, 'therapy', appt.therapy_id, d) : []), ...offOnDay(timeOff, 'patient', appt.patient_id, d)].some((b) => overlaps(b.s, b.e, s, e));
     // A new time never covers a whole required event such as Lunch: the day check would report it (#1135).
-    const meal = (d: Date, s: number, e: number) => !!coversRequiredEvent(events as RequiredEventRow[], d, s, e);
+    const meal = (d: Date, s: number, e: number) => !!coversRequiredEvent(events as RequiredEventRow[], d, s, e, null, appt.patient_id);
     const roomFor = (s: number, e: number) => {
       if (appt.room_id && free(roomBusy[appt.room_id], s, e)) return appt.room_id;
       const alt = rooms.find(
