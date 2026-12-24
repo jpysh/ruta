@@ -21,6 +21,8 @@ type Item = {
   with: string[]; patient?: string; products?: string[]; amenities?: string[]; checklist?: Check[];
   vitals?: { field: string; value: string }[]; room_ready?: boolean; done?: string | null; note?: string | null;
   feedback?: "up" | "down" | null; feedback_note?: string | null;
+  /** The time this page showed before it moved, while the page stays open. */
+  was?: string;
 };
 type Details = { phone: string | null; email: string | null; date_of_birth: string | null; address: string | null; country: string | null; id_number: string | null; emergency_contact: string | null; emergency_phone: string | null; visa_number: string | null; visa_valid_until: string | null };
 // What a patient fills before arriving (#489), the card's More details in their words.
@@ -35,6 +37,8 @@ type Day = { own_treatments?: boolean; morning_check?: boolean; said?: Said[]; p
 
 const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weight (kg)", temp: "Temperature", spo2: "SpO₂", sugar: "Blood sugar" };
 const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", inWords("Co-therapist not here")], ["patient_absent", inWords("Patient not here")], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
+// So a phone offers what it already knows (WCAG 1.3.5). Someone else's number is never the guest's own.
+const AUTOFILL: Partial<Record<keyof Details, string>> = { phone: "tel", email: "email", date_of_birth: "bday", country: "country-name", address: "street-address" };
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 /** A guest's own page: when they leave, told before they arrive, and what the centre wrote for them around a treatment. */
@@ -149,13 +153,26 @@ export default function LinkView() {
 
   // The centre's time (#529), kept running from when the page was loaded; never the phone's own zone.
   const loadedAt = useRef(Date.now());
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     const res = await fetch(`${API_BASE}/public/link/${token}${date ? `?date=${date}` : ""}`).catch(() => null);
-    if (!res || res.status === 404) { setGone(true); return; }
-    setDay(await res.json());
+    if (res?.status === 404) { setGone(true); return; }
+    // No signal, or the server restarting: the link is not dead, and what is on the page stays.
+    if (!res?.ok) { setFailed(true); return; }
+    const next = (await res.json()) as Day;
+    setFailed(false);
+    // A treatment moved while the page was open says so.
+    setDay((old) => (old?.date !== next.date ? next : { ...next, items: next.items.map((x) => { const o = old.items.find((y) => y.id === x.id), was = o?.was ?? o?.start_time; return was && was !== x.start_time ? { ...x, was } : x; }) }));
     loadedAt.current = Date.now();
   }, [token, date]);
   useEffect(() => { load(); }, [load]);
+  // Read again on coming back to it: a phone keeps the page open for days, with the old times.
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === "visible" && Date.now() - loadedAt.current > 5000) load(); };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
+  }, [load]);
 
   const save = async (item: Item, body: Record<string, unknown>, patch: Partial<Item>) => {
     setDay((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...patch } : x)) });
@@ -211,7 +228,7 @@ export default function LinkView() {
       <div className="mt-4">{reception ? <LinkBtn href={`https://wa.me/${reception}`}>WhatsApp the centre</LinkBtn> : <p className="text-center text-sm text-muted-foreground">Phone or message the centre for a new link.</p>}</div>
     </FullPage>
   );
-  if (!day) return <FullPage><Loading rows={3} /></FullPage>;
+  if (!day) return <FullPage>{failed ? <ErrorLine text="Your page could not be read." retry={load} /> : <Loading rows={3} />}</FullPage>;
 
   const staff = day.who.kind !== "patient";
   // What they told the centre stays on the page, with whether anyone has seen it (#1474).
@@ -304,7 +321,7 @@ export default function LinkView() {
         {day.items.length === 0 && day.own_treatments === false && !day.off ? (classes.length ? null : <ListGroup><Empty text="No classes on this day." /></ListGroup>) : day.items.length === 0 && day.morning_check && day.date === day.today && !day.off ? null : day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
           const over = day.date < day.today || (day.date === day.today && end <= hm((toMin(day.now) + Math.floor((Date.now() - loadedAt.current) / 60000)) % 1440));
-          const facts = [staff ? it.patient : null, it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
+          const facts = [staff ? it.patient : null, it.room && !staff ? `in ${it.room}` : it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
           // A finished treatment folds to one row, so the next one is on the first screen (#640).
           if (staff && it.done && !unfolded.includes(it.id) && !said(it.id).length) {
             return <Row key={it.id} title={`${it.start_time}–${end} · ${it.therapy}`} facts={`Done · ${facts}`} trailing="Open ›" onClick={() => setUnfolded([...unfolded, it.id])} />;
@@ -312,7 +329,7 @@ export default function LinkView() {
           return (
             <ItemRow key={it.id} form
               title={<span aria-label={`${it.start_time} ${it.therapy}`}>{it.start_time}–{end} · {it.therapy}</span>}
-              facts={facts}>
+              facts={it.was ? <>{facts}<span className="block font-semibold text-notice">Moved, it was {it.was}</span></> : facts}>
               {!staff && it.description ? <p className="text-sm">{it.description}</p> : null}
               {staff && (it.products?.length || it.amenities?.length) ? <p className="text-sm">{[...(it.amenities || []), ...(it.products || [])].join(", ")}</p> : null}
 
@@ -377,14 +394,14 @@ export default function LinkView() {
         </ListGroup>
       ) : null}
       <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) { setMine(null); if (readDraft(detailsDraft)) notSent(openDetails); } }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
-        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} value={mine[k] ?? ""} onChange={(e) => typeDetail({ ...mine, [k]: e.target.value })} />) : null}
+        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} autoComplete={AUTOFILL[k] ?? "off"} value={mine[k] ?? ""} onChange={(e) => typeDetail({ ...mine, [k]: e.target.value })} />) : null}
       </BottomSheet>
       {day.meals?.length ? <ListGroup title="Meals">{day.meals.map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null}
 
       {isDoctor && leaving.length ? (
         <section className="mt-2" aria-label={inWords("Discharge summaries")}>
           <ListGroup title={inWords("Discharge summaries")} count={leaving.length}>
-            {leaving.map((l) => <Row key={l.stay_id} title={l.name} facts={`Leaves ${dayText(l.to)}`} trailing={l.final ? "Final" : l.saved ? "Draft" : "To write"} onClick={() => openDischarge(l.stay_id)} />)}
+            {leaving.map((l) => <Row key={l.stay_id} title={l.name} facts={`Leaves ${dayText(l.to)}${l.saved && !l.final ? " · the centre makes it final" : ""}`} trailing={l.final ? "Final" : l.saved ? "Saved" : "To write"} onClick={() => openDischarge(l.stay_id)} />)}
           </ListGroup>
         </section>
       ) : null}
