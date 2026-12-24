@@ -108,4 +108,4 @@ const classes: StarterClass[] = [
   { name: 'Health talk', start: '20:00', end: '20:30', optional: true },
 ];
 
-export const naturopathy: Kind = { therapies, common, rooms, diets, packages, starters, classes };
+export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, rules: {} };

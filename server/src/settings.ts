@@ -6,6 +6,7 @@ import { firstRefusal } from './plainErrors.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from './server.js';
 import { wipeDemo, makeItMine, plainAccommodation, KEEPABLE, type Keep } from './demoData.js';
+import { EXAMPLE_KIND, KINDS, KIND_IDS, setKind } from './kinds/index.js';
 import { letterheadSchema } from './discharge.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -66,6 +67,7 @@ const settingsSchema = z.object({
   support_whatsapp: z.string().trim().regex(/^\d{8,15}$/, 'Use international format with no + or leading zero, e.g. 420777558262').or(z.literal('')).nullish(),
   patient_support_whatsapp: z.string().trim().regex(/^\d{8,15}$/, 'Use international format with no + or leading zero, e.g. 420777558262').or(z.literal('')).nullish(),
   setup_complete: z.boolean().optional(),
+  centre_kind: z.enum(KIND_IDS).optional(),
   enforce_gender_match: z.boolean().optional(),
   max_treatments_per_day: z.number().int().min(1).max(12).optional(),
   show_footer: z.boolean().optional(),
@@ -130,7 +132,10 @@ settingsRouter.put('/', requireAdmin, async (req: Request, res: Response) => {
     if (parsed.data[key] === undefined) delete data[key];
     else data[key] = parsed.data[key] || null;
   }
-  const saved = await prisma.settings.update({ where: { id: SINGLETON_ID }, data });
+  const saved = await prisma.$transaction(async (tx) => {
+    if (parsed.data.centre_kind) await setKind(tx, parsed.data.centre_kind);
+    return tx.settings.update({ where: { id: SINGLETON_ID }, data });
+  });
   // Shorter hours leave bookings outside them; say how many, and the first day, so the admin can fix them in the day check.
   const clock = centreClock(saved.timezone || 'Asia/Kolkata');
   const ahead = await prisma.appointment.findMany({
@@ -152,6 +157,14 @@ settingsRouter.put('/setup-reviewed', requireAdmin, async (req: Request, res: Re
   res.json({ setup_reviewed: saved.setup_reviewed });
 });
 
+/** The kinds of centre to pick from (#1453), each with what Make it mine lists for it. */
+settingsRouter.get('/kinds', async (_req: Request, res: Response) => {
+  res.json(Object.entries(KINDS).map(([id, k]) => ({
+    id, label: k.label, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
+    therapies: k.therapies.filter((t) => !t.consultation).map((t) => ({ name: t.name, common: k.common.includes(t.name) })),
+  })));
+});
+
 const clearDemoData = (keep: Keep[] = []) => prisma.$transaction((tx) => wipeDemo(tx, keep), { timeout: 120000 });
 
 // `keep` names what stays (#108); "templates" is the wizard's therapies and rooms.
@@ -170,10 +183,13 @@ settingsRouter.post('/make-it-mine', requireAdmin, async (req: Request, res: Res
   const name = z.string().trim().min(1).max(80);
   const body = z.object({
     centre_name: name,
+    kind: z.enum(KIND_IDS).default(EXAMPLE_KIND),
     team: z.array(z.object({ name, gender: z.enum(['male', 'female']), doctor: z.boolean() })).min(1).max(60),
-    rooms: z.array(z.object({ id: z.string().uuid(), name })).min(1).max(60),
+    // The example's rooms and therapies by id; another kind's by their name in its list.
+    rooms: z.array(z.object({ id: name, name })).min(1).max(60),
     consult_room: name.default('OPD'),
-    therapy_ids: z.array(z.string().uuid()).max(200),
+    therapy_ids: z.array(name).max(200),
+    classes: z.array(name).max(50).default([]),
     new_therapies: z.array(name).max(100).default([]),
     opening_time: timeString.optional(),
     closing_time: timeString.optional(),
@@ -192,7 +208,8 @@ export async function resetDemo() {
   const settings = await prisma.settings.findUnique({ where: { id: SINGLETON_ID } });
   if (!settings?.demo_data) return false;
   await clearDemoData();
-  // A rule one demo visitor changed would change what the next one is shown (#389).
+  // A rule or a kind one demo visitor changed would change what the next one is shown (#389).
+  await prisma.$transaction((tx) => setKind(tx, EXAMPLE_KIND));
   await prisma.settings.update({ where: { id: SINGLETON_ID }, data: { attention_rules: Prisma.DbNull } });
   // The seed is the same script a new install runs; it only fills an empty database.
   const seed = fileURLToPath(new URL('../src/seed.ts', import.meta.url));
