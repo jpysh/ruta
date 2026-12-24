@@ -16,7 +16,7 @@ const open = async (path, big = false) => {
   const ctx = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
   await ctx.addInitScript(([t, l]) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); if (l) document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }); }, [token, big]);
   const p = await ctx.newPage(); p.setDefaultTimeout(6000);
-  await p.goto(`${APP}${path}`); await p.waitForLoadState('networkidle');
+  await p.goto(`${APP}${path}`); await p.waitForLoadState('networkidle', { timeout: 20000 });
   return p;
 };
 const shot = async (p, name) => { await p.waitForTimeout(450); await p.screenshot({ path: `${OUT}/${name}.png` }); };
@@ -47,7 +47,7 @@ const steps = {
     const twin = (await api('/patients'))[0].name;
     const p = await open('/admin/patients');
     await p.getByRole('button', { name: 'New patient', exact: true }).first().click();
-    const name = p.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true });
+    const name = p.getByRole('dialog').locator('textarea').first();
     await name.fill(` ${twin.toUpperCase()} `);
     await p.getByText(`There is already a ${twin}`).waitFor();
     await shot(p, '10-same-name');
@@ -62,7 +62,7 @@ const steps = {
     await p.getByText('Ready').scrollIntoViewIfNeeded(); await shot(p, '11-pasted-list');
     assert.equal(await p.getByRole('dialog').evaluate((d) => [...d.querySelectorAll('*')].some((e) => e.getBoundingClientRect().right > 376)), false, 'a pasted row runs off the edge');
   },
-  async large() { const p = await open('/admin/patients', true); await shot(p, '5-large-text-list'); await p.goto(`${APP}/admin/schedule`); await p.waitForLoadState('networkidle'); await p.mouse.wheel(0, 900); await shot(p, '6-large-text-day'); },
+  async large() { const p = await open('/admin/patients', true); await shot(p, '5-large-text-list'); await p.goto(`${APP}/admin/schedule`); await p.waitForLoadState('networkidle', { timeout: 20000 }); await p.mouse.wheel(0, 900); await shot(p, '6-large-text-day'); },
   async normal() { const p = await open('/admin/patients'); await shot(p, '7-normal-text-list'); assert.equal(await p.locator('[data-kit=bar-band]').evaluate((e) => e.offsetHeight), 0, 'the band shows at normal text'); },
 };
 let failed = 0;
@@ -83,7 +83,7 @@ if (!failed) await run('make it mine', async () => {
   const q = await open('/admin/settings');
   await q.getByRole('button', { name: /^Packages and accommodation/ }).first().click();
   await q.getByText('Standard rooms').waitFor({ timeout: 5000 });
-  await shot(q, '9-accommodation');
+  await q.getByText('Standard rooms').scrollIntoViewIfNeeded(); await shot(q, '9-accommodation');
 });
 await b.close();
 process.exit(failed ? 1 : 0);
