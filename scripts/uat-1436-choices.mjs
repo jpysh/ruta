@@ -24,7 +24,7 @@ const page = async (big) => {
 };
 const shot = async (p, name) => { await p.waitForTimeout(700); await p.screenshot({ path: `${OUT}/${name}.png` }); const cut = await p.evaluate(cutText); console.log(name, 'cut text:', JSON.stringify(cut), 'sideways:', await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)); };
 const booked = async () => (await (await fetch(`${APP}/api/patients/${due.patient_id}/next-week?date=${today}`, { headers: auth })).json()).lines.length;
-const all = await round(); const due = all.find((r) => r.due && r.choices?.same && r.choices.plans.length); const other = all.find((r) => r.patient_id !== due?.patient_id && !r.due && !r.booked);
+const all = await round(); const due = all.find((r) => r.due && r.choices?.same && r.choices.plans.length);
 try {
   const open = async (x) => { await x.goto(`${APP}/l/${link}?date=${today}`); await x.getByRole('region', { name: 'Round' }).getByText(/seen$/).first().waitFor(); };
   const row = (x, r) => x.getByRole('region', { name: 'Round' }).getByRole('button', { name: new RegExp(`^${r.name}`) }).first();
@@ -41,9 +41,15 @@ try {
   const before = await booked(); await p.getByRole('button', { name: 'Save the plan' }).tap(); await p.waitForTimeout(600);
   console.log('saved:', (await round()).find((r) => r.patient_id === due.patient_id).seen?.changed, '| lines booked before and after:', before, await booked());
   // The desk books another patient's week from paper; the doctor's list marks it until they are seen.
-  const wk = await (await fetch(`${APP}/api/patients/${other.patient_id}/next-week?date=${today}`, { headers: auth })).json();
-  const res = await fetch(`${APP}/api/patients/${other.patient_id}/next-week`, { method: 'POST', headers: auth, body: JSON.stringify({ date: today, days: 7, review: false, prescriber_id: doctor.id, lines: wk.lines.filter((l) => l.sessions.length && !l.missing.length).map((l) => ({ from_therapy_id: l.from_therapy_id, therapy_id: l.therapy_id })) }) });
-  console.log('desk booked for', other.name, res.status, (await res.json()).count);
+  const abhyanga = (await (await fetch(`${APP}/api/therapies`, { headers: auth })).json()).find((t) => t.name === 'Abhyanga');
+  let other, count = 0;
+  for (other of all.filter((r) => !r.due && !r.booked && r.days - r.day > 3)) {
+    const res = await fetch(`${APP}/api/patients/${other.patient_id}/next-week`, { method: 'POST', headers: auth, body: JSON.stringify({ date: today, days: 7, review: false, name: 'Rejuvenation', prescriber_id: doctor.id, lines: [{ from_therapy_id: abhyanga.id, therapy_id: abhyanga.id, sessions: 3 }] }) });
+    count = res.ok ? (await res.json()).count : 0;
+    if (count) break;
+  }
+  console.log('desk booked for', other.name, count);
+  if (!count) throw new Error('nothing could be booked, so there is no mark to look at');
   await open(p); const list = await round(); console.log('first of the rest:', list.find((r) => !r.due && !r.booked).name);
   await row(p, other).evaluate((e) => e.scrollIntoView({ block: 'center' })); await shot(p, '4-new-plan-booked');
   await row(p, other).tap(); await area(p).waitFor(); await shot(p, '5-what-was-booked');
