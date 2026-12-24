@@ -423,6 +423,17 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
     const nameH = doc.heightOfString(it.name, { width: colWidths[0] - 8 }) + 6;
     return Math.max(18, nameH, ...it.cells.map((cell, c) => cellHeight(cell, colWidths[c + 1]) + 6));
   };
+  // A quiet day leaves most of the page white, so it prints larger: the biggest type that breaks no word and
+  // still keeps the whole sheet on one page (#1416). A full day stays exactly as fitted above.
+  const fitted = cellFont;
+  const roomy = [13, 12, 11, 10].find((size) => {
+    cellFont = size;
+    if (items.reduce((sum, it) => sum + itemHeight(it), headerH) > pageBottom - startY) return false;
+    doc.font('Helvetica-Bold').fontSize(size);
+    return rowItems.every((r) => r.name.split(/\s+/).every((word) => fitsWord(word, colWidths[0]))
+      && r.cells.every((cell, c) => cell.every((l) => lineText(l).split(/\s+/).every((word) => fitsWord(word, colWidths[c + 1])))));
+  });
+  cellFont = fitted === 9 && roomy ? roomy : fitted;
   const heights = items.map(itemHeight);
 
   // Page breaks are chosen before anything is drawn, because PDFKit cannot
