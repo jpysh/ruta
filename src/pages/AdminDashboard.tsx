@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useTrial } from "@/lib/centreName";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useLocation, useNavigate } from "react-router-dom";
+import { LinkAlerts } from "@/components/LinkAlerts";
 import { BottomBar, WeekStrip, SCREENS } from "@/components/BottomBar";
 import { GuestRooms } from "@/components/GuestRooms";
 import { TeamRooms } from "@/components/TeamRooms";
@@ -402,6 +403,8 @@ const AdminDashboard = () => {
     try { setDismissed(JSON.parse(localStorage.getItem(`attentionDismissed:${exceptionDayKey}`) || '[]')); } catch { setDismissed([]); }
   }, [exceptionDayKey]);
   const dismiss = (id: string) => {
+    // A staff report is put away for everyone, not only on this phone: the sender's page then says it was seen (#1474).
+    if (id.startsWith('ISSUE:')) void fetch(`${API_BASE}/link-issues/${id.slice(6)}/seen`, { method: 'POST' }).catch(() => {});
     const next = [...dismissed, id];
     setDismissed(next);
     try { localStorage.setItem(`attentionDismissed:${exceptionDayKey}`, JSON.stringify(next)); } catch { /* private window */ }
@@ -585,6 +588,7 @@ const AdminDashboard = () => {
       {/* The phone design widened on a desktop, never a second layout (#67): one centred column. */}
       {/* No top padding: each screen's own header carries the design's 12–14px (#193). */}
       <div className="mx-auto w-full max-w-xl px-3 pb-3">
+        <LinkAlerts onSeen={loadDayCheck} />
         {demoPassword && !passwordLater ? <Strip action="Change it" onLater={() => { try { localStorage.setItem(laterKey, new Date().toDateString()); } catch { /* still hidden for now */ } setPasswordLater(true); }} onAction={() => { setSettingsSheet('account'); go('settings'); }}>Still on the demo password.</Strip> : null}
         <Tabs value={activeTab} onValueChange={go} className="space-y-6 [&>[role=tabpanel]]:mt-0">
           {/* Swipe the day left and right, as the date sheet says (#67). */}

@@ -236,6 +236,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
     if (changed.length) return `Settings changed: ${changed.slice(0, 3).map((k) => k.replace(/_/g, ' ')).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}`;
   }
   if (kind === 'settings') return ({ import: 'A backup restored', 'clear-demo-data': 'Example data cleared', 'reset-demo-data': 'Example data reset' } as Record<string, string>)[id] || 'Settings changed';
+  if (kind === 'link-issues') return 'A report from a private link marked as seen';
   if (kind === 'attention') return 'What needs you rules changed';
   if (kind === 'account') return 'Your password changed';
   if (kind === 'mcp-key') return 'The assistant key changed';
