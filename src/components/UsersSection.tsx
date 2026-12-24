@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import { API_BASE } from "@/lib/apiBase";
-import { BottomSheet, Empty, ListGroup, Row, Seg, SheetFoot, Switch, Text, noteText, Btn } from "@/components/kit";
+import { BottomSheet, Empty, ListGroup, Row, Seg, SectionHead, SheetFoot, Switch, Text, noteText, Btn } from "@/components/kit";
 
 type Role = "admin" | "staff";
 type User = { id: string; email: string; name: string | null; role: Role; is_active: boolean; last_login: string | null };
@@ -100,55 +100,47 @@ export const UsersSection = ({ onCount }: { onCount?: (n: number) => void }) => 
   );
 };
 
-/** Available to every signed-in user, including staff. */
-export const ChangeEmailCard = ({ email, onChanged }: { email: string; onChanged: () => void }) => {
-  const [next, setNext] = useState("");
+/** Available to every signed-in user, including staff. The current password is asked once, for either change. */
+export const AccountCard = ({ email, onChanged }: { email: string; onChanged: () => void }) => {
   const [current, setCurrent] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    setBusy(true);
+  const [nextEmail, setNextEmail] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState<"email" | "password" | null>(null);
+  const mismatch = confirm !== "" && next !== confirm;
+  const changeEmail = async () => {
+    setBusy("email");
     try {
-      const res = await sent("/account/change-email", "POST", { email: next, current_password: current });
+      const res = await sent("/account/change-email", "POST", { email: nextEmail, current_password: current });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(data?.error || "Could not change your email"); return; }
       toast.success(`You now sign in as ${data.email}`);
       // People with access tells your own row by this, so it must follow the change (#927).
       try { localStorage.setItem("authUser", data.email); } catch { /* private window: the next sign-in sets it */ }
-      setNext(""); setCurrent(""); onChanged();
-    } finally { setBusy(false); }
+      setNextEmail(""); setCurrent(""); onChanged();
+    } finally { setBusy(null); }
   };
-  return (
-    <div>
-      <Text label="New email" type="email" inputMode="email" autoComplete="email" note={email ? `Now: ${email}` : undefined} value={next} onChange={(e) => setNext(e.target.value)} />
-      <Text label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Btn kind="primary" className="mt-4" disabled={busy || !next.includes("@") || !current} onClick={submit}>{busy ? "Changing…" : "Change my email"}</Btn>
-    </div>
-  );
-};
-
-export const ChangePasswordCard = ({ onChanged }: { onChanged?: () => void }) => {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
-  const mismatch = confirm !== "" && next !== confirm;
-  const submit = async () => {
-    setBusy(true);
+  const changePassword = async () => {
+    setBusy("password");
     try {
       const res = await sent("/account/change-password", "POST", { current_password: current, new_password: next });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(data?.error || "Could not change your password"); return; }
       toast.success("Password changed");
-      setCurrent(""); setNext(""); setConfirm(""); onChanged?.();
-    } finally { setBusy(false); }
+      setCurrent(""); setNext(""); setConfirm(""); onChanged();
+    } finally { setBusy(null); }
   };
   return (
     <div>
-      <Text label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <Text label="Current password" type="password" autoComplete="current-password" note="Needed for either change below." value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <SectionHead>Sign-in email</SectionHead>
+      <Text label="New email" type="email" inputMode="email" autoComplete="email" note={email ? `Now: ${email}` : undefined} value={nextEmail} onChange={(e) => setNextEmail(e.target.value)} />
+      <Btn kind="primary" className="mt-4" disabled={!!busy || !nextEmail.includes("@") || !current} onClick={changeEmail}>{busy === "email" ? "Changing…" : "Change my email"}</Btn>
+      <SectionHead>New password</SectionHead>
       <Text label="New password" type="password" autoComplete="new-password" note="At least 8 characters." valid={next.length >= 8} value={next} onChange={(e) => setNext(e.target.value)} />
       <Text label="New password again" type="password" autoComplete="new-password" valid={!!confirm && !mismatch} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       {mismatch ? <p role="alert" className="mt-1 text-sm font-semibold text-destructive">The two new passwords are different.</p> : null}
-      <Btn kind="primary" className="mt-4" disabled={busy || !current || next.length < 8 || next !== confirm} onClick={submit}>{busy ? "Changing…" : "Change my password"}</Btn>
+      <Btn kind="primary" className="mt-4" disabled={!!busy || !current || next.length < 8 || next !== confirm} onClick={changePassword}>{busy === "password" ? "Changing…" : "Change my password"}</Btn>
     </div>
   );
 };

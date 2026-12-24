@@ -12,7 +12,7 @@ import { ZoneOptions } from "@/pages/SetupWizard";
 import { AssistantSection } from "@/components/AssistantSection";
 import { AccommodationEditor, PackagesEditor } from "@/components/Catalogues";
 import { BackupsSheet, HelpSheet, PrintedSheet, ago, type Backups } from "@/components/SettingsMore";
-import { ChangeEmailCard, ChangePasswordCard, UsersSection } from "@/components/UsersSection";
+import { AccountCard, UsersSection } from "@/components/UsersSection";
 import PageHead from "@/components/PageHead";
 import { needCount, type Attention } from "@/lib/attention";
 import { pair,
@@ -306,7 +306,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
             <TimeList label="Closes" times={DAY_TIMES} after={settings.opening_time} value={settings.closing_time} onChange={(t) => update("closing_time", t)} />
           </div>
           <Group label="Open on"><Days value={settings.working_days} onChange={(d) => update("working_days", d)} /></Group>
-          <Group label="Each time slot is">
+          <Group label="Treatments can start every">
             <Seg options={[...new Set([...SLOT_OPTIONS, settings.slot_minutes])].sort((a, b) => a - b).map((m) => [m, `${m} min`] as [number, string])} value={settings.slot_minutes} onChange={(m) => update("slot_minutes", m)} />
           </Group>
           <Dropdown label="Timezone" id="timezone" value={settings.timezone} onChange={(e) => update("timezone", e.target.value)}>
@@ -333,10 +333,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
       <BottomSheet open={sheet === "account"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Your account">
         {account?.demo_password ? <div className="mt-2"><Callout tone="alert" title="Change the demo password">Anyone who has seen the demo knows demo1234. Choose your own below.</Callout></div> : null}
-        <SectionHead>Sign-in email</SectionHead>
-        <ChangeEmailCard email={account?.email ?? ""} onChanged={loadAccount} />
-        <SectionHead>Password</SectionHead>
-        <ChangePasswordCard onChanged={loadAccount} />
+        <AccountCard email={account?.email ?? ""} onChanged={loadAccount} />
         {isAdmin ? <><SectionHead>Your AI assistant</SectionHead><AssistantSection /></> : null}
       </BottomSheet>
 
