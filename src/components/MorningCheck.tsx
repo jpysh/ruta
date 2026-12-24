@@ -89,7 +89,7 @@ export function MorningCheck({ token, folded }: { token: string; /** On the doct
           </div>
           <Group label="How do they feel?"><Seg<Feeling | ""> options={Object.entries(FEELINGS) as [Feeling, string][]} value={form.feeling} onChange={(feeling) => change({ feeling })} /></Group>
           <Area label="In their words (optional)" rows={2} maxLength={500} value={form.note} onChange={(e) => change({ note: e.target.value })} />
-          {tried && !wrong && odd.length ? <div role="alert" className="mt-3"><Callout tone="notice" title={`${odd.join(", ")}: unusual. Is this right?`} actions={<Btn inline disabled={busy} onClick={() => save(true)}>Yes, save it</Btn>}>Not saved yet. Saved as it is, the admin and the doctor are told.</Callout></div> : null}
+          {tried && !wrong && odd.length ? <div role="alert" ref={(el) => el?.scrollIntoView({ block: "end" })} className="mt-3 scroll-mb-4 pb-1"><Callout tone="notice" title={`${odd.join(", ")}: unusual. Is this right?`} actions={<Btn inline disabled={busy} onClick={() => save(true)}>Yes, save it</Btn>}>Not saved yet. Saved as it is, the admin and the doctor are told.</Callout></div> : null}
           {failed ? <div className="mt-3"><Callout tone="alert" title={failed} /></div> : null}
         </div> : null}
       </BottomSheet>

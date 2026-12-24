@@ -40,7 +40,9 @@ try {
   const nurse = staff.find((s) => s.name === 'Nurse Asha');
   const link = (await post(`/staff/${nurse.id}/link`, token)).token;
   const p = await page(false);
-  await p.goto(`${APP}/l/${link}`); await p.getByRole('region', { name: 'Morning check' }).getByText(/of \d+ done/).waitFor();
+  // By date: after closing the link opens on tomorrow, which has no check yet.
+  const { today } = await (await fetch(`${APP}/api/public/link/${link}`)).json();
+  await p.goto(`${APP}/l/${link}?date=${today}`); await p.getByRole('region', { name: 'Morning check' }).getByText(/of \d+ done/).waitFor();
   await shot(p, '3-list');
   await tap(p, p.getByRole('region', { name: 'Morning check' }).getByRole('button').first());
   const t0 = Date.now();
@@ -50,7 +52,7 @@ try {
     await tap(p, dlg(p).getByRole('radio', { name: i === 7 ? 'Unwell' : 'Well', exact: true }).or(dlg(p).getByRole('button', { name: i === 7 ? 'Unwell' : 'Well', exact: true })).first());
     if (i === 1) await shot(p, '4-guest');
     await tap(p, dlg(p).getByRole('button', { name: /^Save/ }));
-    if (i === 4) { await shot(p, '5-unusual'); await tap(p, dlg(p).getByRole('button', { name: 'Yes, save it' })); }
+    if (i === 4) { await shot(p, '5-unusual'); const y = await dlg(p).getByRole('button', { name: 'Yes, save it' }).boundingBox(), f = await dlg(p).getByRole('button', { name: 'Answer the question above' }).boundingBox(); expect(y.y + y.height <= f.y, 'the question and its button show without scrolling'); await tap(p, dlg(p).getByRole('button', { name: 'Yes, save it' })); }
     await p.waitForFunction((n) => !document.querySelector('[role=dialog]')?.textContent.includes(n), who);
   }
   console.log(`ten guests: ${taps} taps (one to open the first, one more for the unusual reading), ${Date.now() - t0} ms by script`);
@@ -61,7 +63,7 @@ try {
   await a.goto(APP); await a.waitForTimeout(2000); const day = await a.locator('body').innerText();
   expect(/85\/38/.test(day) && /unwell/i.test(day), 'both are in red on the admin\'s day'); await shot(a, '7-admin');
   const doctor = staff.find((s) => s.role === 'doctor');
-  const d = await page(false); await d.goto(`${APP}/l/${(await post(`/staff/${doctor.id}/link`, token)).token}`); await d.waitForTimeout(2500);
+  const d = await page(false); await d.goto(`${APP}/l/${(await post(`/staff/${doctor.id}/link`, token)).token}?date=${today}`); await d.waitForTimeout(2500);
   const round = await d.locator('body').innerText();
   expect(/85\/38/.test(round) && /unwell/i.test(round), 'both are on the doctor\'s round'); expect(/Morning check\s*10 of/i.test(round), 'the doctor sees ten done in one folded row'); await shot(d, '8-doctor');
 } finally { await b.close(); }
