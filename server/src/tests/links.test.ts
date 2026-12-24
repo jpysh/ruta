@@ -216,6 +216,40 @@ try {
   assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: guest.id } })).doctor_plan, 'Shirodhara alternate days', 'Undo restores the plan before it');
   await prisma.patient.update({ where: { id: guest.id }, data: { doctor_plan: 'Changed at the desk' } });
   assert.equal((await see(d, guest.id, { seen: false })).status, 409, 'never over what the desk wrote since');
+  // A guest said to be unwell (#1474): red on the admin's screen until marked seen, and first on the round
+  // until a doctor has looked, whatever the admin did and even after an earlier "Seen, no change" today.
+  {
+    const alerts = async () => (await (await call('/link-alerts', undefined, admin)).json()) as { id: string; kind: string; by: string; guest: string | null; room: string | null; treatment: string | null; at: string }[];
+    const sickRow = async () => ((await (await call(`/public/link/${d}/round`)).json()) as { patient_id: string; unwell: { by: string; at: string } | null }[]);
+    const room = await prisma.therapyRoom.create({ data: { name: `Shiva ${tag}`, amenities: [], weekly_schedule: {} } });
+    const now = await prisma.appointment.create({ data: { patient_id: calm, therapy_id: therapy.id, staff_id: therapist.id, room_id: room.id, scheduled_date: iso(0), start_time: '00:00', duration_minutes: 1439, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+    extra.push(now.id);
+    assert.equal((await see(d, calm, { seen: true })).status, 200);
+    try {
+      assert.equal((await call('/link-alerts')).status, 401, 'the alerts need a sign-in');
+      assert.equal((await call(`/public/link/${t2}/issues`, { kind: 'unwell', appointment_id: now.id })).status, 201);
+      const sick = (await alerts()).find((a) => a.guest === `Calm ${tag}`);
+      assert.ok(sick && sick.kind === 'unwell' && sick.by === therapist.name && sick.room === room.name && /^\d\d:\d\d$/.test(sick.at), `who, which guest, which room, since when: ${JSON.stringify(await alerts())}`);
+      // An SOS with no treatment named takes the one being given now.
+      assert.equal((await call(`/public/link/${t2}/issues`, { kind: 'sos' })).status, 201);
+      const sos = (await alerts()).find((a) => a.kind === 'sos' && a.by === therapist.name && a.room === room.name);
+      assert.ok(sos && (sos as { likely?: boolean }).likely, 'an SOS says the probable room');
+      // A centre in use may have another unwell guest above this one, never a well one.
+      const above = async () => { const all = await sickRow(); return all.slice(0, all.findIndex((r) => r.patient_id === calm) + 1); };
+      assert.ok((await above()).length && (await above()).every((r) => r.unwell), 'first on the round, though seen earlier today');
+      assert.equal((await above()).pop()?.unwell?.by, therapist.name, 'with who said so');
+      assert.equal((await call(`/link-issues/${sick!.id}/seen`, {}, admin)).status, 200);
+      assert.ok(!(await alerts()).some((a) => a.id === sick!.id), 'marked seen, it leaves the admin\'s screen');
+      const said = (await (await call(`/public/link/${t2}`)).json()).said as { kind: string; seen: boolean }[];
+      assert.ok(said.some((s) => s.kind === 'unwell' && s.seen) && said.some((s) => s.kind === 'sos' && !s.seen), 'and the therapist\'s page says which was seen');
+      assert.ok((await above()).pop()?.unwell, 'the doctor still has to look');
+      assert.equal((await see(d, calm, { seen: true })).status, 200);
+      assert.equal((await sickRow()).find((r) => r.patient_id === calm)?.unwell, null, 'then it is an ordinary row again');
+    } finally {
+      await prisma.appointment.delete({ where: { id: now.id } });
+      await prisma.therapyRoom.delete({ where: { id: room.id } });
+    }
+  }
   // The desk or another doctor wrote since the round was opened: refused, the newer plan returned, nothing written.
   const visitsKept = () => prisma.auditLog.count({ where: { action: 'round', entity_id: guest.id } });
   const kept = await visitsKept();

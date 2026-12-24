@@ -11,7 +11,7 @@ import { generateRecordsPdf } from './pdf/recordsPdf.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 import { dischargeOf, saveDischarge } from './discharge.js';
 import { staffWeek } from './staffWeek.js';
-import { linkLapsed, newLinkToken, whoToTell } from './links.js';
+import { linkLapsed, newLinkToken, openAlerts, whoToTell } from './links.js';
 import { beforeConsultation, findConflict, HAPPENING, loadDay, nearestFreeTime, oncePerCourse, softWarnings, staffDay, fullFrom, type Action } from './appointmentGuard.js';
 import { moveOffClosedDays, replanRoomDay, replanStaffDay, restPatientDay, acceptPlan, applyPlan, undoReplan, type Pin } from './replan.js';
 import { randomUUID } from 'node:crypto';
@@ -1369,6 +1369,14 @@ app.post('/day-check', async (req: Request, res: Response) => {
 /** Who is on leave, and when each therapist is tied up, for the schedule's "who is free". */
 // Private links (#219): the person's link, made on first ask. ?renew=1 makes a
 // new one, which stops the old.
+/** An SOS or a guest unwell, on the admin's screen until someone marks it seen (#1474). Any staff report can be marked. */
+app.get('/link-alerts', async (_req: Request, res: Response) => { res.json(await openAlerts(prisma)); });
+app.post('/link-issues/:id/seen', async (req: Request, res: Response) => {
+  const { count } = await prisma.linkIssue.updateMany({ where: { id: String(req.params.id) }, data: { seen: true } });
+  if (!count) { res.status(404).json({ error: 'Not found' }); return; }
+  res.json({ ok: true });
+});
+
 app.post('/staff/:id/link', requireAdmin, async (req: Request, res: Response) => {
   const s = await prisma.staff.findUniqueOrThrow({ where: { id: String(req.params.id) } });
   const token = s.link_token && req.query.renew !== '1' ? s.link_token : (await prisma.staff.update({ where: { id: s.id }, data: { link_token: newLinkToken() } })).link_token;
