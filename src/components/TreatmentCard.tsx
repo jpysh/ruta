@@ -312,7 +312,7 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
   /** Opened from a free hour of the day: who can come then, and its times first. */
   hour?: string;
   open: boolean; onClose: () => void; day: string; today: string; isToday: boolean; nowMinutes: number;
-  refresh: () => Promise<void>; patient?: { id: string; name: string; consult?: boolean } | null;
+  refresh: () => Promise<void>; patient?: { id: string; name: string; consult?: boolean; therapy?: string } | null;
   /** Changes when the team does, so the lists are asked again after a therapist is added. */
   rev?: number;
   /** Actions that leave the sheet's own screen (adding a therapist). */
@@ -383,6 +383,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
       setFacts(d.therapies);
       // A consultation is preselected only when the booking starts from a new patient's "book consultation".
       if (patient?.consult && chosen.id === patient.id) setTherapyId((cur) => cur || d.therapies.find((t: TherapyFact) => t.is_consultation)?.id || "");
+      // Opened from "1 not booked" on their card: that therapy, unless they already have it this day.
+      if (patient?.therapy && chosen.id === patient.id) setTherapyId((cur) => cur || d.therapies.find((t: TherapyFact) => t.name === patient.therapy && !t.taken)?.id || "");
     }).catch(() => setFacts([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, chosen, date, rev, round]);

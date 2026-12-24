@@ -67,7 +67,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   const [card, setCard] = useState<CardAppt | null>(null);
   const [booking, setBooking] = useState(false);
   const [bookHour, setBookHour] = useState<string | undefined>();
-  const [bookFor, setBookFor] = useState<{ id: string; name: string; consult?: boolean } | null>(null);
+  const [bookFor, setBookFor] = useState<{ id: string; name: string; consult?: boolean; therapy?: string } | null>(null);
   const [pdfLoading, setPdfLoading] = useState<PrintKind | null>(null);
   // Two sheets off the same day: the patient one for the notice board, the
   // therapist rota for the treatment team.
@@ -279,5 +279,5 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       refresh={() => refreshDay(bookDay)} />
   );
 
-  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean }) => { setBookFor(p || null); setBookHour(undefined); setBooking(true); }, openCard: setCard, printSheet, shareSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
+  return { tab: <>{tab}{cardSheet}{bookSheet}</>, openBook: (p?: { id: string; name: string; consult?: boolean; therapy?: string }) => { setBookFor(p || null); setBookHour(undefined); setBooking(true); }, openCard: setCard, printSheet, shareSheet, pdfLoading, view, setView, query, setQuery, searching, setSearching };
 }

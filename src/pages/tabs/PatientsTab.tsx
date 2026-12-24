@@ -199,7 +199,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   startOn?: 'followup' | 'week' | null; onStarted?: () => void;
   openTreatment: (a: CardAppt) => void; changeMeals: (p: { id: string; name: string }) => void;
   changePackage: (p: ResidentDay) => void; changeHouse: (p: ResidentDay) => void;
-  changeStay: (p: ResidentDay) => void; book: (p: { id: string; name: string; consult?: boolean; date?: string }) => void; details: (id: string) => void;
+  changeStay: (p: ResidentDay) => void; book: (p: { id: string; name: string; consult?: boolean; therapy?: string; date?: string }) => void; details: (id: string) => void;
   /** What the Details row says: what is filled, or what to add. */
   detailsHint: (id: string) => string;
 }) {
@@ -436,7 +436,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
           {/* What the plan promised against what was given, so nobody leaves short. One owed opens the booking. */}
           {d.given.length ? (
             <div className="mt-3"><ListGroup>
-              <TextRow label="Given so far" onClick={d.given.some((g) => g.owed) && !leavingToday ? () => book({ id: d.id, name: d.name, ...(d.coming ? { date: d.coming.start_date } : {}) }) : undefined}>
+              <TextRow label="Given so far" onClick={d.given.some((g) => g.owed) && !leavingToday ? () => book({ id: d.id, name: d.name, therapy: d.given.find((g) => g.owed)?.therapy, ...(d.coming ? { date: d.coming.start_date } : {}) }) : undefined}>
                 {d.given.map((g) => <span key={g.therapy} className="block">{`${g.therapy} ${g.given} of ${g.promised}`}{g.booked ? `, ${g.booked} booked` : ''}{g.owed ? <span className="font-semibold text-notice">, {g.owed} not booked</span> : null}</span>)}
               </TextRow>
             </ListGroup></div>
@@ -556,7 +556,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   /** A treatment on the resident card opens the treatment card, on its day. */
   openTreatment: (a: CardAppt) => void;
   /** A booking, for the patient on a card when there is one. */
-  book: (p?: { id: string; name: string; consult?: boolean; date?: string }) => void;
+  book: (p?: { id: string; name: string; consult?: boolean; therapy?: string; date?: string }) => void;
   /** "Search everything": the same words, over treatments. */
   searchEverything: (q: string) => void;
   /** "Edit the list" on a package or accommodation picker opens that list in Settings. */
