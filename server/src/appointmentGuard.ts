@@ -7,7 +7,7 @@
  * that check, on the server, where it cannot be skipped.
  */
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, roomEventBusy, staffEventBusy, teamOf, toMinutes, type EventRow } from './availability.js';
+import { centreClock, centreClosed, hoursOn, offOnDay, overlaps, roomEventBusy, staffEventBusy, teamOf, toMinutes, type EventRow, NO_TREATMENTS } from './availability.js';
 
 export type Conflict = { reason: string; message: string; details?: Record<string, unknown> };
 
@@ -141,7 +141,7 @@ export function findConflict(c: Candidate, ctx: DayContext): Conflict | null {
     return { reason: 'THERAPY_OFF', message: `${therapy?.name || 'That therapy'} is not given ${whenOff(therapyOff)} (${therapyOff.label}).`, details: { therapy_id: c.therapy_id } };
   }
   const patientOff = offOnDay(ctx.timeOff, 'patient', c.patient_id, ctx.day).find((b) => overlaps(b.s, b.e, start, end));
-  if (patientOff) {
+  if (patientOff && !(patientOff.label === NO_TREATMENTS && therapy?.is_consultation)) {
     return { reason: 'PATIENT_OFF', message: `${patient?.name || 'The patient'} has no treatments ${whenOff(patientOff)} (${patientOff.label}).`, details: { patient_id: c.patient_id } };
   }
 
