@@ -5,7 +5,7 @@ import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, 
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
-import { inWords } from '@/lib/words';
+import { previewWords, inWords } from '@/lib/words';
 
 type Sex = "" | "female" | "male";
 type Named = { name: string; gender: Sex };
@@ -54,7 +54,7 @@ export default function MakeItMine() {
   const pickKind = (id: string) => {
     const k = kinds.find((x) => x.id === id);
     if (!k) return;
-    setKind(id); setClasses([]);
+    setKind(id); setClasses([]); previewWords(k);
     setRooms(id === "ayurveda" ? example.rooms : k.rooms.map((name) => ({ id: name, name, on: true })));
     setTherapies(id === "ayurveda" ? example.therapies : k.therapies.map((t) => ({ id: t.name, name: t.name, on: t.common })).sort((a, b) => a.name.localeCompare(b.name)));
   };

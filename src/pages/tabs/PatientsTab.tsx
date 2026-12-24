@@ -341,7 +341,9 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   useEffect(() => { if (startOn === 'week' && d?.id === id && d.last_consultation) { setFromReview(true); setWeek(true); onStarted?.(); } }, [startOn, d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // No doctor, no review to wait for: the next week is planned from today.
   const noDoctor = d?.doctor_sees_guests === false;
-  const weekFrom = noDoctor ? today : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
+  // Before they arrive, from the day before, so the first day planned is the day they come.
+  const eve = d?.coming && new Date(Date.parse(d.coming.start_date.slice(0, 10)) - 86400000).toISOString().slice(0, 10);
+  const weekFrom = noDoctor ? (eve && eve > today ? eve : today) : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
   const startIntake = (x: ResidentDay) => ({ vitals: x.stay!.vitals || '', concerns: x.stay!.concerns || '', tests: x.stay!.tests || '' });
   const visit = (v: Visit, withTime: boolean) => `${dayText(v.date)}${withTime ? ` ${v.start_time}` : ''}${v.doctor ? ` · ${v.doctor}` : ''}`;
   // On the last day the discharge comes first and nothing more is booked (#406).

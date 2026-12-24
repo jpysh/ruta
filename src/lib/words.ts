@@ -11,6 +11,8 @@ const stored = (): Words => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return DEFAULTS; }
 };
 const words = stored();
+/** Setup only: the words of the kind being picked, before it is saved. */
+export const previewWords = (k: Pick<Words, "word_patient" | "word_therapist" | "word_leaving">) => Object.assign(words, { word_patient: k.word_patient, word_therapist: k.word_therapist, word_leaving: k.word_leaving });
 /** A greyed example for an empty field: the kind's own, or what the screen has. */
 export const example = (key: string, ours: string) => words.examples[key] ?? ours;
 
