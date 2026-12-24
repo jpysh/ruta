@@ -2310,6 +2310,8 @@ app.put('/starter-courses', requireAdmin, async (req: Request, res: Response) =>
 // The consultation a new patient is pre-booked into (#285 story 4): the next free doctor and room.
 app.get('/consultations/next', async (req: Request, res: Response) => {
   const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), now: z.string().regex(/^\d\d:\d\d$/).optional() }).parse(req.query);
+  // No doctor sees guests: there is nothing to offer and nothing to say is missing.
+  if ((await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { doctor_sees_guests: true } }))?.doctor_sees_guests === false) { res.json({ slots: [], off: true }); return; }
   const slots = await nextConsultations(q.date, q.now ? Number(q.now.slice(0, 2)) * 60 + Number(q.now.slice(3)) : null, prisma);
   res.json({ slots, why: slots.length ? undefined : await whyNoConsultation(prisma) });
 });

@@ -835,7 +835,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     from: first, to, starts_why, brief: patient.doctor_plan ?? null,
     review: reviews.find((r) => r.date === reviewDates[0]) ?? null, review_missing: reviewsMissing.find((r) => r.date === reviewDates[0])?.why, reviews, reviews_missing: reviewsMissing,
     days_left: Math.max(0, Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1),
-    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], booked: [...new Set(ahead.map((a) => a.Therapy.name))].map((therapy_name) => ({ therapy_name, count: ahead.filter((a) => a.Therapy.name === therapy_name).length })), consulted: !!consult,
+    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], booked: [...new Set(ahead.map((a) => a.Therapy.name))].map((therapy_name) => ({ therapy_name, count: ahead.filter((a) => a.Therapy.name === therapy_name).length })), consulted: !!consult || settings?.doctor_sees_guests === false,
     lines: lines.map(({ _pref, _dates, _moves, ...l }) => ({ ...l, start_time: l.sessions[0]?.start_time || l.start_time, staff_name: l.sessions[0] ? nameOfStaff(l.sessions[0].staff_id, l.sessions[0].co_staff_ids) : nameOfStaff(_pref.staff_id || '', []) })),
   };
 }
