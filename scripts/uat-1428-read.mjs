@@ -32,7 +32,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefi
 const sum = { right: 0, blank: 0, wrong: 0 }; let traps = 0;
 try {
   const p = await b.newPage({ viewport: { width: 820, height: 1160 }, deviceScaleFactor: 2.5 });
-  const web = await b.newPage(); await web.goto(APP);
+  const web = await (await b.newContext({ bypassCSP: true })).newPage(); await web.goto(APP);
   await web.evaluate((t) => { const real = window.fetch; window.fetch = (u, o = {}) => real(u, { ...o, headers: { ...o.headers, Authorization: `Bearer ${t}` } }); }, token);
   for (const [name, font, html, want, diet, bad, blanks] of PAPERS) {
     await p.setContent(`<body style="margin:0;background:#6b5a48"><div style="background:#fbfaf4;margin:${bad.far ? '180px 160px' : '40px'};padding:40px;font:21px ${font};${bad.turn && Math.abs(bad.turn) < 10 ? `transform:rotate(${bad.turn}deg);` : ''}${bad.blur ? 'filter:blur(0.7px);' : ''}">${html}</div>${bad.shadow ? '<div style="position:fixed;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(0,0,0,.45) 60%)"></div>' : ''}`);

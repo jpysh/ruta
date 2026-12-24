@@ -129,7 +129,8 @@ export function agree(a: Paper, b: Paper): Paper {
     days: a.days === b.days ? a.days : lines.length ? Math.max(...lines.map((l) => l.sessions)) : null, lines,
     diet_template_id: a.diet_template_id === b.diet_template_id ? a.diet_template_id : null,
     unread: [...new Set([...a.unread, ...[...shown].map((id) => unsure.find((l) => l.therapy_id === id)!.text)])],
-    named: a.named && b.named && fold(a.named) === fold(b.named) ? a.named : null,
+    // Only a question to the admin, so one clear reading is enough; two that differ are noise.
+    named: !a.named || !b.named || fold(a.named) === fold(b.named) ? a.named ?? b.named : null,
   };
 }
 
