@@ -1,4 +1,4 @@
-import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet } from './kind.js';
+import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet, AYURVEDA_WORDS, PLAIN_EXAMPLES } from './kind.js';
 
 /**
  * What an Indian nature-cure centre starts from (#1453). Every treatment, diet and
@@ -108,4 +108,5 @@ const classes: StarterClass[] = [
   { name: 'Health talk', start: '20:00', end: '20:30', optional: true },
 ];
 
-export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: false } };
+export const naturopathy: Kind = { label: 'Naturopathy', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: true, morning_check: false }, words: AYURVEDA_WORDS,
+  examples: { ...PLAIN_EXAMPLES, therapy: 'Hip Bath', centre: 'Green Valley Nature Cure', qualification: 'BNYS', phones: '+91 90000 00000', website: 'yourcentre.in', email: 'care@yourcentre.in' } };

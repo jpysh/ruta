@@ -493,6 +493,10 @@ model Settings {
   doctor_sees_guests       Boolean  @default(true)
   /// Someone checks every guest each morning: the list on their link and the doctor's (src/morningCheck.ts).
   morning_check            Boolean  @default(false)
+  // What the centre calls its patients, therapists and leaving: wording only (words.ts).
+  word_patient             String   @default("Patient")
+  word_therapist           String   @default("Therapist")
+  word_leaving             String   @default("Discharge")
   /// Product support for the people running this software (admins and staff).
   /// International format, no plus sign or leading zero (e.g. 420777558262).
   support_whatsapp         String?

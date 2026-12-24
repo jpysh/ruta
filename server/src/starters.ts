@@ -5,6 +5,7 @@
 import { kindOf } from './kinds/index.js';
 import type { PrismaClient } from '@prisma/client';
 import { gives } from './availability.js';
+import { inWords } from './words.js';
 
 export type StarterCourse = { name: string; days: number; diet_template_id: string | null; example: boolean; lines: { therapy_id: string; sessions: number }[]; blocked: string[] };
 
@@ -17,7 +18,7 @@ export async function starterCourses(prisma: PrismaClient): Promise<StarterCours
   const why = (id: string) => {
     const t = therapies.find((x) => x.id === id)!;
     const needed = t.staff_required ?? 1;
-    const out = staff.filter((s) => gives(s, t)).length < needed ? [`${t.name} needs ${needed > 1 ? `${needed} trained therapists` : 'a trained therapist'}`] : [];
+    const out = staff.filter((s) => gives(s, t)).length < needed ? [`${t.name} needs ${needed > 1 ? inWords(`${needed} trained therapists`) : inWords('a trained therapist')}`] : [];
     if (!rooms.some((r) => t.required_amenities.every((a) => r.amenities.includes(a)))) out.push(`${t.name} needs a room${t.required_amenities.length ? ` with ${t.required_amenities.map((a) => a.replace(/_/g, ' ')).join(' and ')}` : ''}`);
     return out;
   };

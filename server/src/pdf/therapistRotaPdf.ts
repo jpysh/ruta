@@ -3,6 +3,7 @@ import { eventHitsDay, hoursOn, teamOf, offOnDay, overlaps } from '../availabili
 import PDFDocument from 'pdfkit';
 import { PrismaClient } from '@prisma/client';
 import { addHeader, notFixedLine, shortenWords, toMinutes, eventWindow } from './dailySchedulePdf.js';
+import { inWords } from '../words.js';
 
 const MIDDAY = 12 * 60;
 const AFTERNOON_END = 16 * 60;
@@ -161,7 +162,7 @@ export const buildRota = (input: {
         .map((a) => ({
           t: a.start_time,
           bold: true,
-          text: [`NO ${(input.person ?? 'therapist').toUpperCase()}`, roomOut(a) ? 'ROOM OUT' : '', `${therapyById[a.therapy_id] || a.therapy_id} ${a.duration_minutes || 0}m`, patientById[a.patient_id] || a.patient_id, roomName(a)]
+          text: [`NO ${inWords(input.person ?? 'therapist').toUpperCase()}`, roomOut(a) ? 'ROOM OUT' : '', `${therapyById[a.therapy_id] || a.therapy_id} ${a.duration_minutes || 0}m`, patientById[a.patient_id] || a.patient_id, roomName(a)]
             .filter(Boolean).join(' · '),
         })));
       (mine.length ? unstaffed : out).push({
@@ -248,7 +249,7 @@ export const buildRota = (input: {
 export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaClient, staffId?: string, role: 'therapist' | 'doctor' = 'therapist'): Promise<Buffer> {
   // The doctor rota is this sheet with the doctors on it (#219): one layout to
   // keep right, not two. A single person asked for by id prints whatever their role.
-  const Person = role === 'doctor' ? 'Doctor' : 'Therapist';
+  const Person = role === 'doctor' ? 'Doctor' : inWords('Therapist');
   // 1cm all round. The rota is read off a board, so the page is worth more
   // than the white edge around it.
   const margin = 28.35;
@@ -494,7 +495,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   const startPage = (first: boolean, columns = true) => {
     if (!first) {
       doc.addPage();
-      addHeader(doc, dateISO, `${centreName} — Therapist rota`);
+      addHeader(doc, dateISO, inWords(`${centreName} — Therapist rota`));
       yy = doc.y + 2;
     }
     pageNo++;

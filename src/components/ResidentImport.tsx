@@ -4,6 +4,7 @@ import { BottomSheet } from "@/components/BottomBar";
 import { Area, Btn, ListGroup, Seg, Tag, dayYear, noteText, plural, properNoun, saveError } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
 import { readList } from "@/lib/readPhoto";
+import { inWords } from '@/lib/words';
 
 /** A resident row from a spreadsheet, as the server read it (#741). An empty `problems` is ready to save. */
 export type Resident = { name: string; gender: "" | "female" | "male" | "other"; arriving: string; leaving: string; phone: string; problems: string[] };
@@ -45,7 +46,7 @@ export function FromFile({ onText }: { onText: (text: string) => unknown }) {
       const picture = /^image\//.test(f.type) || /\.pdf$/i.test(f.name);
       const text = picture ? await readList(f) : /\.xlsx$/i.test(f.name) ? await excelText(f) : await f.text();
       if (text.trim()) await onText(text);
-      else toast.error(picture ? "No patients could be read there. Take the photo straight on, in good light, or paste the list." : "That file has no rows in its first sheet.");
+      else toast.error(picture ? inWords("No patients could be read there. Take the photo straight on, in good light, or paste the list.") : "That file has no rows in its first sheet.");
     } catch (e) { toast.error((e as Error).message && e instanceof Error && e.name === "Error" ? e.message : "That file could not be read. Try a photo, a PDF, Excel (.xlsx) or CSV, or paste the list."); } finally { setBusy(false); }
   };
   return (
@@ -158,10 +159,10 @@ export function ResidentsFromSheet({ open, onClose, onAdded, onUndone, group }: 
     setWhy(`${created.length} of ${rows.length} added. ${failed.length === 1 ? "This one was" : "These were"} not: ${reason}`);
   };
   return (
-    <BottomSheet open={open} onOpenChange={(o) => { if (!o) close(); }} title={group ? `Guests for ${group.name}` : "Many patients at once"}
-      note={group ? "Paste the organiser's list, one guest a line. Dates left out are the group's; each guest takes a held room." : "Paste a message or a list, one patient a line. Nothing is saved until you tap Add."}
+    <BottomSheet open={open} onOpenChange={(o) => { if (!o) close(); }} title={group ? `Guests for ${group.name}` : inWords("Many patients at once")}
+      note={group ? "Paste the organiser's list, one guest a line. Dates left out are the group's; each guest takes a held room." : inWords("Paste a message or a list, one patient a line. Nothing is saved until you tap Add.")}
       foot={<div className="grid gap-1">
-        <Btn kind="primary" disabled={!ready || busy} onClick={() => void save()}>{busy ? "Adding…" : rows.length && !ready ? "Fix the rows in red first" : rows.length ? `Add ${plural(rows.length, "patient")}` : "Add patients"}</Btn>
+        <Btn kind="primary" disabled={!ready || busy} onClick={() => void save()}>{busy ? "Adding…" : rows.length && !ready ? "Fix the rows in red first" : rows.length ? `Add ${plural(rows.length, "patient")}` : inWords("Add patients")}</Btn>
         {rows.length && !busy ? <Btn kind="destructive" onClick={clear}>Discard</Btn> : null}
       </div>}>
       <Area label="Message or list" rows={4} {...properNoun} placeholder={"Maria Lopez F 2 Jan to 16 Jan +34 612 345 678"} value={text} onChange={(e) => void read(e.target.value)} />

@@ -18,6 +18,7 @@ import PageHead from "@/components/PageHead";
 import { needCount, type Attention } from "@/lib/attention";
 import { pair,
   Area, BottomSheet, ChecklistBar, Days, Dropdown, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
+import { inWords, syncWords, example } from '@/lib/words';
 
 const DAY_TIMES = timesBetween("00:00", "23:30", 30);
 const SLOT_OPTIONS = [15, 20, 30, 60];
@@ -25,7 +26,7 @@ const MAX_LOGO_BYTES = 500 * 1024;
 
 type Letterhead = { seal_logo: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string; footer_line: string; discharge_format: string };
 type Settings = {
-  centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; morning_check?: boolean; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
+  centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; morning_check?: boolean; word_patient?: string; word_therapist?: string; word_leaving?: string; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
   logo: string | null; demo_data: boolean; support_whatsapp: string | null; patient_support_whatsapp: string | null; setup_complete: boolean;
   enforce_gender_match: boolean; max_treatments_per_day?: number; letterhead: Letterhead | null; plan: string | null; show_footer: boolean; setup_reviewed: string[];
 };
@@ -39,7 +40,7 @@ const LETTERHEAD: [keyof Letterhead, string, string][] = [
   ["email", "Email", "care@yourcentre.in"],
   ["website", "Website", "yourcentre.in"],
   ["footer_line", "Footer line", "Corporate office: …"],
-  ["discharge_format", "Discharge number", "DS/{YYYY}/{N}: the year, then the count"],
+  ["discharge_format", inWords("Discharge number"), "DS/{YYYY}/{N}: the year, then the count"],
 ];
 const SHORT = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
 /** "Mon–Sat", or the days named when they are not one run. */
@@ -130,7 +131,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       const res = await fetch(`${API_BASE}/settings`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, morning_check: settings.morning_check, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
+          centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, morning_check: settings.morning_check, word_patient: settings.word_patient, word_therapist: settings.word_therapist, word_leaving: settings.word_leaving, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
           slot_minutes: settings.slot_minutes, working_days: settings.working_days, logo: settings.logo,
           support_whatsapp: settings.support_whatsapp ?? "", patient_support_whatsapp: settings.patient_support_whatsapp ?? "",
           enforce_gender_match: settings.enforce_gender_match !== false, max_treatments_per_day: settings.max_treatments_per_day ?? 4, show_footer: settings.show_footer !== false,
@@ -142,6 +143,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       setRefused(null);
       setSettings(data);
       saved.current = data; typed.current = {};
+      await syncWords(); // other words: the page is loaded again in them
       // The schedule grid is built from opening hours, so reload to apply them.
       const apply = () => window.location.reload();
       const out = data.outside_hours as { count: number; first_date: string | null } | undefined;
@@ -189,7 +191,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
     { key: "hours", title: "Opening hours", now: hoursFact, sheet: () => show("hours") },
     { key: "rules", title: "What needs you", now: rulesFact, sheet: showRules },
     { key: "centre", title: "Centre details", now: settings.centre_name, sheet: () => show("centre") },
-    { key: "catalogues", title: "Packages and room prices", now: "The lists a patient's card picks from", sheet: () => show("catalogues") },
+    { key: "catalogues", title: "Packages and room prices", now: inWords("The lists a patient's card picks from"), sheet: () => show("catalogues") },
     { key: "people", title: "People with access", now: "Who can sign in", sheet: () => show("people") },
   ];
   const done = SETUP.filter((x) => settings.setup_reviewed.includes(x.key)).length;
@@ -218,11 +220,11 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
       <ListGroup title="Your centre">
         <Row title="Centre details" facts={settings.centre_name} trailing="›" onClick={() => show("centre")} />
-        <Row title="Summary header" facts="On discharge summaries" trailing="›" onClick={() => show("letterhead")} />
+        <Row title="Summary header" facts={inWords("On discharge summaries")} trailing="›" onClick={() => show("letterhead")} />
         <Row title="Opening hours and holidays" facts={hoursFact} trailing="›" onClick={() => show("hours")} />
         {openScreen ? <Row title="Therapies" facts="What the centre offers" trailing="›" onClick={() => openScreen("therapies")} /> : null}
         {openScreen ? <Row title="Classes and events" facts="The daily round" trailing="›" onClick={() => openScreen("events")} /> : null}
-        {isAdmin ? <Row title="Packages and room prices" facts="The lists a patient's card picks from" trailing="›" onClick={() => show("catalogues")} /> : null}
+        {isAdmin ? <Row title="Packages and room prices" facts={inWords("The lists a patient's card picks from")} trailing="›" onClick={() => show("catalogues")} /> : null}
       </ListGroup>
 
       <ListGroup title="Safety">
@@ -247,17 +249,23 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       </BottomSheet>
 
       {/* The centre and the support numbers; the letterhead has its own sheet, or this one ran to 3.4 screens. */}
-      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) putAway("centre"); }} title="Centre details" note="Printed at the top of every sheet, and on each discharge summary."
+      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) putAway("centre"); }} title="Centre details" note={inWords("Printed at the top of every sheet, and on each discharge summary.")}
         foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <Text label="Centre name" id="centre_name" error={why("centre_name")} value={settings.centre_name} onChange={(e) => update("centre_name", e.target.value)} />
           {kinds.length ? <KindPick kinds={kinds} value={settings.centre_kind ?? "ayurveda"} onChange={(k) => {
             const pick = kinds.find((x) => x.id === k)!;
             update("centre_kind", k); update("own_treatments", pick.own_treatments); update("doctor_sees_guests", pick.doctor_sees_guests); update("morning_check", pick.morning_check);
+            update("word_patient", pick.word_patient); update("word_therapist", pick.word_therapist); update("word_leaving", pick.word_leaving);
           }} note="Chooses the diets, packages, starter courses and therapy library on offer. Your therapies, rooms, bookings and anything you have changed stay." /> : null}
           <Switch label="Guests have their own treatments" note="Off: nobody is listed for having nothing booked." on={settings.own_treatments !== false} set={(v) => update("own_treatments", v)} />
-          <Switch label="A doctor sees guests" note="Off: reminders for reviews, diets, arrival notes and discharge summaries start off." on={settings.doctor_sees_guests !== false} set={(v) => update("doctor_sees_guests", v)} />
+          <Switch label="A doctor sees guests" note={inWords("Off: reminders for reviews, diets, arrival notes and discharge summaries start off.")} on={settings.doctor_sees_guests !== false} set={(v) => update("doctor_sees_guests", v)} />
           <Switch label="Guests are checked every morning" note="On: a doctor's link, and that of anyone marked in Staff, lists every guest for BP, pulse, weight and how they feel." on={!!settings.morning_check} set={(v) => update("morning_check", v)} />
+          <Group label="Your words" note="What screens, printed sheets, links and messages call them.">
+            {([["word_patient", "Patient", "Guest"], ["word_therapist", "Therapist", "Teacher"], ["word_leaving", "Discharge", "Departure"]] as const).map(([key, one, other]) => (
+              <Seg<string> key={key} options={[[one, one], [other, other]]} value={settings[key] ?? one} onChange={(v) => update(key, v)} />
+            ))}
+          </Group>
           <Text label="Currency symbol" id="currency" error={why("currency")} note="Shown before the prices of packages and rooms, for reference. For example Rs, $, €." value={settings.currency ?? "Rs"} onChange={(e) => { update("currency", e.target.value); setCurrency(e.target.value); }} />
           <Area label="Address (optional)" id="address" error={why("address")} rows={2} value={settings.address ?? ""} onChange={(e) => update("address", e.target.value)} />
           <Group label="Logo (optional)" note="PNG or JPG, under 500KB.">
@@ -271,11 +279,11 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
           <SectionHead>Support contacts</SectionHead>
           <p className={`mb-1 ${noteText}`}>WhatsApp numbers shown as a button in the corner. International format, no plus sign or leading zero; empty hides the button.</p>
           <Text label="Help with this app, for you and your staff (optional)" id="support_whatsapp" inputMode="tel" placeholder="420777558262" note="Whoever supports the software itself. Set to the project maintainer by default." value={settings.support_whatsapp ?? ""} onChange={(e) => update("support_whatsapp", e.target.value)} />
-          <Text label="Contact for patients, your reception (optional)" id="patient_support_whatsapp" inputMode="tel" placeholder="420777558262" note="Shown on each patient's own link as WhatsApp reception. Hidden while it is the same as the number above." value={settings.patient_support_whatsapp ?? ""} onChange={(e) => update("patient_support_whatsapp", e.target.value)} />
+          <Text label={inWords("Contact for patients, your reception (optional)")} id="patient_support_whatsapp" inputMode="tel" placeholder="420777558262" note={inWords("Shown on each patient's own link as WhatsApp reception. Hidden while it is the same as the number above.")} value={settings.patient_support_whatsapp ?? ""} onChange={(e) => update("patient_support_whatsapp", e.target.value)} />
         </fieldset>
       </BottomSheet>
 
-      <BottomSheet open={sheet === "letterhead"} onOpenChange={(o) => { if (!o) putAway("letterhead"); }} title="Summary header" note="Printed on each discharge summary, under the centre's name and logo."
+      <BottomSheet open={sheet === "letterhead"} onOpenChange={(o) => { if (!o) putAway("letterhead"); }} title="Summary header" note={inWords("Printed on each discharge summary, under the centre's name and logo.")}
         foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <p className={`mb-1 ${noteText}`}>A summary is numbered like {(lh.discharge_format || "DS/{YYYY}/{N}").replace("{YYYY}", String(new Date().getFullYear())).replace("{N}", "0014")}. All optional.</p>
@@ -286,13 +294,13 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
               {lh.seal_logo && isAdmin ? <Btn kind="destructive" inline onClick={() => setLh("seal_logo", "")}>Remove</Btn> : null}
             </div>
           </Group>
-          {LETTERHEAD.map(([k, label, hint]) => <Text key={k} label={`${label} (optional)`} id={`lh_${k}`} error={why(`letterhead.${k}`)} placeholder={hint} value={lh[k] ?? ""} onChange={(e) => setLh(k, e.target.value)} />)}
+          {LETTERHEAD.map(([k, label, hint]) => <Text key={k} label={`${label} (optional)`} id={`lh_${k}`} error={why(`letterhead.${k}`)} placeholder={example(k, hint)} value={lh[k] ?? ""} onChange={(e) => setLh(k, e.target.value)} />)}
 
           {doctors.length ? <SectionHead>Doctors under their signature</SectionHead> : null}
           {doctors.map((d) => (
             <div key={d.id} role="group" aria-label={`Doctor ${d.name}`} className="mb-2 rounded-xl border px-3 pb-3 pt-2">
               <div className="text-base font-semibold">{d.name}</div>
-              <Text label="Qualification (optional)" id={`q_${d.id}`} placeholder="BAMS, MD (Panchakarma)" defaultValue={d.qualification ?? ""} onBlur={(e) => e.target.value !== (d.qualification ?? "") && saveDoctor(d, { qualification: e.target.value })} />
+              <Text label="Qualification (optional)" id={`q_${d.id}`} placeholder={example("qualification", "BAMS, MD (Panchakarma)")} defaultValue={d.qualification ?? ""} onBlur={(e) => e.target.value !== (d.qualification ?? "") && saveDoctor(d, { qualification: e.target.value })} />
               <Text label="Registration number (optional)" id={`r_${d.id}`} defaultValue={d.reg_no ?? ""} onBlur={(e) => e.target.value !== (d.reg_no ?? "") && saveDoctor(d, { reg_no: e.target.value })} />
               <Group label="Signature, a photo (optional)">
                 <div className="flex items-center gap-3">
@@ -321,15 +329,15 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
           <Dropdown label="Timezone" id="timezone" value={settings.timezone} onChange={(e) => update("timezone", e.target.value)}>
             <ZoneOptions also={settings.timezone} />
           </Dropdown>
-          <Group label="Most treatments for one patient in a day">
+          <Group label={inWords("Most treatments for one patient in a day")}>
             <Seg options={[2, 3, 4, 5, 6, 8].map((n) => [n, String(n)] as [number, string])} value={settings.max_treatments_per_day ?? 4} onChange={(n) => update("max_treatments_per_day", n)} />
           </Group>
-          <Switch label="Match the therapist's gender" note="Only for therapies that ask for it." on={settings.enforce_gender_match !== false} set={(v) => update("enforce_gender_match", v)} />
+          <Switch label={inWords("Match the therapist's gender")} note="Only for therapies that ask for it." on={settings.enforce_gender_match !== false} set={(v) => update("enforce_gender_match", v)} />
         </fieldset>
         {isAdmin ? <div className="mt-3"><ListGroup><Row title="Centre closed days" facts="Public holidays and the centre's own days" trailing="›" onClick={() => { setSheet(null); openHolidays(); }} /></ListGroup></div> : null}
       </BottomSheet>
 
-      <BottomSheet open={sheet === "catalogues"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Packages and room prices" note="The lists a patient's card picks from. Reference only: nothing here bills.">
+      <BottomSheet open={sheet === "catalogues"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Packages and room prices" note={inWords("The lists a patient's card picks from. Reference only: nothing here bills.")}>
         <SectionHead>Packages</SectionHead>
         <PackagesEditor />
         <SectionHead>Accommodation</SectionHead>

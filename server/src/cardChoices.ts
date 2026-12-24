@@ -7,6 +7,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { centreClosed, eventHitsDay, gives, hoursOn, offOnDay, overlaps, staffAwayOnDay, type EventRow, NO_TREATMENTS } from './availability.js';
 import { HAPPENING, beforeConsultation, findConflict, loadDay, oncePerCourse, softWarnings, type Action, type Candidate, type Soft, type TreatmentLimits } from './appointmentGuard.js';
+import { inWords } from './words.js';
 
 export type Kind = 'time' | 'staff' | 'room' | 'therapy';
 /** `now` marks the treatment as it stands, listed first so the admin sees what they change from (#201). */
@@ -121,7 +122,7 @@ export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes:
   }
 
   // The list's first row: the treatment as it stands (#201).
-  if (kind === 'staff') out.push({ label: [a.staff_id, ...a.co_staff_ids].map((id) => nameOf(ctx.staff, id)).filter(Boolean).join(' and ') || 'No therapist', now: true, change: {} });
+  if (kind === 'staff') out.push({ label: [a.staff_id, ...a.co_staff_ids].map((id) => nameOf(ctx.staff, id)).filter(Boolean).join(' and ') || inWords('No therapist'), now: true, change: {} });
   if (kind === 'room') out.push({ label: nameOf(ctx.rooms, a.room_id) || 'No room', now: true, change: {} });
   if (kind === 'therapy') {
     const t = ctx.therapies.find((x) => x.id === a.therapy_id);
@@ -232,7 +233,7 @@ function whyNotThen(ctx: Ctx, day: Date, team: Ctx['staff'], base: Candidate, lo
   const both = starts.filter((t) => team.every((x) => inAt(x, t)));
   if (!both.length) return `No time ${part}: ${names} are not in together.`;
   const free = both.filter((t) => !findConflict({ ...base, start_time: hm(t), room_id: null, staff_id: null, co_staff_ids: [] }, ctx));
-  if (!free.length) return `No time ${part}: the patient is not free.`;
+  if (!free.length) return inWords(`No time ${part}: the patient is not free.`);
   if (!free.some((t) => !findConflict({ ...base, start_time: hm(t), room_id: null }, ctx))) return `No time ${part}: ${team.length > 1 ? `${names} are never free together` : `${names} is booked`}.`;
   return `No time ${part}: no room is free.`;
 }
@@ -437,7 +438,7 @@ function fewIn(ctx: Ctx, day: Date, therapy: Ctx['therapies'][number], patient: 
   });
   if (inThen.length >= needed) return null;
   const first = patient.name.split(' ')[0];
-  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? 'a therapist' : `${needed} therapists`}${gendered ? ` of ${first}'s gender` : ''}`;
+  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? inWords('a therapist') : inWords(`${needed} therapists`)}${gendered ? ` of ${first}'s gender` : ''}`;
   return `${therapy.name} needs ${who}, and ${inThen.length ? `only ${inThen.map((s) => s.name).join(' and ')} ${inThen.length === 1 ? 'is' : 'are'} in` : 'nobody who gives it is in'} that day.`;
 }
 
@@ -452,12 +453,12 @@ async function noTimeWhy(ctx: Ctx, day: Date, nowMinutes: number | null, therapy
     // The gender rule is the cause when, without it, there would be enough hands.
     if (gendered && able >= needed) {
       return { why: team, actions: [
-        { kind: 'add_staff', label: `Add a ${patient.gender === 'female' ? 'female' : 'male'} therapist`, gender: patient.gender, therapy_id: therapy.id },
+        { kind: 'add_staff', label: inWords(`Add a ${patient.gender === 'female' ? 'female' : 'male'} therapist`), gender: patient.gender, therapy_id: therapy.id },
         { kind: 'allow_any_gender', label: `Allow any gender for ${therapy.name.replace(/_/g, ' ')}`, therapy_id: therapy.id },
         other,
       ] };
     }
-    return { why: team, actions: [{ kind: 'add_staff', label: therapy.is_consultation ? 'Add a doctor' : 'Add a therapist', therapy_id: therapy.id }, other] };
+    return { why: team, actions: [{ kind: 'add_staff', label: therapy.is_consultation ? 'Add a doctor' : inWords('Add a therapist'), therapy_id: therapy.id }, other] };
   }
   // No room has everything the therapy needs: the cause, and the fix filled in (#544). A consultation needs a BP monitor and an examination bed, which a therapy room rarely has.
   const needs = therapy.required_amenities ?? [];
@@ -561,7 +562,7 @@ export async function whyNoTime(dayISO: string, pick: { patient_id: string; ther
   const needed = therapy.staff_required ?? 1;
   if (able >= needed) return undefined;
   // A consultation is given by a doctor (#460): naming a therapist sent the admin to add the wrong role.
-  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? 'a therapist' : `${needed} therapists together`}${sameGender ? ` of ${patient.name.split(' ')[0]}'s gender` : ''}`;
+  const who = therapy.is_consultation ? 'a doctor' : `${needed === 1 ? inWords('a therapist') : inWords(`${needed} therapists together`)}${sameGender ? ` of ${patient.name.split(' ')[0]}'s gender` : ''}`;
   return `${therapy.name} needs ${who}, and ${able === 0 ? 'nobody here gives it yet' : `only ${able} here ${able === 1 ? 'gives' : 'give'} it`}. Add one in Staff.`;
 }
 
@@ -666,7 +667,8 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const patient = await prisma.patient.findUnique({ where: { id: patientId } });
   if (!patient) return null;
   const length = Math.min(opts.days ?? 7, LONGEST_PLAN);
-  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: review }, end_date: { gte: review } } });
+  // Read from the day before arriving, for a centre with no consultation to start from, the plan is that stay's.
+  const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, start_date: { lte: new Date(`${shift(reviewISO, 1)}T00:00:00.000Z`) }, end_date: { gte: review } }, orderBy: { start_date: 'asc' } });
   // The leaving day is left empty: patients go in the morning, and the card already marks it.
   const last = stay ? shift(isoOf(stay.end_date), -1) : reviewISO;
   let to = shift(reviewISO, length) < last ? shift(reviewISO, length) : last;
@@ -816,7 +818,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
       if (a) l.sessions.push(sessionOn(d, a));
       else {
         const ruledOut = limits?.not_for?.find((n) => n.therapy_id === l.therapy_id);
-        l.missing.push({ date: d, why: ruledOut ? `Not for this patient${ruledOut.why ? `: ${ruledOut.why}` : ''}` : fewIn(ctx, day, therapies.find((x) => x.id === l.therapy_id)!, patient)?.replace(/\.$/, '') ?? 'No therapist or room is free that day' });
+        l.missing.push({ date: d, why: ruledOut ? inWords(`Not for this patient${ruledOut.why ? `: ${ruledOut.why}` : ''}`) : fewIn(ctx, day, therapies.find((x) => x.id === l.therapy_id)!, patient)?.replace(/\.$/, '') ?? inWords('No therapist or room is free that day') });
       }
     }
   }

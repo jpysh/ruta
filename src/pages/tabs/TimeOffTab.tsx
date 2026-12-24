@@ -9,6 +9,7 @@ import { BottomSheet } from "@/components/BottomBar";
 import { HolidaysSheet } from "@/components/HolidaysSheet";
 import type { MarkOut } from "@/components/TeamRooms";
 import { GuestsToMove } from "@/components/GuestRoomManage";
+import { inWords } from '@/lib/words';
 
 type Kind = Exclude<UiTimeOff['type'], 'Center'>;
 type Mode = 'now' | 'part' | 'days';
@@ -24,7 +25,7 @@ const KINDS: Kind[] = ['Staff', 'Room', 'GuestRoom', 'Therapy', 'Patient'];
 const GROUP: Record<Kind, string> = { Staff: 'Staff', Room: 'Treatment rooms', GuestRoom: 'Guest rooms', Therapy: 'Therapies', Patient: 'Guests staying or coming' };
 const ONE: Record<Kind, [string, string]> = { Staff: ['staff', 'staff'], Room: ['treatment room', 'treatment rooms'], GuestRoom: ['guest room', 'guest rooms'], Therapy: ['therapy', 'therapies'], Patient: ['guest', 'guests'] };
 /** What each kind's treatments will need once it is not available. */
-const NEEDS: Partial<Record<Kind, [string, string]>> = { Staff: ['treatment', 'another therapist'], Room: ['treatment', 'another room'], Therapy: ['booking', 'another day'], Patient: ['treatment', 'another time'] };
+const NEEDS: Partial<Record<Kind, [string, string]>> = { Staff: ['treatment', inWords('another therapist')], Room: ['treatment', 'another room'], Therapy: ['booking', 'another day'], Patient: ['treatment', 'another time'] };
 
 /** The day as the centre lives it: until it ends, or it starts later; a part of today that has ended is over (#743). */
 const nowOrLater = (h: UiTimeOff, today: string, hm = '') => {

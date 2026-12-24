@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import { Empty, ListGroup, Loading, Text, Tick, noteText, Btn } from "@/components/kit";
+import { inWords } from '@/lib/words';
 
 type Item = {
   name: string; description: string; minutes: number; staff: number;
@@ -84,7 +85,7 @@ export function TherapyLibrarySheet({ open, onOpenChange, onImported, onOwn }: {
                 <div className="flex items-center justify-between gap-2">
                   {/* One line a row (#1020): forty rows of four lines was thirteen screens. What it is shows on Change. */}
                   <Tick on={!!picked[x.key]} set={(v) => setPicked((p) => ({ ...p, [x.key]: v }))}
-                    label={<span className="grid py-1.5"><span className="font-semibold">{x.name}</span><span className={noteText}>{x.minutes} min · {x.consultation ? "doctor" : `${x.staff} therapist${x.staff === 1 ? "" : "s"}`}{x.gender ? " · same gender" : ""}</span></span>} />
+                    label={<span className="grid py-1.5"><span className="font-semibold">{x.name}</span><span className={noteText}>{x.minutes} min · {x.consultation ? "doctor" : inWords(`${x.staff} therapist${x.staff === 1 ? "" : "s"}`)}{x.gender ? " · same gender" : ""}</span></span>} />
                   <button type="button" aria-expanded={editing === x.key} aria-label={`Change ${x.key}`} className="min-h-11 flex-none px-1 text-sm font-semibold text-primary" onClick={() => setEditing(editing === x.key ? null : x.key)}>{editing === x.key ? "Done" : "Change"}</button>
                 </div>
                 {editing === x.key ? (

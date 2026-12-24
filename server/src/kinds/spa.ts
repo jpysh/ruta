@@ -1,4 +1,4 @@
-import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet } from './kind.js';
+import { T, type Kind, type LibraryTherapy, type Starter, type StarterClass, type StarterDiet, PLAIN_EXAMPLES } from './kind.js';
 
 /**
  * What a small residential spa starts from. The treatments and lengths are ones such spas
@@ -72,4 +72,5 @@ const classes: StarterClass[] = [
   { name: 'Dinner', start: '19:00', end: '20:00' },
 ];
 
-export const spa: Kind = { label: 'Spa', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: false, morning_check: false } };
+export const spa: Kind = { label: 'Spa', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: false, morning_check: false }, words: { word_patient: 'Guest', word_therapist: 'Therapist', word_leaving: 'Departure' },
+  examples: { ...PLAIN_EXAMPLES, therapy: 'Swedish Massage', centre: 'Green Valley Spa', qualification: 'Diploma in spa therapy' } };

@@ -8,6 +8,7 @@ import { BottomSheet, Btn, Empty, Loading, plural, Seg } from "@/components/kit"
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DoorClosed } from "lucide-react";
 import { useExample } from "@/lib/centreName";
+import { inWords } from '@/lib/words';
 
 type Appt = {
   id: string;
@@ -23,7 +24,7 @@ type Appt = {
 };
 type Named = { id: string | number; name: string };
 export type DayView = "time" | "therapist" | "room" | "resident";
-const VIEW_NAMES: Record<DayView, string> = { time: "Time", therapist: "Therapist", room: "Room", resident: "Patient" };
+const VIEW_NAMES: Record<DayView, string> = { time: "Time", therapist: inWords("Therapist"), room: "Room", resident: inWords("Patient") };
 
 // One colour per therapist, as the design does; kept away from red and orange,
 // which mean attention and now.
@@ -118,7 +119,7 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
 
   const withText = (r: Row, except?: string) => {
     const others = r.team.filter((t) => t.id !== except).map((t) => t.name);
-    return others.length ? `with ${others.join(" & ")}` : "no therapist";
+    return others.length ? `with ${others.join(" & ")}` : inWords("no therapist");
   };
 
   const rowEl = (r: Row, top = r.who, line = `${r.therapy} · ${withText(r)}`) => {
@@ -260,7 +261,7 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
         <button type="button" aria-label={`Show the day by, now ${VIEW_NAMES[view]}`} onClick={() => setPickView(true)} className="-my-1.5 min-h-11 rounded-full px-3 font-semibold text-primary active:bg-secondary">By {VIEW_NAMES[view].toLowerCase()} ▾</button>
       </div>
       <BottomSheet open={pickView} onOpenChange={setPickView} title="Show the day by" note="The same treatments, grouped another way.">
-        <Seg<DayView> options={[["time", "Time"], ["therapist", "Therapist"], ["room", "Room"], ["resident", "Patient"]]} value={view} onChange={(v) => { setView(v); setPickView(false); }} />
+        <Seg<DayView> options={[["time", "Time"], ["therapist", inWords("Therapist")], ["room", "Room"], ["resident", inWords("Patient")]]} value={view} onChange={(v) => { setView(v); setPickView(false); }} />
       </BottomSheet>
       {comings && (comings.in.length || comings.out.length) ? (
         <div className="px-1 pb-2 text-sm text-muted-foreground">

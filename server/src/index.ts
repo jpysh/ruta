@@ -9,6 +9,7 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { app } from './server.js';
 import { prisma } from './server.js';
+import { setWords } from './words.js';
 import { authRouter, requireAuth, warnIfDefaultAdminUnchanged, loadJwtSecret } from './auth.js';
 import { settingsRouter, publicSettingsRouter, resetDemo } from './settings.js';
 import { DEMO, demoGuard, scheduleDemoResets } from './demo.js';
@@ -160,6 +161,11 @@ expressApp.post('/api/auth/login', (req: Request, res: Response, next: NextFunct
   });
   next();
 });
+// The centre's words, read once per request so every message and sheet uses them.
+expressApp.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+  setWords(await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { centre_kind: true, word_patient: true, word_therapist: true, word_leaving: true } }));
+  next();
+});
 expressApp.use('/api/auth', authRouter);
 // Private links (#219) carry their own key in the path, like the public settings.
 expressApp.use('/api/public/link', linkRouter);
@@ -230,12 +236,16 @@ if (fs.existsSync(staticDir)) {
     if (enc) res.set('Content-Encoding', enc);
     res.send(enc === 'br' ? p.br : enc === 'gzip' ? p.gz : p.raw);
   });
-  expressApp.use(express.static(staticDir));
+  expressApp.use(express.static(staticDir, { index: false }));
   expressApp.get('/api/{*path}', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Not Found' });
   });
-  expressApp.get('/{*path}', (_req: Request, res: Response) => {
-    res.sendFile(path.join(staticDir, 'index.html'));
+  // A shared link's title and description name Ayurveda only for an Ayurveda centre.
+  const page = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
+  const neutral = page.replace(/Ayurvedic therapy centers/g, 'wellness centres').replace(/Ayurvedic Therapy Centre/g, 'Wellness Centre');
+  expressApp.get('/{*path}', async (_req: Request, res: Response) => {
+    const s = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { centre_kind: true } }).catch(() => null);
+    res.set('Cache-Control', 'no-cache').type('html').send((s?.centre_kind ?? 'ayurveda') === 'ayurveda' ? page : neutral);
   });
 }
 if (!fs.existsSync(staticDir)) {

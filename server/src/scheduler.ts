@@ -2,6 +2,7 @@ import { PrismaClient, Appointment, Staff, TherapyRoom } from '@prisma/client';
 import { z } from 'zod';
 import { gives, offOnDay, roomEventBusy, staffEventBusy, eventBlocking, teamOf, mayTreatOn, centreClosed, centreClock, type EventRow } from './availability.js';
 import { HAPPENING } from './appointmentGuard.js';
+import { inWords } from './words.js';
 
 const inputSchema = z.object({
   patient_id: z.string().uuid(),
@@ -91,7 +92,7 @@ export async function autoSchedule(raw: unknown, prisma: PrismaClient) {
   );
 
   const patient = await withTimeout(prisma.patient.findUnique({ where: { id: input.patient_id } }), maxMs, 'PATIENT');
-  if (!patient) throw new Error('Patient not found');
+  if (!patient) throw new Error(inWords('Patient not found'));
   const stays = await withTimeout(prisma.patientStay.findMany({ where: { patient_id: patient.id } }), maxMs, 'STAYS');
 
   // The whole table: a centre's programme is a handful of rows, and which of

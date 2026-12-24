@@ -21,6 +21,7 @@ import { PrescriptionSheet, type Paper } from "@/components/Prescription";
 import { marked } from "@/components/SearchScreen";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import type { AttentionItem } from "@/lib/attention";
+import { inWords } from '@/lib/words';
 
 type Patient = { id: string | number; name: string; phone?: string; gender: string; actualStart?: string; actualEnd?: string; preferredStaffId?: string | null };
 
@@ -106,7 +107,7 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
   }, [today, saves, patients.length, patients.map((p) => `${p.actualStart}${p.actualEnd}`).join()]);
   const stayOf = (p: InHouse) => p.Stays.find((s) => s.start_date.slice(0, 10) <= today && s.end_date.slice(0, 10) >= today);
   const dayOf = (s: { start_date: string; end_date: string; on_site?: boolean; companion?: boolean; GuestRoom?: { name: string } | null }) => {
-    if (s.on_site === false && s.start_date.slice(0, 10) === s.end_date.slice(0, 10)) return 'Day patient';
+    if (s.on_site === false && s.start_date.slice(0, 10) === s.end_date.slice(0, 10)) return inWords('Day patient');
     const n = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(s.start_date)) / DAY_MS) + 1;
     const of = Math.round((Date.parse(s.end_date) - Date.parse(s.start_date)) / DAY_MS) + 1;
     // Under Leaving today a date is a puzzle; today and tomorrow are said in words (#836).
@@ -142,10 +143,10 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
   const leavesIn = (end: string) => Math.round((Date.parse(end) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
   return (
     <div>
-      <PageHead title="Patients" note={inHouse === null ? '' : inHouseNote(people.map((x) => x.s!))} gear={{ label: 'What needs you: patient rules', run: openRules }} search={{ label: 'Search patients', run: onSearch }} />
+      <PageHead title={inWords("Patients")} note={inHouse === null ? '' : inHouseNote(people.map((x) => x.s!))} gear={{ label: inWords('What needs you: patient rules'), run: openRules }} search={{ label: inWords('Search patients'), run: onSearch }} />
       {ql ? (
         found === null ? <Loading rows={3} /> : (<>
-          <ListGroup title={`Patients matching “${found.q}”`} count={found.list.length}>
+          <ListGroup title={inWords(`Patients matching “${found.q}”`)} count={found.list.length}>
             {found.list.length ? found.list.map((f) => {
               const n = f.stay ? leavesIn(f.stay.end) : 0;
               const day = f.stay ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(f.stay.start)) / DAY_MS) + 1 : 0;
@@ -153,7 +154,7 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
               return <Row key={f.id} onClick={() => onOpen(f.id)} title={marked(f.name, found.q)}
                 facts={f.archived ? 'Removed · record kept' : f.stay ? <>Day {day} of {of} · Diet: {f.plan ? marked(f.plan, found.q) : 'not chosen'}</> : f.next_start ? `Not in house · arrives ${stayDay(f.next_start)}` : f.last_end ? `Not in house · last stay to ${stayDay(f.last_end)}` : 'Not in house'}
                 flag={f.stay && n <= 3 ? (n <= 0 ? 'Leaves today' : n === 1 ? 'Leaves tomorrow' : `Leaves in ${n} days`) : undefined} />;
-            }) : <Empty text={`No patient or diet plan matches “${found.q}”.`} />}
+            }) : <Empty text={inWords(`No patient or diet plan matches “${found.q}”.`)} />}
           </ListGroup>
           <Btn kind="quiet" inline className="-ml-1 mt-3" onClick={() => everything(found.q)}>Search everything for “{found.q}” ›</Btn>
         </>)
@@ -170,7 +171,7 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
           </ListGroup>
         ) : onlyNeeds ? (
           <ListGroup>{needy.length ? needy.map((i) => <Row key={i.id} title={i.who} flag={flagOf(i.patient_id!)} trailing="›" onClick={() => onNeed(i)} />) : <Empty text="Nothing needs attention. The rules are in the gear above." />}</ListGroup>
-        ) : people.length === 0 && soon.length === 0 ? <Empty text="No one is staying today." action={<Btn kind="primary" inline onClick={onAdd}>Add a patient</Btn>} help="s7-add-a-patient" /> : (<>
+        ) : people.length === 0 && soon.length === 0 ? <Empty text="No one is staying today." action={<Btn kind="primary" inline onClick={onAdd}>{inWords("Add a patient")}</Btn>} help="s7-add-a-patient" /> : (<>
           {groups.filter(([, list]) => list.length).map(([title, list]) => (
             <ListGroup key={title} title={title} count={list.length}>{list.map(({ p, s }) => row(p.id, p.name, dayOf(s!)))}</ListGroup>
           ))}
@@ -204,7 +205,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
     if (!d) return;
     const post = (check?: boolean) => fetch(`${API_BASE}/patients/${d.id}/remove`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(check ? { check } : {}) });
     const r = await post(true);
-    if (!r.ok) { toast.error(r.status === 403 ? 'Only an admin can remove a patient.' : 'Could not remove. Try again.'); return; }
+    if (!r.ok) { toast.error(r.status === 403 ? inWords('Only an admin can remove a patient.') : 'Could not remove. Try again.'); return; }
     const { will, ahead } = await r.json() as { will: 'delete' | 'archive'; ahead: number };
     const coming = ahead ? ` Their ${ahead === 1 ? 'treatment' : `${ahead} treatments`} from today on will be cancelled.` : '';
     const ask = will === 'delete' ? `Delete ${d.name} for good?\n\nNothing is recorded for them yet, so nothing is kept.` : `Remove ${d.name}?\n\nTheir treatments and summaries are kept. They leave every list, the day and the sheets; search finds them to restore.${coming}`;
@@ -232,10 +233,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const summary = async () => {
     if (!d?.stay) return;
     const res = await fetch(`${API_BASE}/patients/${d.id}/stays/${d.stay.id}/discharge-pdf`);
-    if (!res.ok) { toast.error("The discharge summary could not be made."); return; }
+    if (!res.ok) { toast.error(inWords("The discharge summary could not be made.")); return; }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await res.blob());
-    a.download = `${d.name} - discharge summary.pdf`;
+    a.download = inWords(`${d.name} - discharge summary.pdf`);
     a.click();
   };
   const [discharge, setDischarge] = useState<DischargeView | null>(null);
@@ -251,7 +252,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   };
   const saveDischarge = async (body: Record<string, unknown>) => {
     const res = await fetch(`${API_BASE}/patients/${d!.id}/stays/${d!.stay!.id}/discharge`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) { toast.error("The discharge summary was not saved."); return null; }
+    if (!res.ok) { toast.error(inWords("The discharge summary was not saved.")); return null; }
     toast.success("Saved");
     load();
     return (await res.json()) as DischargeView;
@@ -340,14 +341,16 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   useEffect(() => { if (startOn === 'week' && d?.id === id && d.last_consultation) { setFromReview(true); setWeek(true); onStarted?.(); } }, [startOn, d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // No doctor, no review to wait for: the next week is planned from today.
   const noDoctor = d?.doctor_sees_guests === false;
-  const weekFrom = noDoctor ? today : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
+  // Before they arrive, from the day before, so the first day planned is the day they come.
+  const eve = d?.coming && new Date(Date.parse(d.coming.start_date.slice(0, 10)) - 86400000).toISOString().slice(0, 10);
+  const weekFrom = noDoctor ? (eve && eve > today ? eve : today) : d ? (fromReview && d.last_consultation ? d.last_consultation.date.slice(0, 10) : d.last_consultation?.date.slice(0, 10) === today ? today : (d.next_consultation || d.last_consultation)?.date.slice(0, 10) ?? today) : undefined;
   const startIntake = (x: ResidentDay) => ({ vitals: x.stay!.vitals || '', concerns: x.stay!.concerns || '', tests: x.stay!.tests || '' });
   const visit = (v: Visit, withTime: boolean) => `${dayText(v.date)}${withTime ? ` ${v.start_time}` : ''}${v.doctor ? ` · ${v.doctor}` : ''}`;
   // On the last day the discharge comes first and nothing more is booked (#406).
   const leavingToday = !!d?.stay && d.stay.day === d.stay.days;
   // The summary is written in the last days; before them it is a line under Records, not a bar at the top.
   const leavingSoon = !!d?.stay && d.stay.days - d.stay.day < 3;
-  const bar = d?.stay?.discharge ? <div className="mt-3"><ChecklistBar label="Discharge summary" done={d.stay.discharge.done} total={d.stay.discharge.total} onClick={() => setChecklist(true)} /></div> : null;
+  const bar = d?.stay?.discharge ? <div className="mt-3"><ChecklistBar label={inWords("Discharge summary")} done={d.stay.discharge.done} total={d.stay.discharge.total} onClick={() => setChecklist(true)} /></div> : null;
   // Story s18 (#422): what a new patient needs, on the arrival days, each step opening its own line.
   const up = d?.stay ?? d?.coming ?? null;
   const arriving = !!up && (up.day <= 3 || !up.vitals);
@@ -364,12 +367,12 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const nights = up ? Math.round((Date.parse(up.end_date) - Date.parse(up.start_date)) / DAY_MS) : 0;
   return (
     <>
-    <BottomSheet open={!!id} onOpenChange={(o) => { if (!o) onClose(); }} title={d?.name || 'Patient'}>
+    <BottomSheet open={!!id} onOpenChange={(o) => { if (!o) onClose(); }} title={d?.name || inWords('Patient')}>
       {d ? (
         <div className="-mt-2">
           <div className="flex items-center gap-3"><Face id={d.id} name={d.name} kept={d.face_photo} onOpen={() => setFaceOpen(true)} />
           <div className="min-w-0 text-sm text-muted-foreground">
-            {d.stay ? `${d.stay.on_site === false ? 'Day patient ·' : 'Staying'} ${stayRange(d.stay)}${d.stay.days > 1 ? ` · day ${d.stay.day} of ${d.stay.days}` : ''}${d.stay.accommodation?.room ? ` · ${d.stay.accommodation.room.name}` : ''}` : d.coming ? `Arrives ${soon(d.coming.start_date)} · leaves ${stayDay(d.coming.end_date)}` : d.last_stay ? `Stayed until ${stayDay(d.last_stay.end_date)}` : 'Not staying today'}
+            {d.stay ? `${d.stay.on_site === false ? inWords('Day patient ·') : 'Staying'} ${stayRange(d.stay)}${d.stay.days > 1 ? ` · day ${d.stay.day} of ${d.stay.days}` : ''}${d.stay.accommodation?.room ? ` · ${d.stay.accommodation.room.name}` : ''}` : d.coming ? `Arrives ${soon(d.coming.start_date)} · leaves ${stayDay(d.coming.end_date)}` : d.last_stay ? `Stayed until ${stayDay(d.last_stay.end_date)}` : 'Not staying today'}
           </div></div>
           {leavingSoon ? bar : null}
           {steps && !leavingSoon ? <div className="mt-3"><ChecklistBar label="Arrival" done={steps.filter((x) => x[1]).length} total={steps.length} missing={steps.filter((x) => !x[1]).map((x) => x[0])} onClick={() => setArrival(true)} /></div> : null}
@@ -381,7 +384,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             <ListGroup title="Treatments today">
               {d.treatments.length ? d.treatments.map((t) => (
                 <Row key={t.id} onClick={() => openTreatment(t)} title={<>{t.start_time} · {t.status === 'no_show' ? <s>{t.therapy_name}</s> : t.therapy_name}</>}
-                  facts={t.staff_names.length ? `with ${t.staff_names.join(' & ')}` : 'No therapist yet'} trailing={t.room_name || undefined} />
+                  facts={t.staff_names.length ? `with ${t.staff_names.join(' & ')}` : inWords('No therapist yet')} trailing={t.room_name || undefined} />
               )) : <Empty text={d.rest.some((r) => r.date === today) ? "No treatments today." : d.stay?.day === 1 ? "Arrives today: nothing booked yet." : "Rest day: nothing booked today."} />}
             </ListGroup>
           ) : null}
@@ -438,10 +441,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
           <ListGroup title="Stay">
             {up ? <ChangeLine label="Package" value={up.package ? `${up.package.days} days · ${money(up.package.price)}${up.package.days !== up.days ? ` · stay is ${up.days} days` : ''}` : "Not decided yet"} faint={!up.package} onClick={() => changePackage(d)} /> : null}
             {up && up.on_site !== false ? <ChangeLine label="Accommodation" value={up.accommodation ? `${up.accommodation.name}${up.accommodation.room ? ` · ${up.accommodation.room.name}` : ""} · ${nights} nights · ${money(nights * up.accommodation.price_per_day)}` : "Not decided yet"} faint={!up.accommodation} onClick={() => changeHouse(d)} /> : null}
-            <ChangeLine label="Preferred therapist" value={therapists.find((s) => s.id === d.preferred_staff_id)?.name || "No preference"} faint={!d.preferred_staff_id}
-              select={<LineSelect label="Preferred therapist" value={d.preferred_staff_id || ""} onChange={(v) => void setTheirs(v || null)} free={[{ id: "", name: "No preference" }, ...therapists]} />} />
+            <ChangeLine label={inWords("Preferred therapist")} value={therapists.find((s) => s.id === d.preferred_staff_id)?.name || "No preference"} faint={!d.preferred_staff_id}
+              select={<LineSelect label={inWords("Preferred therapist")} value={d.preferred_staff_id || ""} onChange={(v) => void setTheirs(v || null)} free={[{ id: "", name: "No preference" }, ...therapists]} />} />
             {!d.preferred_staff_id && d.suggested_staff_id && therapists.some((s) => s.id === d.suggested_staff_id) ? (
-              <Btn kind="quiet" inline className="mx-1 my-1" onClick={() => void setTheirs(d.suggested_staff_id!)}>{`Make ${therapists.find((s) => s.id === d.suggested_staff_id)!.name} their preferred therapist`}</Btn>
+              <Btn kind="quiet" inline className="mx-1 my-1" onClick={() => void setTheirs(d.suggested_staff_id!)}>{inWords(`Make ${therapists.find((s) => s.id === d.suggested_staff_id)!.name} their preferred therapist`)}</Btn>
             ) : null}
           </ListGroup>
           {/* Arrival (#219): the first days, until the intake is written. Then the plan follows from the consultation. */}
@@ -453,7 +456,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
           ) : null}
           <ListGroup title="Records">
             {/* Story 8: what the summary still lacks. It informs and never blocks; in the last days it is the bar at the top. */}
-            {d.stay?.discharge && !leavingSoon ? <ChangeLine label="Discharge summary" value={`${d.stay.discharge.done} of ${d.stay.discharge.total} ready`} faint onClick={() => setChecklist(true)} /> : null}
+            {d.stay?.discharge && !leavingSoon ? <ChangeLine label={inWords("Discharge summary")} value={`${d.stay.discharge.done} of ${d.stay.discharge.total} ready`} faint onClick={() => setChecklist(true)} /> : null}
             {d.follow_up ? <ChangeLine label="Follow-up" value={d.follow_up.done ? `Done ${dayText(d.follow_up.done)}` : `Due ${dayText(d.follow_up.due)}`} onClick={() => setFollowUp(true)} /> : null}
             {d.form_c ? <ChangeLine label="Form C" value={d.form_c.filed ? `Filed ${dayText(d.form_c.filed)}` : `${d.form_c.due < today ? 'Overdue since' : 'Due by'} ${dayText(d.form_c.due)}${d.form_c.fields.some(([, v]) => !v) ? ` · ${d.form_c.fields.filter(([, v]) => !v).length} missing` : ''}`} onClick={() => setFormC(true)} /> : null}
             <ChangeLine label="Details" value={detailsHint(d.id)} faint onClick={() => details(d.id)} />
@@ -474,7 +477,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
         </>) : null}
       </BottomSheet>
       {d ? <LimitsSheet open={limitsOpen} patient={d} limits={d.treatment_limits} from={today} onClose={() => setLimitsOpen(false)} onSaved={(l) => setD({ ...d, treatment_limits: l })} /> : null}
-      <BottomSheet open={plan !== null} onOpenChange={(o) => { if (!o) setPlan(null); }} title={`Doctor's plan · ${d?.name.split(' ')[0] ?? ''}`} note="Printed on their discharge summary."
+      <BottomSheet open={plan !== null} onOpenChange={(o) => { if (!o) setPlan(null); }} title={`Doctor's plan · ${d?.name.split(' ')[0] ?? ''}`} note={inWords("Printed on their discharge summary.")}
         foot={<Foot label="Save the plan" save={savePlan} />}>
         {plan !== null ? <Area label="Plan (optional)" rows={6} value={plan} onChange={(e) => setPlan(e.target.value)} /> : null}
       </BottomSheet>
@@ -495,7 +498,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             : <Row key={label} title={label} flag="Not recorded" onClick={() => { setFormC(false); details(d.id); }} />)}
         </ListGroup>
       </BottomSheet>
-      <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it. On an Aadhaar card, cover the first eight digits before you take it."
+      <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note={inWords("Kept with the patient. Only you see it. On an Aadhaar card, cover the first eight digits before you take it.")}
         foot={<div className="grid gap-2"><PhotoChoice primary onPick={(f) => void keepPhoto(f)} />{d?.passport_photo ? <Btn kind="destructive" onClick={dropPhoto}>Remove it</Btn> : null}</div>}>
         {d?.passport_photo ? <PhotoImg id={d.id} kept={d.passport_photo} /> : null}
       </BottomSheet>
@@ -504,7 +507,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
         foot={<div className="grid gap-2"><PhotoChoice primary={!d?.face_photo} onPick={(f) => void keepFace(f)} />{d?.face_photo ? <Btn kind="destructive" onClick={dropFace}>Remove it</Btn> : null}</div>}>
         {d?.face_photo ? <Face large id={d.id} name={d.name} kept={d.face_photo} /> : null}
       </BottomSheet>
-      <BottomSheet open={arrival && !!steps} onOpenChange={setArrival} title={`Arrival · ${d?.name.split(' ')[0] ?? ''}`} note="What a new patient needs. Nothing here blocks a booking.">
+      <BottomSheet open={arrival && !!steps} onOpenChange={setArrival} title={`Arrival · ${d?.name.split(' ')[0] ?? ''}`} note={inWords("What a new patient needs. Nothing here blocks a booking.")}>
         <ListGroup>
           {steps?.map(([label, done, fact, open]) => <Row key={label} title={label} facts={done ? fact ?? 'Done' : undefined} flag={done ? undefined : 'Not done yet'} trailing={done ? '✓' : undefined} onClick={() => { setArrival(false); open(); }} />)}
         </ListGroup>
@@ -514,7 +517,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
         bookDay={(date) => { setWeek(false); book({ id: d.id, name: d.name, date }); }} /> : null}
       {checklist && d ? <DischargeSheet patient={d} stay={d.stay} onClose={() => setChecklist(false)} print={summary}
         openField={(where) => { setChecklist(false); if (where === 'details') details(d.id); else openDischarge(); }} write={() => { setChecklist(false); openDischarge(); }} /> : null}
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={`Discharge summary · ${d?.name ?? ''}`}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={inWords(`Discharge summary · ${d?.name ?? ''}`)}>
         {discharge ? <DischargeForm view={discharge} admin doctors={doctors} onSave={saveDischarge} onPdf={summary} /> : null}
       </BottomSheet>
     </BottomSheet>
@@ -635,7 +638,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     });
     if (!res.ok) {
       const why = await res.json().catch(() => ({}));
-      toast.error(why.reason === 'ROOM_TAKEN' || res.status === 429 ? why.message : why.message ? `${why.message} Choose another consultation time.` : 'Could not save the patient', refusalHelp(why.reason));
+      toast.error(why.reason === 'ROOM_TAKEN' || res.status === 429 ? why.message : why.message ? `${why.message} Choose another consultation time.` : inWords('Could not save the patient'), refusalHelp(why.reason));
       return;
     }
     const created = await res.json();
@@ -769,8 +772,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         details={(id) => { const row = patients.find((x) => String(x.id) === id); setCardId(null); if (row) showPatientInfo(row); }} />
 
       <ResidentsFromSheet open={fromSheet} onClose={() => setFromSheet(false)} onAdded={(created) => setPatients((prev) => [...prev, ...created.map((c) => toRow(c as Parameters<typeof toRow>[0]))])} onUndone={(ids) => setPatients((prev) => prev.filter((x) => !ids.includes(String(x.id))))} />
-      <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title="New patient" note="Only name and gender are needed. Everything else can wait."
-        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob) || !birthOk(newPatient.passportUntil) || passportSays === 'reading'} onClick={saveNewPatient}>{passportSays === "reading" ? "Reading the passport…" : !newPatient.name.trim() ? "Type a name first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !newPatient.gender ? "Choose a gender first" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : !birthOk(newPatient.passportUntil) ? "Finish the passport's date first" : "Add patient"}</Btn>
+      <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title={inWords("New patient")} note="Only name and gender are needed. Everything else can wait."
+        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob) || !birthOk(newPatient.passportUntil) || passportSays === 'reading'} onClick={saveNewPatient}>{passportSays === "reading" ? "Reading the passport…" : !newPatient.name.trim() ? "Type a name first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !newPatient.gender ? "Choose a gender first" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : !birthOk(newPatient.passportUntil) ? "Finish the passport's date first" : inWords("Add patient")}</Btn>
           {typed(newPatient) ? <Btn kind="destructive" onClick={() => { doneWithNew(); setShowAddPatient(false); }}>Discard</Btn> : null}</div>}>
         {inline ? null : <Btn kind="quiet" inline className="-ml-1" onClick={() => { setShowAddPatient(false); setFromSheet(true); }}>Many at once? A list, message or Excel ›</Btn>}
         {/* The passport first (#1426): it fills the fields under it, and nothing is saved until Add. */}
@@ -781,7 +784,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
               : passportSays === 'unread' ? <p className="mt-2 font-semibold text-notice">It could not be read. Type the details below, or try again: the whole photo page, straight on, with the two lines at its foot.</p>
               : newPatient.photo ? <p className="mt-2"><b>Check the name and number against the passport.</b> {[newPatient.idNumber && `Passport ${newPatient.idNumber}`, birthOk(newPatient.dob) && newPatient.dob && `born ${dayYear(newPatient.dob)}`, birthOk(newPatient.passportUntil) && newPatient.passportUntil && `valid until ${dayYear(newPatient.passportUntil)}`, newPatient.country].filter(Boolean).join(' · ')}</p> : null}
           </div>
-          {newPatient.photo ? <Switch label="Keep the photo" note="With the patient, for Form C. Only you see it." on={newPatient.keepPhoto} set={(keepPhoto) => setNewPatient({ ...newPatient, keepPhoto })} /> : null}
+          {newPatient.photo ? <Switch label="Keep the photo" note={inWords("With the patient, for Form C. Only you see it.")} on={newPatient.keepPhoto} set={(keepPhoto) => setNewPatient({ ...newPatient, keepPhoto })} /> : null}
         </Group>
         {/* A long name wraps rather than scrolling out of sight; a pasted line break becomes a space (#1132). */}
         <Area label="Name" className="resize-none" {...properNoun} rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : namesake ? `There is already a ${namesake.name}${namesake.actualStart ? `, ${stayRange({ start_date: namesake.actualStart, end_date: namesake.actualEnd })}` : ""}. Add this one only if it is someone else.` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
@@ -794,7 +797,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
           <DateRow label="Leaving" value={newPatient.leaving} min={newPatient.arriving} onChange={(v) => setNewPatient({ ...newPatient, leaving: v })} />
         </div>
         {newPatient.arriving ? <NightChips from={newPatient.arriving} value={newPatient.leaving} steps={[7, 14, 21]} onChange={(leaving) => setNewPatient({ ...newPatient, leaving })} /> : null}
-        <Switch label="Stays on site" note="Off for a day patient" on={newPatient.onSite} set={(onSite) => setNewPatient({ ...newPatient, onSite })} />
+        <Switch label="Stays on site" note={inWords("Off for a day patient")} on={newPatient.onSite} set={(onSite) => setNewPatient({ ...newPatient, onSite })} />
         {newPatient.onSite ? <Switch label="Companion" note="Stays and eats here, no treatments" on={newPatient.companion} set={(companion) => setNewPatient({ ...newPatient, companion })} /> : null}
         {/* A group booking (#1196): an existing name is offered as they type, so ten guests share one spelling. */}
         <Text label="Group (optional)" list="group-names" value={newPatient.group} onChange={(e) => setNewPatient({ ...newPatient, group: e.target.value })} maxLength={60} autoComplete="off" />
