@@ -1,0 +1,35 @@
+// E2E_BASE_URL=http://localhost:8103 node scripts/uat-1461.mjs — a first plan starts the day of tomorrow's consultation (#1461), 375x812.
+// On a throwaway stack. Made-up guest.
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+const APP = process.env.E2E_BASE_URL;
+if (!APP || APP.includes(':8080')) throw new Error('Name a throwaway stack in E2E_BASE_URL.');
+const OUT = 'docs/design/uat/2026-12-24-plan-starts-tomorrow';
+let token;
+const api = async (path, method = 'GET', body) => { const r = await fetch(`${APP}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) }); return r.json(); };
+({ token } = await api('/auth/login', 'POST', { email: 'admin@example.com', password: 'demo1234' }));
+const tz = (await api('/settings')).timezone || 'Asia/Kolkata';
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+const plus = (n) => new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
+const name = `Specimen Tara ${Date.now() % 1000}`;
+const who = await api('/patients', 'POST', { name, gender: 'female', stay: { start_date: today, end_date: plus(14) } });
+const slot = (await api(`/consultations/next?date=${plus(1)}`)).slots[0];
+await api('/appointments/one', 'POST', { patient_id: who.id, therapy_id: slot.therapy_id, date: slot.date, start_time: slot.start_time, staff_id: slot.staff_id, room_id: slot.room_id });
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const ctx = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+await ctx.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
+const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+const shot = async (n) => { await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/${n}.png` }); };
+await p.goto(`${APP}/admin/patients?patient=${who.id}`); await p.waitForLoadState('networkidle');
+if (!await p.getByRole('dialog').count()) await p.getByText(name, { exact: true }).first().click();
+await p.getByRole('button', { name: 'Plan next week' }).click();
+await p.getByRole('button', { name: 'Whole stay', exact: true }).click();
+await p.getByText('Rejuvenation', { exact: false }).first().click();
+await shot('1-sheet');
+await p.getByRole('button', { name: /^Book all/ }).click();
+await p.getByText('Booked', { exact: false }).first().waitFor();
+await shot('2-card-after');
+await p.getByRole('dialog').getByText('Diet', { exact: true }).first().scrollIntoViewIfNeeded(); await p.waitForTimeout(6000); await shot('3-card-diet');
+const day1 = (await api(`/appointments?date=${plus(1)}`));
+assert.ok((day1.appointments ?? day1).filter((a) => a.patient_id === who.id).length > 1, 'a treatment tomorrow, beside the consultation');
+await b.close();
