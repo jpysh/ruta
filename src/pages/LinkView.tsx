@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
 import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
+import { checkReading, notDoneYet } from "../../server/src/readings";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 
 type Check = { text: string; required: boolean; done: boolean };
@@ -32,6 +33,24 @@ const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist"
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const shift = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** One reading: saved on leaving the box when it can be, asked about when it is unusual, refused in words when it cannot be. */
+function Reading({ field, value, save }: { field: string; value: string; save: (value: string, sure?: boolean) => void }) {
+  const [typed, setTyped] = useState(value);
+  const [left, setLeft] = useState(false);
+  useEffect(() => { setTyped(value); }, [value]);
+  const c = checkReading(field, typed);
+  const open = left && typed !== value;
+  const leave = () => { setLeft(true); if (!c.error && !c.ask && c.value !== value) { setTyped(c.value); save(c.value); } };
+  return (
+    // The whole row while there is something to read: the words do not fit half a phone.
+    <div className={open && (c.error || c.ask) ? "col-span-full" : ""}>
+      <Text label={VITAL[field] || field} inputMode={field === "bp" ? "text" : "decimal"} value={typed} error={open && c.error ? `Not saved. ${c.error}` : undefined}
+        onChange={(e) => { setTyped(e.target.value); setLeft(false); }} onBlur={leave} />
+      {open && c.ask ? <div role="alert" className="mt-2"><Callout tone="notice" title={c.ask} actions={<Btn inline onClick={() => { setTyped(c.value); save(c.value, true); }}>Yes, save it</Btn>}>Not saved yet. Change it above, or save it as it is.</Callout></div> : null}
+    </div>
+  );
+}
 
 export default function LinkView() {
   const made = useMadeWith();
@@ -122,8 +141,10 @@ export default function LinkView() {
   const save = async (item: Item, body: Record<string, unknown>, patch: Partial<Item>) => {
     setDay((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...patch } : x)) });
     const res = await fetch(`${API_BASE}/public/link/${token}/appointments/${item.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res?.ok) { toast.error("Not saved. Check the connection and try again."); load(); }
+    if (!res?.ok) { toast.error((res && [400, 409].includes(res.status) && (await res.json().catch(() => null))?.error) || "Not saved. Check the connection and try again."); load(); }
   };
+  // Why Done was not taken, under the box that was tapped, until the treatment is right.
+  const [stopped, setStopped] = useState<string | null>(null);
   const [mine, setMine] = useState<Details | null>(null);
   // One question on the leaving day (#509).
   const [rating, setRating] = useState("");
@@ -257,17 +278,21 @@ export default function LinkView() {
                       set={(on) => save(it, { checklist: { [c.text]: on } }, { checklist: it.checklist!.map((x) => (x.text === c.text ? { ...x, done: on } : x)) })} />
                   ))}
                   {it.vitals?.length ? (
-                    <div className="grid grid-cols-2 gap-x-2">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-2">{/* one across in large text, or 85/50 reads as 85/5 */}
                       {it.vitals.map((v) => (
-                        <Text key={v.field} label={VITAL[v.field] || v.field} inputMode={v.field === "bp" ? "text" : "decimal"} defaultValue={v.value}
-                          onBlur={(e) => e.target.value !== v.value && save(it, { vitals: { [v.field]: e.target.value } }, { vitals: it.vitals!.map((x) => (x.field === v.field ? { ...x, value: e.target.value } : x)) })} />
+                        <Reading key={v.field} field={v.field} value={v.value}
+                          save={(value, sure) => save(it, { vitals: { [v.field]: value }, ...(sure ? { sure } : {}) }, { vitals: it.vitals!.map((x) => (x.field === v.field ? { ...x, value } : x)) })} />
                       ))}
                     </div>
                   ) : null}
                   {day.who.kind === "doctor" ? (
                     <Area label="Consultation note (optional)" defaultValue={it.note || ""} onBlur={(e) => e.target.value !== (it.note || "") && save(it, { note: e.target.value }, { note: e.target.value })} />
                   ) : null}
-                  <Tick label="Done" on={!!it.done} set={(on) => save(it, { done: on }, { done: on ? "now" : null })} />
+                  {/* Tomorrow's treatments look like today's, so the box is not there to tick by habit. */}
+                  {day.date > day.today && !it.done ? <p className="py-2 text-sm text-muted-foreground">Done can be ticked on {dayText(day.date)}.</p> : <>
+                    <Tick label="Done" on={!!it.done} set={(on) => { const why = on ? notDoneYet(it.checklist ?? []) : null; setStopped(why ? it.id : null); /* The boxes go with it: a tick sent a moment ago may land after this one. */ if (!why) save(it, { done: on, ...(on && it.checklist?.length ? { checklist: Object.fromEntries(it.checklist.map((c) => [c.text, c.done])) } : {}) }, { done: on ? "now" : null }); }} />
+                    {stopped === it.id && notDoneYet(it.checklist ?? []) ? <p role="alert" className="text-sm font-semibold text-destructive">Not done yet. {notDoneYet(it.checklist ?? [])}</p> : null}
+                  </>}
                   <Tick label="Room ready" on={!!it.room_ready} set={(on) => save(it, { room_ready: on }, { room_ready: on })} />
                   <Btn kind="secondary" onClick={() => setRaise({ appointment_id: it.id })}>Raise an issue</Btn>
                   {said(it.id)}
