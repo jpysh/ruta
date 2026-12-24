@@ -1,0 +1,34 @@
+/**
+ * A kind of centre is a starter pack (#1453): the lists a centre of that kind starts
+ * from, all of them changeable afterwards. One file per kind holds them, so a new kind
+ * is a data file. No rule about a booking ever asks what kind a centre is.
+ */
+export type LibraryTherapy = {
+  name: string; description: string; minutes: number; staff: number;
+  amenities: string[]; products: string[]; gender: boolean; consultation?: boolean; once?: boolean; before?: boolean;
+};
+
+/** A meal a plan leaves out is written as none by the database. */
+type Meals = Partial<Record<`${'therapy' | 'rest'}_${'breakfast' | 'lunch' | 'dinner' | 'snacks'}`, string>>;
+export type StarterDiet = Meals & { name: string; description: string; steps?: { breakfast?: string; lunch?: string; dinner?: string; snacks?: string }[] };
+/** A course by complaint or programme: its diet and therapies by name, each with its sessions. */
+export type Starter = { name: string; days: number; diet?: string; lines: [string, number][] };
+
+/** Weekly, every day unless `days` names them. An optional one may be missed for a treatment. */
+export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
+
+export type Kind = {
+  therapies: LibraryTherapy[];
+  /** What most such centres offer (#1020), Consultation first: ticked for a new centre. */
+  common: string[];
+  rooms: { name: string; amenities: string[] }[];
+  diets: StarterDiet[];
+  /** Name, days, price in whole rupees: every one is an example price. */
+  packages: [string, number, number][];
+  starters: Starter[];
+  /** The day's classes and meals. */
+  classes: StarterClass[];
+};
+
+export const T = (name: string, description: string, minutes: number, staff: number, amenities: string[], products: string[], gender = false): LibraryTherapy =>
+  ({ name, description, minutes, staff, amenities, products, gender });
