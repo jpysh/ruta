@@ -670,6 +670,29 @@ export async function moveOffClosedDays(from: string, to: string, prisma: Prisma
   return { moved, left, batches, first: landed[0] ?? null, last: landed[landed.length - 1] ?? null };
 }
 
+/**
+ * A guest unwell for a day (#1328): their treatments that have not started move
+ * to a later day of the stay, or are cancelled. What finds no other day is
+ * cancelled too, so the day is clear. One batch against the time off, so
+ * deleting that is the one Undo. The doctor's visit stays.
+ */
+export async function restPatientDay(patientId: string, date: Date, prisma: PrismaClient, opts: { timeOffId: string; cancel: boolean; from?: string }) {
+  const appts = await prisma.appointment.findMany({ where: { ...HAPPENING, patient_id: patientId, scheduled_date: date, start_time: { gte: opts.from ?? '00:00' }, Therapy: { is_consultation: false } } });
+  if (!appts.length) return { moved: 0, cancelled: 0 };
+  const plan = opts.cancel ? null : await planDay(null, date, prisma, { appointmentIds: appts.map((a) => a.id) });
+  const found = [...(plan?.moved ?? []), ...(plan?.proposed ?? [])].flatMap((m) => offClosedDay(m, date) ?? []);
+  const pins: Pin[] = appts.map((a) => {
+    const to = found.find((m) => m.appointment_id === a.id)?.to;
+    return to ? { appointment_id: a.id, staff_id: to.staff_id, co_staff_ids: to.co_staff_ids, room_id: to.room_id, start_time: to.start_time, date: to.date }
+      : { appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date: ymd(date), cancel: true };
+  });
+  let written = await acceptPlan(pins, prisma, { timeOffId: opts.timeOffId });
+  // Something was booked in between: clear the day anyway, which needs no free slot.
+  if (!('batch_id' in written)) written = await applyPlan(pins.map((p) => ({ ...p, date: ymd(date), cancel: true })), prisma, { timeOffId: opts.timeOffId });
+  const moved = pins.filter((p) => !p.cancel).length;
+  return { moved, cancelled: pins.length - moved };
+}
+
 /** Put a replan back exactly as it was. */
 export async function undoReplan(batchId: string, prisma: PrismaClient, opts: { anyway?: boolean } = {}) {
   const row = await prisma.auditLog.findUnique({ where: { id: batchId } });

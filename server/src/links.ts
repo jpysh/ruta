@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { centreClock, hoursOn, offOnDay, teamOf, toMinutes } from './availability.js';
+import { centreClock, hoursOn, offOnDay, teamOf, toMinutes, overlaps } from './availability.js';
 import { loadDay, staffDay, type TreatmentLimits } from './appointmentGuard.js';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { lastReadings } from './residentDay.js';
@@ -127,6 +127,12 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const staffIds = [...new Set(appts.flatMap((a) => teamOf(a)))];
   const names = new Map((await prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]));
   const day = new Date(`${date}T00:00:00.000Z`);
+  // A partner who is off is marked, as the printed rota does: the one reading this would otherwise wait for them.
+  const offNow = async () => {
+    const [people, rows] = await Promise.all([prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, weekly_schedule: true } }), prisma.timeOff.findMany({ where: { entity_type: 'staff', entity_id: { in: staffIds } } })]);
+    return (id: string, s: number, e: number) => hoursOn(people.find((x) => x.id === id)?.weekly_schedule, day) === null || offOnDay(rows, 'staff', id, day).some((b) => overlaps(b.s, b.e, s, e));
+  };
+  const partnerOff = await offNow();
   // A free day says why (#424): a therapist's day off, and a patient's meals even with no treatment.
   const ctx = who.kind === 'patient' ? null : await loadDay(day, prisma);
   const off = ctx ? staffDay(ctx).find((d) => d.staff_id === who.id)?.off || null : null;
@@ -173,7 +179,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
       return {
         ...base,
         patient: a.Patient.name,
-        with: teamOf(a).filter((id) => id !== who.id).map((id) => names.get(id) || ''),
+        with: teamOf(a).filter((id) => id !== who.id).map((id) => `${names.get(id) || ''}${partnerOff(id, toMinutes(a.start_time), toMinutes(a.start_time) + a.duration_minutes) ? ' (OFF: needs someone)' : ''}`),
         products: a.Therapy.products, amenities: a.Therapy.required_amenities.map((x) => x.replace(/_/g, " ")),
         checklist: ((a.Therapy.checklist || []) as ChecklistItem[]).map((c) => ({ ...c, done: !!record.checklist?.[c.text] })),
         vitals: a.Therapy.vitals.map((f) => ({ field: f, value: record.vitals?.[f] ?? '' })),
