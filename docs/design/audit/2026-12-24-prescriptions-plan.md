@@ -36,12 +36,12 @@ So the fast path is **choosing a standard plan**, not reading the paper. The pho
 ## Rollout
 | Stage | What | Go on when |
 |---|---|---|
-| 0 | Collect 20 real prescriptions, names covered, from 2 or 3 doctors | At least 12 fit a standard plan |
-| 1 | Standard plans: 7 or 14 days, with a diet, doctor's own names; choose, check, book | One centre books 10 weeks, each under 60 s, none wrong |
+| 1 | Standard plans for the whole stay, up to 28 days, with a diet, named by the centre; choose, check, book | One centre books 10 stays, each under 60 s, none wrong |
 | 2 | Keep the photo; fill from printed paper | #1426 is live; 9 in 10 printed lines right |
 | 3 | Medicine list and times (s47) | Doctors ask for it |
 
-Stage 1 needs the planner to cover 14 days; it stops at 7 today. The review at day 7 stays.
+Stage 1 starts now: 31 centres' sites show programmes of 7, 14, 21 and 28 days (what-centres-sell). The planner stops at 7
+days today. Weekly reviews stay. Twenty real prescriptions, names covered, are still wanted before stage 2.
 
 **Not planned:** AI reading of handwriting, a cloud reader, national health codes.
 
