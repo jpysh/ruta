@@ -75,9 +75,9 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, print
       fetch(`${API_BASE}/settings`).then((r) => (r.ok ? r.json() : {})),
       fetch(`${API_BASE}/rooms`).then((r) => (r.ok ? r.json() : [])),
       fetch(`${API_BASE}/timeoff?from=${today}&to=${today}`).then((r) => (r.ok ? r.json() : [])),
-      fetch(`${API_BASE}/guest-rooms/free?from=${today}&to=${shift(today, 1)}`).then((r) => (r.ok ? r.json() : [])),
+      fetch(`${API_BASE}/guest-rooms/free?from=${today}&to=${shift(today, 1)}`).then((r) => (r.ok ? r.json() : null)),
       fetch(`${API_BASE}/printed-sheets/streak`).then((r) => (r.ok ? r.json() : {})),
-    ]).then(([residents, days, staff, settings, rooms, off, guestRooms, streak]: [unknown[], { staff_id: string; off: string | null }[], { id: string; name: string }[], { support_whatsapp?: string | null }, { id: string }[], ({ entity_type: string; entity_id: string } & Parameters<typeof outNow>[0])[], { free: boolean }[], { days?: number }]) => {
+    ]).then(([residents, days, staff, settings, rooms, off, guestRooms, streak]: [unknown[], { staff_id: string; off: string | null }[], { id: string; name: string }[], { support_whatsapp?: string | null }, { id: string }[], ({ entity_type: string; entity_id: string } & Parameters<typeof outNow>[0])[], { free: boolean }[] | null, { days?: number }]) => {
       const roomsOut = new Set(off.filter((x) => x.entity_type === "room" && outNow(x, today, now)).map((x) => x.entity_id)).size;
       setHelpWa(settings.support_whatsapp || null);
       const out = days.filter((d) => d.off).map((d) => staff.find((s) => s.id === d.staff_id)?.name.split(" ")[0]).filter(Boolean);
@@ -88,7 +88,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, print
         schedule: dayText(day),
         // The habit, said back (#1305): two mornings is the first that is a run.
         ...((streak.days ?? 0) >= 2 ? { streak: `Printed ${streak.days} mornings in a row` } : {}),
-        guestrooms: guestRooms.length ? `${guestRooms.filter((r) => r.free).length} free tonight` : "None added yet",
+        guestrooms: !guestRooms ? undefined : guestRooms.length ? `${guestRooms.filter((r) => r.free).length} free tonight` : "None added yet",
       });
     }).catch(() => setHints({}));
   }, [sheet, today, day, now]);

@@ -7,7 +7,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test('Guest rooms is in the Menu before the centre has one', async ({ page }) => {
-  await page.route('**/api/guest-rooms*', (r) => r.fulfill({ json: [] }));
+  await page.route(/\/api\/guest-rooms\/free/, (r) => r.fulfill({ json: [] }));
   await page.goto('/admin/schedule');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: /Guest rooms\s*None added yet/ })).toBeVisible();
