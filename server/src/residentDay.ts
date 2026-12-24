@@ -133,7 +133,7 @@ export async function residentDay(patientId: string, date: string, prisma: Prism
       due: formCDue(up.start_date), filed: up.form_c_filed ? centreClock(settings?.timezone || 'Asia/Kolkata', up.form_c_filed).date : null,
       fields: [
         ['Name', patient.name], ['Gender', patient.gender[0].toUpperCase() + patient.gender.slice(1)], ['Date of birth', patient.date_of_birth?.toISOString().slice(0, 10) ?? ''],
-        ['Nationality', patient.country ?? ''], ['Passport', patient.id_number ?? ''], ['Visa number', patient.visa_number ?? ''],
+        ['Nationality', patient.country ?? ''], ['Passport', patient.id_number ?? ''], ['Passport valid until', patient.passport_valid_until ?? ''], ['Visa number', patient.visa_number ?? ''],
         ['Visa valid until', patient.visa_valid_until ?? ''], ['Arrived', up.start_date.toISOString().slice(0, 10)],
         ['Leaving', up.end_date.toISOString().slice(0, 10)], ['Address at home', patient.address ?? ''], ['Phone', patient.phone ?? ''],
       ],
