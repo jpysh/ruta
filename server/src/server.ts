@@ -2190,8 +2190,8 @@ app.post('/patients/:id/next-week/undo', async (req: Request, res: Response) => 
  * admin adds the therapies they offer, not the ailments they treat, so each default keeps
  * only the therapies this centre has, and one left with fewer than two is not offered.
  * One name can hold a week and a fortnight; the sheet picks by the plan's length. The day
- * counts are drafts for the doctor to change. Never a Snehapana, Vamana, Virechana or
- * enema course: the doctor sets those.
+ * counts are examples, and a line's place in the list is its place in the stay. Never a
+ * Snehapana, Vamana, Virechana or enema course: the doctor sets those.
  */
 const SATTVIC = 'General sattvic plan';
 const DEFAULT_STARTERS: { name: string; days: number; diet?: string; lines: [string, number][] }[] = [

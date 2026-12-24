@@ -1,15 +1,18 @@
 # One sheet plans a week or the whole stay
-24 Dec 2026, #1428, decided by Claude, to confirm.
+24 Dec 2026, #1428, decided by Claude.
 
 **Length.** Plan next week opens on 7 days, as before. The same sheet offers 14 days, 21 days and Whole stay, never
 past 28 days or the day before leaving. The doctor's review stays every seventh day.
 
 **Starters** hold a length and a diet. One name can hold a week and a fortnight: the sheet shows the one that fits, and
 repeats or cuts its counts in proportion for other lengths. The new defaults (Rejuvenation, Gentle detox, Weight,
-Monsoon) are drafts, and the sheet says once that they are examples for the doctor to change. None holds Snehapana,
+Monsoon) are examples, and the sheet says so once. None holds Snehapana,
 Vamana, Virechana or an enema course. A centre that saved its own starters keeps exactly those.
 
-**Two a day.** Therapies that are not daily go on the days with the least booked, so 7 and 7 in 14 days take turns.
+**Days in a row.** A course is one block of consecutive days, as trials and national guidelines give it, not alternate
+days as before (#984). Lines are placed in the starter's order, each on the emptiest stretch: Rejuvenation for 14 days
+is Abhyanga daily, Shirodhara on days 1 to 7, Njavarakizhi on 8 to 14. A closed or rest day only shifts the block. If one
+day has no free time, that session moves to another day. Repeating last week keeps its own weekdays.
 
 **Nothing hidden.** Closed days, rest days and days away are named and skipped. A day with no free time refuses the
 whole plan and is named with its reason; the button then reads "Book the other 26", and only the days shown may be left

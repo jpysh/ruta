@@ -676,7 +676,9 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   useEffect(() => { setGaps(null); }, [patient?.id, review, days, off, swaps, starts, counts, withReview]);
   const ticked = plan?.lines.filter((l) => !off[l.from_therapy_id]) || [];
   const starting = !!plan && !plan.lines.length;
-  const startIds = starting ? therapies.filter((t) => starts[t.id]).map((t) => t.id) : [];
+  // In the starter's own order, which is the order the courses follow each other in; anything added by hand comes after.
+  const place = (id: string) => { const i = used?.lines.findIndex((l) => l.therapy_id === id) ?? -1; return i < 0 ? Infinity : i; };
+  const startIds = starting ? therapies.filter((t) => starts[t.id]).map((t) => t.id).sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b))) : [];
   const weekDays = plan ? Math.round((Date.parse(plan.to) - Date.parse(plan.from)) / 86400000) + 1 : 0;
   const openDays = Math.max(weekDays - (plan?.days_off.length ?? 0), 0);
   const isOnce = (id: string) => !!therapies.find((t) => t.id === id)?.once_per_course;
@@ -793,7 +795,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
             {starters.every((c) => c.blocked?.length) ? <TextRow label="None of these can be given yet" faint>{[...new Set(starters.flatMap((c) => c.blocked!))].join(" · ")}. Add it in Staff or Rooms.</TextRow> : null}
           </ListGroup>
         ) : null}
-        {starting && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples, for the doctor to change. Change the days below and save them as your own.</p> : null}
+        {starting && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples. Change the days below and save them as your own.</p> : null}
         {treatments ? (
           <ListGroup title="Prescription">
             {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}

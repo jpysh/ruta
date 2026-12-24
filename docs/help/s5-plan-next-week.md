@@ -12,7 +12,8 @@
 **Good to know**
 - A day with nothing booked shows as empty on the card. After a review with no week booked, the patient is listed in **Things to fix or decide**.
 - Days the patient should rest, or therapies the doctor ruled out, are left out of the plan.
-- The starters are examples. The doctor should check them; change the days and save them as your own.
+- The starters are examples. Change the days and save them as your own.
+- A treatment given on some of the days runs on days in a row; the next one follows it.
 - If a day has no free time, nothing is booked yet. The sheet names the day and why, and offers to book the others.
 - The leaving day is left empty, and a review with the doctor is booked every seventh day.
 - The patient's food limits always come before the diet plan. A purification diet is never replaced.
