@@ -40,7 +40,7 @@ Competitors do not document one flow for "therapist away", so it is the job to b
 HTTPS address and sign-in by OAuth; test with Claude first. Whether Muse accepts a custom connector is not known.
 Most of this comes from vendor pages and search summaries.
 
-## Questions for the maintainer
-1. Which three admins can we watch set up a centre?
-2. A woman's foot and head treatments can go to a man, because the library does not mark them same gender. Right?
-3. Should every new guest be flagged for a missing ID number, or only foreign guests?
+## Settled since
+1. No live admin is available: a simulated one does the walk.
+2. Head, foot and hand treatments follow the same-gender rule, as the accreditation rules ask.
+3. ID numbers: guests from abroad at once, others the day after arrival. Both are in `docs/roadmap.md`.

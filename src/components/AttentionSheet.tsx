@@ -293,7 +293,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
         // Who is off is context for the moves, so it is one quiet line, not a row each (#1074).
         body: teamAct.length + teamInfo.length ? <ListGroup>
           {teamAct.map((i) => <Row key={i.id} title={i.who} facts={i.what} />)}
-          {offToday.length ? <Row key="off" title="Off today" facts={listed(offToday.map((i) => first(i.who)))} /> : null}
+          {offToday.length ? <Row key="off" title={day === today ? "Off today" : `Off ${dayText(day)}`} facts={listed(offToday.map((i) => first(i.who)))} /> : null}
           {teamInfo.filter((i) => i.rule !== "on_leave").map((i) => <Row key={i.id} title={i.what} />)}
         </ListGroup> : null,
       }, {
