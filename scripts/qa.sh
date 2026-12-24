@@ -48,6 +48,7 @@ run offDays          "A therapy or patient marked off is refused, raised by the 
 run roomOut          "A room taken out of use for days has its treatments moved, and Undo puts them back"
 run whoToTell        "After a fix, each therapist whose day changed is listed with their link, and every patient left without cover is named with the reason"
 run freeHours        "A free hour of the day lists who could come then: in house, nothing that day, a therapist and a room free"
+run turns            "Writes take turns, and a phone that gives up while waiting does not hold up everyone after it"
 run dietRange         "One meal changed from a day until leaving changes every day in between, and Undo can put back what was there"
 run leaveTwice         "The same leave saved twice is one leave"
 run therapistRota     "The therapist rota shows who works when, and why someone is away"
