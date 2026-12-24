@@ -16,13 +16,13 @@ The doctor's paper becomes booked treatments and a diet in under a minute, check
   Virechana about 15, and the diet after purification as 3, 5 or 7 by result.
 - **Ruta has most of it:** starter courses, Plan next week, purification diets, the doctor's round and written plan.
 
-So the fast path is **choosing a standard plan**, not reading the paper. The photo is kept as proof.
+So the fast path is **choosing a standard plan**; the photo is kept as proof.
 
 ## The flow
 1. The doctor on their link, or the admin on the patient's card, taps **Add prescription**.
 2. They choose a standard plan ("Back pain, 7 days"), or take a photo. Printed paper fills the lines; for handwriting the
    photo stays on screen above the plan list.
-3. One check screen: therapies, days, diet, start date. Anything unsure is blank, never guessed.
+3. One check screen: therapies, days, diet, start date. Unsure means blank.
 4. **Book all** finds times, therapists and rooms. Undo takes back everything, the diet too.
 
 ## Rules
@@ -43,9 +43,9 @@ So the fast path is **choosing a standard plan**, not reading the paper. The pho
 Stage 1 starts now: 31 centres' sites show programmes of 7 to 28 days; the planner stops at 7. Weekly reviews stay.
 Twenty real prescriptions, names covered, are wanted before stage 2.
 
-**Not planned:** AI reading of handwriting, a cloud reader, national health codes.
+Not planned: AI reading of handwriting, a cloud reader.
 
 ## Questions for a doctor
 1. Which five plans cover most of your patients?
 2. The app follows purification with five days of diet. Should it ask 3, 5 or 7?
-3. How long must a prescription be kept? The rule was not found.
+3. How long must a prescription be kept?
