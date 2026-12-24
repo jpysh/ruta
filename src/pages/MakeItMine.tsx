@@ -81,6 +81,8 @@ export default function MakeItMine() {
 
   useEffect(() => {
     fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => {
+      // An old link to this page opens the app: setup is for the example only.
+      if (s?.demo_data === false) { navigate("/admin/schedule", { replace: true }); return; }
       // The example's own name is not the centre's; a trial's sign-up already gave the real one.
       if (s?.centre_name && s.centre_name !== "Himalaya Ayurveda Retreat") setCentre(s.centre_name);
       if (s?.timezone) setTz(s.timezone);
@@ -96,7 +98,7 @@ export default function MakeItMine() {
       const given = (list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
       setExample({ rooms: mine, therapies: given }); setRooms(mine); setTherapies(given);
     }).catch(() => {});
-  }, []);
+  }, [navigate]);
 
   // Which steps ask what follows the two facts the kind starts with, never its name.
   const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};

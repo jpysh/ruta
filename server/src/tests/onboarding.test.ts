@@ -22,7 +22,7 @@ import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
 import { nextConsultations } from '../cardChoices.js';
 import { autoSchedule } from '../scheduler.js';
-import { wipeDemo, makeItMine, EXAMPLE_ADDRESS, exampleLogo } from '../demoData.js';
+import { NotExample, wipeDemo, makeItMine, EXAMPLE_ADDRESS, exampleLogo } from '../demoData.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
 const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL || 'admin@example.com';
@@ -112,6 +112,15 @@ async function main() {
       assert.equal(await tx.programEvent.count({ where: { NOT: { patient_ids: { isEmpty: true } } } }), 0, 'A kept event still names a resident who is gone');
       throw ROLLBACK;
     }, { timeout: 120000 }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    // A centre's own data is never deleted by a second setup, an old tab or an old email.
+    await prisma.$transaction(async (tx) => {
+      await tx.settings.update({ where: { id: 'singleton' }, data: { demo_data: false } });
+      const before = await tx.patient.count();
+      await assert.rejects(wipeDemo(tx), NotExample, 'A real centre was wiped');
+      await assert.rejects(makeItMine(tx, { centre_name: 'Again', kind: 'naturopathy', team: [], rooms: [], consult_room: 'OPD', therapy_ids: [] }), NotExample, 'Setup for another kind wiped a real centre');
+      assert.equal(await tx.patient.count(), before);
+      throw ROLLBACK;
+    }).catch((e) => { if (e !== ROLLBACK) throw e; });
     // Make it mine (#729): the admin's team, the rooms and therapies they ticked, and nothing of the example's people.
     await prisma.$transaction(async (tx) => {
       const rooms = await tx.therapyRoom.findMany({ where: { is_active: true }, take: 3 });

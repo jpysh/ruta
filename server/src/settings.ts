@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { firstRefusal } from './plainErrors.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from './server.js';
-import { wipeDemo, makeItMine, plainAccommodation, KEEPABLE, type Keep } from './demoData.js';
+import { NotExample, wipeDemo, makeItMine, plainAccommodation, KEEPABLE, type Keep } from './demoData.js';
 import { EXAMPLE_KIND, KINDS, KIND_IDS, kindOf, setKind } from './kinds/index.js';
 import { letterheadSchema } from './discharge.js';
 import { execFile } from 'node:child_process';
@@ -168,12 +168,17 @@ settingsRouter.get('/kinds', async (_req: Request, res: Response) => {
   })));
 });
 
+// Setup sent twice, or from an old tab or email, must never delete a centre's own data.
+const ALREADY_REAL = 'Your centre is already set up. Nothing was changed.';
+const alreadyReal = (e: unknown) => { if (e instanceof NotExample) return null; throw e; };
+
 const clearDemoData = (keep: Keep[] = []) => prisma.$transaction((tx) => wipeDemo(tx, keep), { timeout: 120000 });
 
 // `keep` names what stays (#108); "templates" is the wizard's therapies and rooms.
 settingsRouter.post('/clear-demo-data', requireAdmin, async (req: Request, res: Response) => {
   const { keep } = z.object({ keep: z.union([z.literal('templates'), z.array(z.enum(KEEPABLE))]).optional() }).parse(req.body ?? {});
-  const deleted = await clearDemoData(keep === 'templates' ? ['therapies', 'rooms'] : keep);
+  const deleted = await clearDemoData(keep === 'templates' ? ['therapies', 'rooms'] : keep).catch(alreadyReal);
+  if (!deleted) { res.status(409).json({ error: ALREADY_REAL }); return; }
   await plainAccommodation(prisma);
   res.json({ ok: true, deleted });
 });
@@ -199,7 +204,8 @@ settingsRouter.post('/make-it-mine', requireAdmin, async (req: Request, res: Res
   }).refine((b) => !KINDS[b.kind].facts.own_treatments || b.therapy_ids.length + b.new_therapies.length > 0, 'Keep at least one therapy.')
     .refine((b) => !KINDS[b.kind].facts.own_treatments || (b.rooms.length > 0 && b.team.length > 0), 'Keep at least one treatment room and one person in the team.')
     .refine((b) => !b.opening_time === !b.closing_time && (!b.opening_time || toMinutes(b.closing_time!) > toMinutes(b.opening_time)), 'Closing time must be after opening time').parse(req.body);
-  await prisma.$transaction((tx) => makeItMine(tx, body), { timeout: 120000 });
+  const done = await prisma.$transaction(async (tx) => { await makeItMine(tx, body); return true; }, { timeout: 120000 }).catch(alreadyReal);
+  if (!done) { res.status(409).json({ error: ALREADY_REAL }); return; }
   res.json({ ok: true });
 });
 
