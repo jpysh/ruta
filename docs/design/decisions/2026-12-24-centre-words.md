@@ -7,7 +7,6 @@
 - A kind's pack also holds the greyed examples in empty fields. A shared link's title and the AI assistant's instructions name Ayurveda only for an Ayurveda centre.
 
 ## Left as it was
-- Private links (`LinkView.tsx`, `links.ts`) and the reminder names sent by `attention.ts`: another change was editing them. The reminder list in Settings is already worded on screen.
 - "Doctor", "resident", "Consultation", "Therapies" and "Treatment".
 - The AI assistant's tool descriptions, and the hosted-trial sign-up.
 - Names a centre keeps: therapies, classes, diets.
