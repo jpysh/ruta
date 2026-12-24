@@ -548,7 +548,7 @@ app.put('/patients/:id', async (req: Request, res: Response) => {
   const body = schema.parse(req.body);
   const data: any = { ...body, ...(body.treatment_limits === null ? { treatment_limits: Prisma.DbNull } : {}) };
   if (data.visa_valid_until === '') data.visa_valid_until = null;
-  if (body.date_of_birth) data.date_of_birth = new Date(body.date_of_birth);
+  if (body.date_of_birth !== undefined) data.date_of_birth = body.date_of_birth ? new Date(body.date_of_birth) : null;
   const prev = await prisma.patient.findUnique({ where: { id } });
   const p = await prisma.patient.update({ where: { id }, data });
   try {

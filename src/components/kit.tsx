@@ -158,6 +158,40 @@ export function DateRow({ label, value, onChange, min, max }: { label: string; v
   );
 }
 
+/** What a phone's keyboard must not do to a name, a place or an address: no autocorrect, no red underline, a capital at each word (#1425). */
+export const properNoun = { autoCapitalize: "words", autoCorrect: "off", spellCheck: false } as const;
+
+const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+/** What was typed, with the slashes put in: "07031984" and "7/3/1984" both read 07/03/1984. A pasted 1984-03-07 is turned round. */
+const typedDate = (s: string) => {
+  const t = s.trim().replace(/[.\- ]/g, "/").replace(/^(\d{4})\/(\d\d)\/(\d\d)$/, "$3/$2/$1").replace(/^(\d)\//, "0$1/").replace(/^(\d\d)\/(\d)\//, "$1/0$2/");
+  const d = t.replace(/\D/g, "").slice(0, 8);
+  const out = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join("/");
+  return t.endsWith("/") && (d.length === 2 || d.length === 4) ? `${out}/` : out;
+};
+const birthIso = (t: string, today: string) => {
+  const iso = t.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, "$3-$2-$1");
+  if (!isoDay.test(iso) || iso < "1900-01-01" || iso > today) return "";
+  const at = new Date(`${iso}T00:00:00Z`);
+  return !isNaN(at.getTime()) && at.toISOString().slice(0, 10) === iso ? iso : "";
+};
+/** A date of birth that can be saved: none, or a whole one. */
+export const birthOk = (v: string) => !v || isoDay.test(v);
+
+/**
+ * A date of birth, typed as dd/mm/yyyy: a calendar opens at today and is forty years of taps away (#1425).
+ * `onChange` gives the ISO day once it is a real one, else the words as typed, so a half-typed date is never lost or saved.
+ */
+export function BirthField({ label, value, today, onChange }: { label: string; value: string; today: string; onChange: (v: string) => void }) {
+  const [left, setLeft] = useState(false);
+  const whole = isoDay.test(value);
+  const age = whole ? Number(today.slice(0, 4)) - Number(value.slice(0, 4)) - (today.slice(5) < value.slice(5) ? 1 : 0) : 0;
+  return <Text label={label} note={whole ? `${plural(age, "year")} old` : "Day, month, year"} inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" valid={whole}
+    error={value && !whole && (left || value.length === 10) ? "Not a date yet. Type it as 07/03/1984." : undefined}
+    value={whole ? value.split("-").reverse().join("/") : value} onBlur={() => setLeft(true)}
+    onChange={(e) => { setLeft(false); const t = typedDate(e.target.value); onChange(birthIso(t, today) || t); }} />;
+}
+
 /** Every "HH:MM" from one time to another, a step apart. */
 export const timesBetween = (from: string, to: string, step: number) => {
   const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -255,7 +289,7 @@ let popIsOurs = false;
 if (typeof window !== "undefined") window.addEventListener("popstate", () => { popIsOurs = backsInFlight > 0; if (popIsOurs) backsInFlight--; });
 
 /**
- * A sheet: grab handle, title, one line saying what it is for, body, and a foot
+ * A sheet: title with Close beside it, one line saying what it is for, body, and a foot
  * that stays in view however long the body. Scrolls inside itself.
  */
 export function BottomSheet({ open, onOpenChange, title, label, note, help, children, foot, onBack }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; /** The job's help page (docs/help), under the title. */ help?: string; /** The name a screen reader hears when the sheet shows no title. */ label?: string; note?: ReactNode; children: ReactNode; foot?: ReactNode; /** A sheet's second page: Back above the title. */ onBack?: () => void }) {
@@ -283,17 +317,19 @@ export function BottomSheet({ open, onOpenChange, title, label, note, help, chil
   }, [open]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="mx-auto flex max-h-[88dvh] max-w-xl flex-col rounded-t-sheet bg-card p-0 outline-none"
+      <SheetContent className="mx-auto flex max-h-[88dvh] max-w-xl flex-col gap-0 rounded-t-sheet bg-card p-0 outline-none"
         // The sheet takes the focus, not its first field: that raised the phone's keyboard over half the form before it had been read.
         onOpenAutoFocus={(e) => { const was = document.activeElement as HTMLElement | null; opener.current = was && was !== document.body ? was : null; e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
         // Focus goes back to what opened the sheet; when the menu hands it to Search, Search keeps it (#311).
         onCloseAutoFocus={(e) => { e.preventDefault(); const from = opener.current; setTimeout(() => { if (document.activeElement && document.activeElement !== document.body) return; (from?.isConnected ? from : document.querySelector<HTMLElement>('button[aria-label=Menu]'))?.focus(); }, 0); }}>
-        <div className="mx-auto mt-2 h-1 w-9 flex-none rounded-full bg-border" />
-        {/* The fade sits inside the padding at rest and softens a row sliced by the scroll edge (#975). */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 [mask-image:linear-gradient(to_bottom,transparent,#000_12px,#000_calc(100%-14px),transparent)]">
+        {/* The title and Close stay put while the body scrolls, so nothing ever passes under Close (#1425). A very long title at large text scrolls inside its own part. */}
+        <div className="max-h-[35dvh] min-h-[52px] flex-none overflow-y-auto pl-4 pr-14 pt-4">
           {onBack ? <BackLink onBack={onBack} /> : null}
           {/* A sheet with no title in the design still names itself to a screen reader (#590). */}
-          <SheetTitle className={title ? "mb-3 hyphens-auto break-words text-xl font-bold" : "sr-only"}>{title ? breakable(title) : label || "Dialog"}</SheetTitle>
+          <SheetTitle className={title ? "hyphens-auto break-words text-xl font-bold" : "sr-only"}>{title ? breakable(title) : label || "Dialog"}</SheetTitle>
+        </div>
+        {/* The fade softens a row sliced by the scroll edge (#975). */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 [mask-image:linear-gradient(to_bottom,#000_calc(100%-14px),transparent)]">
           {note ? <p className={`-mt-2 mb-3 ${noteText}`}>{note}</p> : null}
           {help ? <div className="-mt-3 mb-1"><HelpLink help={help} /></div> : null}
           {children}
