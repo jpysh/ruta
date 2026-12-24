@@ -47,7 +47,7 @@ function CatalogueEditor({ path, noun, fields, facts, trailing, extra }: { path:
   return (
     <div>
       {items === null ? <Loading rows={3} /> : items.length ? (
-        <>{items.some((i) => i.notes === EXAMPLE_PRICE) ? <p className={`mb-2 ${noteText}`}>{`${EXAMPLE_PRICE}.`}</p> : null}
+        <>{items.some((i) => i.notes === EXAMPLE_PRICE) ? <p className={`mb-2 ${noteText}`}>{path === "accommodations" ? "Example names and prices: change them to yours." : "Example prices: change them to yours."}</p> : null}
         <ListGroup>{items.map((i) => <Row key={i.id} title={i.name} facts={[facts(i), ownNote(i.notes)].filter(Boolean).join(" · ")} trailing={i.is_active ? trailing(i) : "Retired"} onClick={() => open(i)} />)}</ListGroup></>
       ) : <Empty text={`No ${noun}s yet.`} />}
       <Btn kind="quiet" inline className="-ml-2 mt-2" onClick={() => open()}>Add {/^[aeiou]/.test(noun) ? "an" : "a"} {noun}</Btn>
@@ -67,7 +67,7 @@ function CatalogueEditor({ path, noun, fields, facts, trailing, extra }: { path:
 export const PackagesEditor = () => (
   <CatalogueEditor path="packages" noun="package"
     fields={[{ key: "name", label: "Name" }, { key: "days", label: "Days", number: true }, { key: "price", label: "Price", number: true, hint: "One figure, with the registration charge included." }, { key: "notes", label: "Notes", optional: true }]}
-    facts={(i) => `${i.days} days`} trailing={(i) => money(Number(i.price))} />
+    facts={(i) => (i.name.includes(`${i.days} days`) ? "" : `${i.days} days`)} trailing={(i) => money(Number(i.price))} />
 );
 
 export const AccommodationEditor = ({ openTypes = () => {} }: { openTypes?: () => void }) => (
