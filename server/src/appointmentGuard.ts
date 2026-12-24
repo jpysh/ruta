@@ -312,7 +312,7 @@ export async function oncePerCourse(c: { id?: string; patient_id: string; therap
   // clinical order (#419), the same rule Plan next week already follows (#375).
   if (!therapy.once_per_course) {
     const purge = await prisma.appointment.findFirst({
-      where: { patient_id: c.patient_id, id: c.id ? { not: c.id } : undefined, Therapy: { once_per_course: true }, scheduled_date: { gte: stay.start_date, lte: c.scheduled_date }, ...HAPPENING },
+      where: { patient_id: c.patient_id, id: c.id ? { not: c.id } : undefined, Therapy: { is_purification: true }, scheduled_date: { gte: stay.start_date, lte: c.scheduled_date }, ...HAPPENING },
       include: { Patient: true, Therapy: true }, orderBy: { scheduled_date: 'asc' },
     });
     if (!purge) return null;

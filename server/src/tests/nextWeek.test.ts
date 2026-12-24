@@ -7,6 +7,7 @@
  */
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { oncePerCourse } from '../appointmentGuard.js';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
 
@@ -106,6 +107,10 @@ async function main() {
     const anyway = await call('POST', '/appointments/one', { ...second, confirm: true });
     assert.equal((await raw('DELETE', `/appointments/${anyway.id}`)).status, 204);
     // Snehapana after the stay's Virechana is out of clinical order: asked, never refused (#419).
+    // Only a purification closes the door to preparation; another once-a-stay treatment does not (#1453).
+    await prisma.therapy.update({ where: { id: vire.id }, data: { is_purification: false } });
+    assert.equal(await oncePerCourse({ patient_id: p.id, therapy_id: sneha.id, scheduled_date: new Date(day(2)) }, prisma), null);
+    await prisma.therapy.update({ where: { id: vire.id }, data: { is_purification: true } });
     const late = await raw('POST', '/appointments/one', { ...second, therapy_id: sneha.id });
     assert.equal(late.status, 409, 'a Snehapana after the Virechana should be asked about');
     const lateBody = await late.json();
