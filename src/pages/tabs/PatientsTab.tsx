@@ -92,9 +92,12 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
   const loadGroups = (open?: string) => fetchGroups().then((list) => { setGroupList(list); setGroup((g) => list.find((x) => x.name === (open ?? g?.name)) ?? null); });
   useEffect(() => { void loadGroups(); }, [today, patients.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [inHouse, setInHouse] = useState<InHouse[] | null>(null);
+  // Counts the saves that change a patient, wherever they were made: both lists below read again.
+  const [saves, setSaves] = useState(0);
+  useEffect(() => { const on = () => setSaves((n) => n + 1); window.addEventListener('patients-changed', on); return () => window.removeEventListener('patients-changed', on); }, []);
   useEffect(() => {
     fetchJsonWithTimeout<InHouse[]>(`${API_BASE}/patients?resident_on=${today}&arriving_within=7`).then((r) => setInHouse(Array.isArray(r) ? r : [])).catch(() => setInHouse([]));
-  }, [today, patients.length, patients.map((p) => `${p.actualStart}${p.actualEnd}`).join()]);
+  }, [today, saves, patients.length, patients.map((p) => `${p.actualStart}${p.actualEnd}`).join()]);
   const stayOf = (p: InHouse) => p.Stays.find((s) => s.start_date.slice(0, 10) <= today && s.end_date.slice(0, 10) >= today);
   const dayOf = (s: { start_date: string; end_date: string; on_site?: boolean; companion?: boolean; GuestRoom?: { name: string } | null }) => {
     if (s.on_site === false && s.start_date.slice(0, 10) === s.end_date.slice(0, 10)) return 'Day patient';
@@ -127,7 +130,7 @@ function ResidentsList({ patients, today, onOpen, onAdd, q, onSearch, everything
       fetchJsonWithTimeout<{ patients: Found[] }>(`${API_BASE}/patients/find?q=${encodeURIComponent(ql)}&date=${today}`).then((r) => setFound({ q: ql, list: r.patients || [] })).catch(() => setFound({ q: ql, list: [] }));
     }, 200);
     return () => clearTimeout(t);
-  }, [ql, today]);
+  }, [ql, today, saves]);
   const leavesIn = (end: string) => Math.round((Date.parse(end) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
   return (
     <div>

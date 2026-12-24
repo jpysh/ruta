@@ -18,7 +18,7 @@
  * them, so it is put to the admin: only their Accept applies it.
  */
 import { PrismaClient, Prisma } from '@prisma/client';
-import { centreClock, centreClosed, coversRequiredEvent, type RequiredEventRow, gives, offOnDay, staffAwayOnDay, stayOn, overlaps, startedBefore, staffEventBusy, teamOf, toMinutes, type Clock, type EventRow, type OffRow } from './availability.js';
+import { centreClock, centreClosed, coversRequiredEvent, type RequiredEventRow, gives, offOnDay, staffAwayOnDay, stayOn, overlaps, startedBefore, roomEventBusy, staffEventBusy, teamOf, toMinutes, type Clock, type EventRow, type OffRow } from './availability.js';
 import { HAPPENING, findConflict, loadDay, type Action, type Conflict } from './appointmentGuard.js';
 
 /** Which of the tier 4 choices a move is. */
@@ -177,7 +177,7 @@ export async function planDay(
     for (const b of staffEventBusy(events, s.id, date)) addBusy(staffBusy, s.id, b.s, b.e);
     for (const b of staffAwayOnDay(timeOff, s, date)) addBusy(staffBusy, s.id, b.s, b.e);
   }
-  for (const r of rooms) for (const b of offOnDay(timeOff, 'room', r.id, date)) addBusy(roomBusy, r.id, b.s, b.e);
+  for (const r of rooms) for (const b of [...offOnDay(timeOff, 'room', r.id, date), ...roomEventBusy(events, r.id, date)]) addBusy(roomBusy, r.id, b.s, b.e);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name || '';
   for (const a of mine) {
     // The resident still owes this hour to the treatment being rehoused, so
@@ -368,7 +368,7 @@ export async function planDay(
               (therapy?.required_amenities || []).every((a) => r.amenities.includes(a)) &&
               !otherDay.some((a) => a.id !== appt.id && a.room_id === r.id && hits(a, t, e)) &&
               !taken.some((x) => x.room === r.id && overlaps(x.s, x.e, t, e)) &&
-              !offOnDay(timeOff, 'room', r.id, other).some((b) => overlaps(b.s, b.e, t, e)),
+              ![...offOnDay(timeOff, 'room', r.id, other), ...roomEventBusy(events, r.id, other)].some((b) => overlaps(b.s, b.e, t, e)),
           );
           if (room) return { team, start: t, room: room.id, tier: 3, date: key };
         }
