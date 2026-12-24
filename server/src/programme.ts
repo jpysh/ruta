@@ -20,10 +20,9 @@ const dayIn = (s: Span, day: Date): StayDay | null =>
 const isVisit = (s: StayRow) => +s.start_date === +s.end_date && !s.group_name;
 
 /** 1 is arrival; -1 is the last day, -2 the day before, whatever the stay's length. */
-const onDay = (e: { from_day: number | null; to_day: number | null }, d: StayDay) => {
-  const at = (n: number) => (n > 0 ? n : d.of + 1 + n);
-  return d.n >= at(e.from_day!) && d.n <= at(e.to_day ?? e.from_day!);
-};
+export const dayAt = (n: number, of: number) => (n > 0 ? n : of + 1 + n);
+const onDay = (e: { from_day: number | null; to_day: number | null }, d: StayDay) =>
+  d.n >= dayAt(e.from_day!, d.of) && d.n <= dayAt(e.to_day ?? e.from_day!, d.of);
 
 /** The date most of them share; the earliest of two as common. */
 const usual = (dates: Date[]) => {
@@ -33,7 +32,7 @@ const usual = (dates: Date[]) => {
 };
 
 /** A group that came together counts from its own dates: its held rooms', else those most of its guests share. */
-function groupSpans(stays: StayRow[], holds: HoldRow[]) {
+export function groupSpans(stays: StayRow[], holds: HoldRow[]) {
   const spans = new Map<string, Span>();
   for (const h of holds) {
     const s = spans.get(h.group_name) ?? h;
@@ -69,7 +68,8 @@ export function programme<E extends ProgramEvent>(rows: E[], stays: StayRow[], h
   }
   const dayOf = (patientId: string, day: Date): StayDay | null => {
     const s = stays.find((x) => x.patient_id === patientId && dayIn(x, day));
-    return s ? stayDay(s, day) : null;
+    // Said only to those who follow such classes: one group's week does not number everybody else's days.
+    return s && byDay.some((e) => (e.patients_scope === 'group' ? !!s.group_name && s.group_name === e.group_name : e.patients_scope !== 'custom' || e.patient_ids.includes(patientId))) ? stayDay(s, day) : null;
   };
   return { events, dayOf };
 }

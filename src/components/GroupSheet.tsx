@@ -6,17 +6,23 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
-import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
+import { fetchJsonWithTimeout, place, stayDay, stayDays } from "@/pages/tabs/shared";
 import { BottomSheet } from "@/components/BottomBar";
 import { ResidentsFromSheet } from "@/components/ResidentImport";
-import { Btn, Callout, ChangeLine, Consequence, DateRow, LineDate, ListGroup, Row, Switch, Text, TimeList, datePair, dayText, plural, timesBetween, toastUndo, undoWrite } from "@/components/kit";
+import { Btn, Callout, ChangeLine, Consequence, DateRow, Dropdown, Empty, LineDate, Loading, Seg, SheetFoot, ListGroup, Row, Switch, Text, TimeList, datePair, dayText, plural, timesBetween, toastUndo, undoWrite } from "@/components/kit";
 import { inWords } from '@/lib/words';
 
 type Hold = { accommodation_id: string; type: string; rooms: number; filled: number; start_date: string; end_date: string; keep_until: string | null; lapsed: boolean };
-type Part = { id: string; activity_name: string; start_time: string; end_time: string; is_optional: boolean };
+type Part = { id: string; activity_name: string; start_time: string; end_time: string; is_optional: boolean; from_day: number | null; to_day: number | null; staff_ids: string[]; room_id: string | null; leader: string | null; room: string | null };
+type Earlier = { name: string; start_date: string | null; end_date: string | null; classes: number };
+type Copied = Omit<Part, "id"> & { without: string[]; skip: string | null };
 export type Group = { name: string; count: number; start_date: string; end_date: string; holds: Hold[]; programme: Part[]; guests: { stay_id: string; patient_id: string; name: string; start_date: string; end_date: string; room: string | null; started: boolean }[] };
 export const fetchGroups = () => fetchJsonWithTimeout<Group[]>(`${API_BASE}/groups`).then((r) => (Array.isArray(r) ? r : []));
 const DAY_MS = 86400000;
+const classes = (n: number) => `${n} ${n === 1 ? "class" : "classes"}`;
+const everyDay = (p: Pick<Part, "from_day" | "to_day">) => !p.from_day || (p.from_day === 1 && p.to_day === -1);
+/** "Day 2 to the last but one · 07:00–08:00 · Asha · Yoga Hall" */
+const partFacts = (p: Omit<Part, "id">) => [everyDay(p) ? "Every day" : stayDays(p.from_day!, p.to_day), `${p.start_time}–${p.end_time}`, p.leader, p.room, p.is_optional ? "optional" : null].filter(Boolean).join(" · ");
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
 export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { group: Group | null; today: string; onClose: () => void; onChanged: () => void; openPatient: (id: string) => void }) {
@@ -24,7 +30,10 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
   const [busy, setBusy] = useState(false);
   const [holding, setHolding] = useState(false);
   const [listing, setListing] = useState(false);
-  const [adding, setAdding] = useState(false);
+  // The class being changed, "new" for one being added.
+  const [part, setPart] = useState<Part | "new" | null>(null);
+  const [copying, setCopying] = useState(false);
+  const [earlier, setEarlier] = useState<Earlier[]>([]);
   useEffect(() => setArrive(group?.start_date ?? ""), [group?.name, group?.start_date]);
   // Days the group needs more therapist time than is free (#1242), as the server counts it.
   const [short, setShort] = useState<{ date: string; guests: number; needed: number; free: number }[]>([]);
@@ -32,6 +41,7 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
     setShort([]);
     if (!group) return;
     let stale = false;
+    fetchJsonWithTimeout<Earlier[]>(`${API_BASE}/groups/programme/earlier?name=${encodeURIComponent(group.name)}`).then((r) => { if (!stale && Array.isArray(r)) setEarlier(r); }).catch(() => {});
     fetchJsonWithTimeout<typeof short>(`${API_BASE}/groups/capacity?name=${encodeURIComponent(group.name)}`).then((r) => { if (!stale && Array.isArray(r)) setShort(r); }).catch(() => {});
     return () => { stale = true; };
   }, [group]);
@@ -54,12 +64,13 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
   const removePart = async (e: Part) => {
     const res = await fetch(`${API_BASE}/groups/programme/${e.id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) { toast.error("That was not removed. Try again."); return; }
-    toastUndo(`${e.activity_name} removed from ${group.name}`, () => undoWrite(() => addPart(group.name, e), onChanged));
+    setPart(null);
+    toastUndo(`${e.activity_name} removed from ${group.name}`, () => undoWrite(() => savePart(group.name, e), onChanged));
     onChanged();
   };
   return (
     <>
-      <BottomSheet open={!holding && !listing && !adding} onOpenChange={(o) => { if (!o) onClose(); }} title={group.name} note={`${plural(group.count, "guest")}, ${dayText(group.start_date)} to ${dayText(group.end_date)}.`}
+      <BottomSheet open={!holding && !listing && !part && !copying} onOpenChange={(o) => { if (!o) onClose(); }} title={group.name} note={`${plural(group.count, "guest")}, ${dayText(group.start_date)} to ${dayText(group.end_date)}.`}
         foot={waiting || (notHere && group.holds.length) ? <Btn kind="primary" disabled={busy || !days} onClick={save}>{days ? `Move ${waiting ? plural(waiting, "guest") : "the held rooms"} to ${dayText(arrive)}` : "Choose the new arrival day"}</Btn> : undefined}>
         {waiting || (notHere && group.holds.length) ? <div className="border-y border-border">
           <ChangeLine label="Group arrives" value={dayText(arrive)} select={<LineDate label="Group arrives" value={arrive} min={today} onChange={setArrive} />} />
@@ -72,50 +83,128 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
           {group.holds.length ? <Row title="Add guests from the organiser's list" trailing="›" onClick={() => setListing(true)} /> : null}
         </ListGroup></div>
         <div className="mt-3"><ListGroup title="Programme for everyone">
-          {group.programme.map((e) => <Row key={e.id} title={e.activity_name} facts={`${e.start_time}–${e.end_time} every day${e.is_optional ? " · optional" : ""}`} trailing="Remove" onClick={() => void removePart(e)} />)}
-          <Row title="Add to the programme" facts={group.programme.length ? undefined : "Yoga at 7 for the whole group; each guest's own treatments go on top."} trailing="›" onClick={() => setAdding(true)} />
+          {[...group.programme].sort((a, b) => place(a.from_day ?? 1) - place(b.from_day ?? 1) || a.start_time.localeCompare(b.start_time)).map((e) => <Row key={e.id} title={e.activity_name} facts={partFacts(e)} trailing="›" onClick={() => setPart(e)} />)}
+          {earlier.length ? <Row title="Copy an earlier group's timetable" trailing="›" onClick={() => setCopying(true)} /> : null}
+          <Row title="Add to the programme" facts={group.programme.length ? undefined : inWords("Yoga at 7 for the whole group; each patient's own treatments go on top.")} trailing="›" onClick={() => setPart("new")} />
         </ListGroup></div>
         {group.count ? <div className="mt-3"><ListGroup title="Guests" count={group.count}>
           {group.guests.map((g) => <Row key={g.stay_id} title={g.name} facts={`${dayText(g.start_date)} to ${dayText(g.end_date)}${g.room ? ` · ${g.room}` : ""}${g.started ? " · here" : ""}`} trailing="›" onClick={() => openPatient(g.patient_id)} />)}
         </ListGroup></div> : null}
       </BottomSheet>
-      <PartSheet open={adding} group={group.name} onClose={() => setAdding(false)} onSaved={onChanged} />
+      <PartSheet part={part} group={group} onClose={() => setPart(null)} onSaved={onChanged} remove={(p) => void removePart(p)} />
+      <CopySheet open={copying} group={group.name} earlier={earlier} onClose={() => setCopying(false)} onSaved={onChanged} />
       <HoldSheet open={holding} group={group} today={today} onClose={() => setHolding(false)} onSaved={onChanged} />
       <ResidentsFromSheet open={listing} group={group.holds[0] ? { name: group.name, start_date: group.holds[0].start_date, end_date: group.holds[0].end_date } : undefined} onClose={() => setListing(false)} onAdded={() => onChanged()} />
     </>
   );
 }
 
-const addPart = (name: string, p: Omit<Part, "id">) => fetch(`${API_BASE}/groups/programme`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, activity_name: p.activity_name, start_time: p.start_time, end_time: p.end_time, is_optional: p.is_optional }) });
+const savePart = (name: string, p: Omit<Part, "id" | "leader" | "room">, id?: string) => fetch(`${API_BASE}/groups/programme${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, activity_name: p.activity_name, start_time: p.start_time, end_time: p.end_time, is_optional: p.is_optional, from_day: p.from_day, to_day: p.to_day, staff_ids: p.staff_ids, room_id: p.room_id }) });
 
-/** One part of a group's shared programme (#1196), every day of the group's dates. */
-function PartSheet({ open, group, onClose, onSaved }: { open: boolean; group: string; onClose: () => void; onSaved: () => void }) {
-  const [what, setWhat] = useState("");
-  const [from, setFrom] = useState("07:00");
-  const [to, setTo] = useState("08:00");
-  const [optional, setOptional] = useState(false);
+type Named = { id: string; name: string; is_active?: boolean };
+const blankPart = { activity_name: "", start_time: "07:00", end_time: "08:00", is_optional: false, from_day: 1 as number | null, to_day: -1 as number | null, staff_ids: [] as string[], room_id: null as string | null };
+
+/** One class of a group's own timetable (#1196): every day of its stay or some, who leads it and where. */
+function PartSheet({ part, group, onClose, onSaved, remove }: { part: Part | "new" | null; group: Group; onClose: () => void; onSaved: () => void; remove: (p: Part) => void }) {
+  const [form, setForm] = useState(blankPart);
+  const [every, setEvery] = useState(true);
+  const [staff, setStaff] = useState<Named[]>([]);
+  const [rooms, setRooms] = useState<Named[]>([]);
+  const [no, setNo] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setWhat(""); setFrom("07:00"); setTo("08:00"); setOptional(false); } }, [open]);
+  const old = part && part !== "new" ? part : null;
+  const set = (patch: Partial<typeof blankPart>) => { setNo(""); setForm((f) => ({ ...f, ...patch })); };
+  useEffect(() => {
+    if (!part) return;
+    setNo("");
+    setForm(part === "new" ? blankPart : { ...part, from_day: part.from_day ?? 1, to_day: part.from_day ? part.to_day ?? part.from_day : -1 });
+    setEvery(part === "new" || everyDay(part));
+    for (const [path, put] of [["staff", setStaff], ["rooms", setRooms]] as const) fetchJsonWithTimeout<Named[]>(`${API_BASE}/${path}`).then((l) => { if (Array.isArray(l)) put(l); }).catch(() => {});
+  }, [part]);
+  const what = form.activity_name.trim();
+  const days = Math.round((Date.parse(group.end_date) - Date.parse(group.start_date)) / DAY_MS) + 1;
+  // Its own days are offered even where this group stays shorter, so what is saved is what is shown.
+  const choices = [...new Set([...Array.from({ length: days }, (_, i) => i + 1), form.from_day!, form.to_day!, -2, -1])].sort((a, b) => place(a) - place(b));
   const save = async () => {
     setBusy(true);
-    const res = await addPart(group, { activity_name: what.trim(), start_time: from, end_time: to, is_optional: optional }).catch(() => null);
+    const res = await savePart(group.name, { ...form, activity_name: what }, old?.id).catch(() => null);
     setBusy(false);
-    if (!res?.ok) { toast.error("That was not added. Try again."); return; }
-    toast.success(`${what.trim()} added for ${group}, ${from}–${to} every day`);
+    if (!res?.ok) { setNo(res?.status === 409 ? (await res.json()).error : "That was not saved. Try again."); return; }
+    toast.success(`${what} ${old ? "saved" : "added"} for ${group.name}`);
     onSaved();
     onClose();
   };
+  // Whoever has left the team stays listed on a class they lead, so opening it changes nothing.
+  const listed = (l: Named[], id?: string | null) => l.filter((x) => x.is_active !== false || x.id === id);
   return (
-    <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title="Add to the programme" note={`For everyone in ${group}, every day they are here. It prints in each guest's row of the day sheet.`}
-      foot={<Btn kind="primary" disabled={busy || !what.trim() || to <= from} onClick={() => void save()}>{what.trim() ? `Add ${what.trim()} at ${from}` : "Name it first"}</Btn>}>
+    <BottomSheet open={!!part} onOpenChange={(o) => { if (!o) onClose(); }} title={old ? "Change the class" : "Add to the programme"} note={inWords(`For everyone in ${group.name}. It prints in each patient's row of the day sheet.`)}
+      foot={<SheetFoot busy={busy} ok={!!what && form.end_time > form.start_time} save={() => void save()} label={!what ? "Name it first" : old ? `Save ${what}` : `Add ${what} at ${form.start_time}`} remove={old ? () => remove(old) : undefined} removeLabel="Remove it from the programme" />}>
       <div className="grid gap-3">
-        <Text label="What" placeholder="Yoga" maxLength={80} value={what} onChange={(e) => setWhat(e.target.value)} />
+        <Text label="What" placeholder="Yoga" maxLength={80} value={form.activity_name} onChange={(e) => set({ activity_name: e.target.value })} />
         <div className={datePair}>
-          <TimeList label="From" value={from} onChange={(t) => { setFrom(t); if (to <= t) setTo(t.replace(/^(\d\d)/, (h) => String(Math.min(23, Number(h) + 1)).padStart(2, "0"))); }} times={timesBetween("05:00", "22:00", 15)} />
-          <TimeList label="To" value={to} onChange={setTo} times={timesBetween("05:15", "23:00", 15)} />
+          <TimeList label="From" value={form.start_time} onChange={(t) => set({ start_time: t, ...(form.end_time <= t ? { end_time: t.replace(/^(\d\d)/, (h) => String(Math.min(23, Number(h) + 1)).padStart(2, "0")) } : {}) })} times={timesBetween("05:00", "22:00", 15)} />
+          <TimeList label="To" value={form.end_time} onChange={(t) => set({ end_time: t })} times={timesBetween("05:15", "23:00", 15)} />
         </div>
-        <Switch label="Optional" note="Off: a treatment across it is named on the day check." on={optional} set={setOptional} />
+        <Seg options={[["all", "Every day"], ["some", "Some days"]]} value={every ? "all" : "some"} onChange={(v) => { setEvery(v === "all"); set(v === "all" ? { from_day: 1, to_day: -1 } : { from_day: 1, to_day: 1 }); }} />
+        {every ? null : <div className={datePair}>
+          <Dropdown label="First day" value={form.from_day!} onChange={(e) => { const n = Number(e.target.value); set({ from_day: n, ...(form.to_day === form.from_day || place(form.to_day!) < place(n) ? { to_day: n } : {}) }); }}>
+            {choices.map((n) => <option key={n} value={n}>{stayDay(n)}</option>)}
+          </Dropdown>
+          <Dropdown label="Last day" value={form.to_day!} onChange={(e) => set({ to_day: Number(e.target.value) })}>
+            {choices.filter((n) => place(n) >= place(form.from_day!)).map((n) => <option key={n} value={n}>{stayDay(n)}</option>)}
+          </Dropdown>
+        </div>}
+        <Dropdown label="Led by (optional)" value={form.staff_ids[0] ?? ""} onChange={(e) => set({ staff_ids: e.target.value ? [e.target.value] : [] })}>
+          <option value="">Nobody yet</option>
+          {listed(staff, form.staff_ids[0]).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </Dropdown>
+        <Dropdown label="Room (optional)" value={form.room_id ?? ""} onChange={(e) => set({ room_id: e.target.value || null })}>
+          <option value="">No room</option>
+          {listed(rooms, form.room_id).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </Dropdown>
+        <Switch label="Optional" note="Off: a treatment across it is named on the day check." on={form.is_optional} set={(on) => set({ is_optional: on })} />
+        {no ? <Callout title="Not saved">{no}</Callout> : null}
       </div>
+    </BottomSheet>
+  );
+}
+
+/** Last month's week for this month's group: each class on the new dates, and who or what is not free then, before it is saved. */
+function CopySheet({ open, group, earlier, onClose, onSaved }: { open: boolean; group: string; earlier: Earlier[]; onClose: () => void; onSaved: () => void }) {
+  const [from, setFrom] = useState("");
+  const [list, setList] = useState<Copied[] | null | false>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setFrom(earlier[0]?.name ?? ""); }, [open, earlier]);
+  useEffect(() => {
+    if (!open || !from) return;
+    let stale = false;
+    setList(null);
+    fetch(`${API_BASE}/groups/programme/copy?name=${encodeURIComponent(group)}&from=${encodeURIComponent(from)}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((l) => { if (!stale) setList(l); }).catch(() => { if (!stale) setList(false); });
+    return () => { stale = true; };
+  }, [open, from, group]);
+  const coming = list ? list.filter((c) => !c.skip).length : 0;
+  const save = async () => {
+    setBusy(true);
+    const res = await fetch(`${API_BASE}/groups/programme/copy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: group, from }) }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) { toast.error("The timetable was not copied. Try again."); return; }
+    const out: { ids: string[]; without: number } = await res.json();
+    onSaved();
+    onClose();
+    toastUndo(`${classes(out.ids.length)} copied to ${group}${out.without ? ` · ${out.without} still ${out.without === 1 ? "needs" : "need"} a leader or a room` : ""}`,
+      () => undoWrite(() => fetch(`${API_BASE}/groups/programme/${out.ids.join(",")}`, { method: "DELETE" }), onSaved));
+  };
+  return (
+    <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title="Copy a timetable" note={`Every class lands on the same day of the stay for ${group}. Change any of them afterwards.`}
+      foot={<Btn kind="primary" disabled={busy || !coming} onClick={() => void save()}>{busy ? "Saving…" : coming ? `Copy ${classes(coming)}` : list ? "Nothing new to copy" : "Copy"}</Btn>}>
+      <Dropdown label="From" value={from} onChange={(e) => setFrom(e.target.value)}>
+        {earlier.map((g) => <option key={g.name} value={g.name}>{`${g.name}${g.start_date ? ` · ${dayText(g.start_date)}` : ""}`}</option>)}
+      </Dropdown>
+      <div className="mt-3"><ListGroup title="What comes" count={coming || undefined}>
+        {list === null ? <Loading rows={4} /> : list === false ? <Empty text="The timetable could not be read. Close this and try again." /> : list.length ? list.map((c, i) => (
+          <Row key={i} title={c.activity_name} faint={!!c.skip} facts={c.skip ? `Not copied: ${c.skip}` : partFacts(c)} flag={c.without.length ? `${c.without.join(". ")}. Left empty.` : undefined} />
+        )) : <Empty text={`${group} already has every class of theirs.`} />}
+      </ListGroup></div>
     </BottomSheet>
   );
 }

@@ -66,3 +66,5 @@ export const fetchJsonWithTimeout = async <T = unknown>(url: string, ms = 6000, 
 /** A day of the stay in words: 1 is arrival, -1 the last day. */
 export const stayDay = (n: number) => (n === 1 ? "Day 1, arrival" : n === -1 ? "Last day" : n === -2 ? "Last but one" : n < 0 ? `${-n - 1} days before the last` : `Day ${n}`);
 export const stayDays = (from: number, to?: number | null) => to && to !== from ? `${from === 1 ? "Day 1" : stayDay(from)} to ${stayDay(to).replace(/^Last/, "the last")}` : stayDay(from);
+/** Where a day of the stay falls, for order: the ones counted from the end come after. */
+export const place = (n: number) => (n > 0 ? n : 1000 + n);
