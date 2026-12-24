@@ -22,6 +22,9 @@ const works = (weekly: unknown, day: Date, start: number, minutes: number) => {
   return h !== null && start >= h.s && start + minutes <= h.e;
 };
 
+/** Where the morning ends, for saying which half of the day has no time. */
+const NOON = 13 * 60;
+
 /** How many rows a list shows: enough to choose, few enough to read on a phone. */
 const MAX = 5;
 const DAY_MS = 86400000;
@@ -30,7 +33,7 @@ const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m %
 /** "Tue 29 Sep", for an option on another day. */
 const dayLabel = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
 
-export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes: number | null, prisma: PrismaClient, seat?: string): Promise<Choice[] | null> {
+export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes: number | null, prisma: PrismaClient, seat?: string, why: string[] = []): Promise<Choice[] | null> {
   const a = await prisma.appointment.findUnique({ where: { id: appointmentId } });
   if (!a) return null;
   const ctx = await loadDay(a.scheduled_date, prisma);
@@ -90,7 +93,29 @@ export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes:
       const [c] = scan(day, dayCtx, Math.max(open, start - 60), [a.room_id], 1, (t) => `${dayLabel(day)}, ${hm(t)}`);
       if (c) later.push({ ...c, hint: 'Another day' });
     }
-    const options = [...sameRoom, ...otherRooms, ...later];
+    // The lists above stop at the earliest few, so each half of the day is asked about too: its first time, or why it has none.
+    const extra: Choice[] = [];
+    for (const [part, lo, hi] of [['this morning', from, Math.min(NOON, close)], ['this afternoon', Math.max(from, NOON), close]] as const) {
+      const inPart = (c: Choice) => { const t = toM(String(c.change.start_time)); return t >= lo && t < hi; };
+      if (lo >= hi || (start >= lo && start < hi) && part === 'this morning' || [...sameRoom, ...otherRooms].some(inPart)) continue;
+      const [same] = scan(a.scheduled_date, ctx, lo, [a.room_id, ...rooms.map((r) => r.id).filter((id) => id !== a.room_id)], 1, (t) => `${hm(t)} to ${hm(t + a.duration_minutes)}`).filter(inPart);
+      if (same) {
+        extra.push({ ...same, hint: same.change.room_id ? `Same day, in ${nameOf(rooms, String(same.change.room_id))}` : `${span(toM(String(same.change.start_time)) - start)} later` });
+        continue;
+      }
+      const reason = whyNotThen(ctx, a.scheduled_date, team, base, lo, hi, part, close);
+      why.push(reason);
+      // Someone else may open it up (the same therapy, any trained therapist).
+      const therapy = ctx.therapies.find((x) => x.id === a.therapy_id);
+      const without = { ...ctx, appointments: ctx.appointments.filter((x) => x.id !== a.id) };
+      for (let t = Math.ceil(lo / 15) * 15; therapy && t < hi && t + a.duration_minutes <= close; t += 15) {
+        const s = assign(without, a.scheduled_date, t, { ...therapy, duration_minutes: a.duration_minutes }, a.patient_id, { room_id: a.room_id ?? undefined });
+        if (!s || team.some((x) => x.id === s.staff_id && !s.co_staff_ids.length)) continue;
+        extra.push({ label: `${s.start_time} to ${hm(t + a.duration_minutes)}`, hint: `With ${s.staff_name}`, change: { start_time: s.start_time, staff_id: s.staff_id, co_staff_ids: s.co_staff_ids, room_id: s.room_id } });
+        break;
+      }
+    }
+    const options = [...sameRoom, ...otherRooms, ...extra, ...later];
     if (options.length) options[0].best = true;
     return [...out, ...options];
   }
@@ -186,6 +211,30 @@ export async function cardChoices(appointmentId: string, kind: Kind, nowMinutes:
     if (offered() >= MAX) break;
   }
   return out;
+}
+
+/** Why the same team has no start in [lo, hi): one line, the first cause that holds. */
+function whyNotThen(ctx: Ctx, day: Date, team: Ctx['staff'], base: Candidate, lo: number, hi: number, part: string, close: number): string {
+  const len = base.duration_minutes;
+  const starts: number[] = [];
+  for (let t = Math.ceil(lo / 15) * 15; t < hi && t + len <= close; t += 15) starts.push(t);
+  if (!starts.length) return `No time ${part}: ${span(len)} would run past closing at ${hm(close)}.`;
+  const inAt = (x: Ctx['staff'][number], t: number) => works(x.weekly_schedule, day, t, len) && !staffAwayOnDay(ctx.timeOff, x, day).some((b) => overlaps(b.s, b.e, t, t + len));
+  for (const x of team) {
+    if (starts.some((t) => inAt(x, t))) continue;
+    // Where the absence that lasts to closing begins: "leaves at 14:00".
+    const away = staffAwayOnDay(ctx.timeOff, x, day);
+    let gone = close;
+    for (let b = away.find((y) => y.s < gone && y.e >= gone); b; b = away.find((y) => y.s < gone && y.e >= gone)) gone = b.s;
+    return gone > toM(ctx.settings?.opening_time || '09:00') && gone < close ? `No time ${part}: ${x.name} leaves at ${hm(gone)}.` : `No time ${part}: ${x.name} is not in.`;
+  }
+  const names = team.map((x) => x.name).join(' and ');
+  const both = starts.filter((t) => team.every((x) => inAt(x, t)));
+  if (!both.length) return `No time ${part}: ${names} are not in together.`;
+  const free = both.filter((t) => !findConflict({ ...base, start_time: hm(t), room_id: null, staff_id: null, co_staff_ids: [] }, ctx));
+  if (!free.length) return `No time ${part}: the patient is not free.`;
+  if (!free.some((t) => !findConflict({ ...base, start_time: hm(t), room_id: null }, ctx))) return `No time ${part}: ${team.length > 1 ? `${names} are never free together` : `${names} is booked`}.`;
+  return `No time ${part}: no room is free.`;
 }
 
 export type Suggestion = {
