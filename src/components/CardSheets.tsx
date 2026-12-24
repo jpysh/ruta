@@ -5,7 +5,7 @@
  * everything (server/src/patientDiet.ts, discharge.ts, the stay route); these
  * only show the choice and its consequence before the tap.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
@@ -615,16 +615,16 @@ export function DischargeSheet({ patient, stay, onClose, openField, write, print
 
 type WeekLine = { from_therapy_id: string; therapy_id: string; therapy_name: string; start_time: string; staff_name: string; sessions: { date: string }[]; missing: { date: string; why: string }[]; skipped?: { date: string; why: string }[]; moved?: { from: string; to: string }[] };
 type NamedDay = { date: string; why: string };
-type Starter = { name: string; days: number; diet_template_id: string | null; example?: boolean; lines: { therapy_id: string; sessions: number }[]; blocked?: string[] };
+type Starter = { name: string; days: number; diet_template_id: string | null; example?: boolean; lines: { therapy_id: string; sessions: number }[]; blocked?: string[]; /** The doctor who chose it on their round, and any words of theirs that match nothing (#1428). */ by?: string; date?: string; unread?: string | null };
 type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[]; review: { date: string; start_time: string; staff_name: string } | null; review_missing?: string;
   reviews: { date: string; start_time: string; staff_name: string }[]; reviews_missing: (NamedDay & { therapy_id: string })[];
-  starts_why?: string;
+  starts_why?: string; chosen?: Starter | null; booked: { therapy_name: string; count: number }[];
   consulted: boolean; days_left: number; days_off: NamedDay[]; not_for: { therapy_id: string; why?: string }[];
   doctors: { id: string; name: string }[]; prescriber_id: string | null; diet: { from: string; now: string | null; purification: boolean; food_limits: string | null };
 };
 type Gap = NamedDay & { therapy_id: string; name: string };
-const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], doctors: [], prescriber_id: null, diet: { from: "", now: null, purification: false, food_limits: null } };
+const EMPTY_PLAN: Omit<WeekPlan, "from" | "to"> = { brief: null, lines: [], review: null, reviews: [], reviews_missing: [], consulted: true, days_left: 0, days_off: [], not_for: [], booked: [], doctors: [], prescriber_id: null, diet: { from: "", now: null, purification: false, food_limits: null } };
 const LENGTHS = [7, 14, 21, 28];
 /** "3 sessions moved to Sat 1, Sun 2 and Mon 3 Jan: those days had no free time". */
 const movedLine = (moved: { to: string }[]) => {
@@ -635,7 +635,7 @@ const movedLine = (moved: { to: string }[]) => {
 const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${/^(The|A|No|Not|Given|Away)\b/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}`);
 
 /** This week, a week on, or with a length up to the whole stay (#1428): each line ticked and swappable, the next review ticked; Book all books everything or nothing (the server decides the times). */
-export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bookDay }: { patient: Who | null; review: string; onClose: () => void; onBooked: () => void; firstDay: string; bookDay: (date: string) => void }) {
+export function NextWeekSheet({ patient, review: asked, onClose, onBooked, firstDay, bookDay }: { patient: Who | null; review: string; onClose: () => void; onBooked: () => void; firstDay: string; bookDay: (date: string) => void }) {
   const [plan, setPlan] = useState<WeekPlan | null>(null);
   const [therapies, setTherapies] = useState<{ id: string; name: string; once_per_course?: boolean }[]>([]);
   const [off, setOff] = useState<Record<string, boolean>>({});
@@ -656,15 +656,21 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const [diet, setDiet] = useState("");
   const [prescriber, setPrescriber] = useState("");
   const [used, setUsed] = useState<Starter | null>(null);
+  // Mid-stay, a standard plan in place of repeating this week: chosen by the doctor on their round, or by the admin here.
+  const [fresh, setFresh] = useState(false);
+  const filled = useRef(false);
+  // What the doctor chose starts the day after their round, whichever review the card opened this from.
+  const [chosenOn, setChosenOn] = useState<string | null>(null);
+  const review = chosenOn ?? asked;
   const [gaps, setGaps] = useState<{ missing: Gap[]; others: number } | null>(null);
   useEffect(() => {
     if (!patient) return;
-    setPlan(null); setSwaps({}); setStarts({}); setCounts({}); setNaming(""); setPruning(false); setDays(7); setDiet(""); setPrescriber(""); setUsed(null);
+    setPlan(null); setSwaps({}); setStarts({}); setCounts({}); setNaming(""); setPruning(false); setDays(7); setDiet(""); setPrescriber(""); setUsed(null); setFresh(false); setChosenOn(null); filled.current = false;
     fetchJsonWithTimeout<{ id: string; name: string; is_active?: boolean }[]>(`${API_BASE}/diet-templates`).then((x) => setDiets(x.filter((t) => t.is_active !== false))).catch(() => setDiets([]));
     fetchJsonWithTimeout<Starter[]>(`${API_BASE}/starter-courses`).then((x) => setStarters(Array.isArray(x) ? x : [])).catch(() => setStarters([]));
     fetchJsonWithTimeout<{ id: string; name: string; is_consultation?: boolean; is_active?: boolean; once_per_course?: boolean }[]>(`${API_BASE}/therapies`)
       .then((t) => setTherapies(t.filter((x) => !x.is_consultation && x.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setTherapies([]));
-  }, [patient?.id, review]);
+  }, [patient?.id, asked]);
   // The plan of the chosen length; what is ticked stays while another length is read.
   useEffect(() => {
     if (!patient) return;
@@ -680,9 +686,9 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
     return () => { gone = true; };
   }, [patient?.id, review, days]);
   // A changed plan is a new question: the days named before no longer answer it.
-  useEffect(() => { setGaps(null); }, [patient?.id, review, days, off, swaps, starts, counts, withReview]);
+  useEffect(() => { setGaps(null); }, [patient?.id, review, days, off, swaps, starts, counts, withReview, fresh]);
   const ticked = plan?.lines.filter((l) => !off[l.from_therapy_id]) || [];
-  const starting = !!plan && !plan.lines.length;
+  const starting = !!plan && (fresh || !plan.lines.length);
   // In the starter's own order, which is the order the courses follow each other in; anything added by hand comes after.
   const place = (id: string) => { const i = used?.lines.findIndex((l) => l.therapy_id === id) ?? -1; return i < 0 ? Infinity : i; };
   const startIds = starting ? therapies.filter((t) => starts[t.id]).map((t) => t.id).sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b))) : [];
@@ -694,7 +700,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   // Where Book all would put a first plan: the server places it, and only the moves are said (#1441).
   const startKey = startIds.filter((id) => sessionsOf(id)).map((id) => `${id}:${sessionsOf(id)}`).join(",");
   const [moves, setMoves] = useState<{ key: string; lines: WeekLine[] }>({ key: "", lines: [] });
-  const movesKey = patient && startKey ? `${patient.id}/next-week?date=${review}&days=${days}&review=${withReview}&start=${startKey}` : "";
+  const movesKey = patient && startKey ? `${patient.id}/next-week?date=${review}&days=${days}&review=${withReview}&fresh=${fresh}&start=${startKey}` : "";
   useEffect(() => {
     if (!movesKey) return;
     let gone = false;
@@ -706,7 +712,9 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const shownGaps: Gap[] = long && !starting ? ticked.filter((l) => !swaps[l.from_therapy_id]).flatMap((l) => l.missing.map((m) => ({ ...m, therapy_id: l.therapy_id, name: l.therapy_name }))) : [];
   const reviewGaps: Gap[] = long && withReview && plan ? plan.reviews_missing.map((m) => ({ ...m, name: "Review" })) : [];
   const reviewCount = withReview ? plan?.reviews.length ?? 0 : 0;
-  const count = gaps ? gaps.others : (starting ? startIds.reduce((n, id) => n + sessionsOf(id), 0) : ticked.reduce((n, l) => n + l.sessions.length + l.missing.length, 0) - shownGaps.length) + (starting && !startIds.length ? 0 : reviewCount);
+  // Days that already hold a therapy are not booked twice, so once the server has placed the plan its own count is shown.
+  const placed = moves.key === movesKey ? moves.lines : null;
+  const count = gaps ? gaps.others : (starting ? (placed ? placed.reduce((n, l) => n + l.sessions.length + l.missing.length, 0) : startIds.reduce((n, id) => n + sessionsOf(id), 0)) : ticked.reduce((n, l) => n + l.sessions.length + l.missing.length, 0) - shownGaps.length) + (starting && !startIds.length ? 0 : reviewCount);
   const treatments = starting ? startIds.length : ticked.length;
   // 7, 14, 21, then all that is left: one tap for the whole stay, never past 28 days.
   const left = plan?.days_left ?? 0;
@@ -720,7 +728,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
     if (!patient || !plan) return;
     setBusy(true);
     const res = await fetch(`${API_BASE}/patients/${patient.id}/next-week`, { method: "POST", headers: json, body: JSON.stringify({
-      date: review, days, review: withReview, name: starting ? used?.name : undefined, diet_template_id: treatments && diet ? diet : null, prescriber_id: treatments && prescriber ? prescriber : null,
+      date: review, days, review: withReview, fresh, name: starting ? used?.name : undefined, diet_template_id: treatments && diet ? diet : null, prescriber_id: treatments && prescriber ? prescriber : null,
       leave_out: [...shownGaps, ...reviewGaps, ...(gaps?.missing ?? [])].map((g) => ({ therapy_id: g.therapy_id, date: g.date })),
       lines: starting ? startIds.map((id) => ({ from_therapy_id: id, therapy_id: id, sessions: sessionsOf(id) || undefined })) : ticked.map((l) => ({ from_therapy_id: l.from_therapy_id, therapy_id: swaps[l.from_therapy_id] || l.therapy_id })),
     }) }).catch(() => null);
@@ -756,9 +764,18 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const changeLength = (d: number) => {
     setDays(d);
     if (!used) return;
-    const same = starters.filter((x) => x.name === used.name).sort((a, b) => a.days - b.days);
+    // The doctor's own counts are repeated or cut, never swapped for the saved ones.
+    const same = starters.filter((x) => !used.by && x.name === used.name).sort((a, b) => a.days - b.days);
     fill(same.find((x) => x.days >= lengthOf(d)) ?? used, d);
   };
+  const repeatWeek = () => { setFresh(false); setChosenOn(null); setUsed(null); setStarts({}); setDiet(""); setNaming(""); };
+  useEffect(() => {
+    if (filled.current || !plan?.chosen?.lines.length || !therapies.length) return;
+    if (plan.chosen.date && plan.chosen.date !== review) { setChosenOn(plan.chosen.date); return; }
+    filled.current = true;
+    setFresh(plan.lines.length > 0); applyStarter(plan.chosen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when what the doctor chose first arrives
+  }, [plan, therapies]);
   // Saved for the standard length this plan fills: 13 days left of a fortnight is a fortnight's starter.
   const savedDays = LENGTHS.find((n) => n >= weekDays) ?? 28;
   const updating = starters.some((c) => c.name === naming.trim() && c.days === savedDays);
@@ -783,7 +800,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
   const doctor = plan?.doctors.find((d) => d.id === prescriber);
   return (
     <BottomSheet open={!!patient} onOpenChange={(o) => { if (!o) onClose(); }} title={patient ? `${span} · ${first(patient.name)}` : span}
-      note={plan?.lines.length ? `${dayText(plan.from)} to ${dayText(plan.to)}, as this week. Untick or swap a line; ${shownGaps.length ? "the days named below are left out." : "all of it is booked or none."}` : starting && weekDays > 0 ? `Pick a starter or tick what they start with, ${dayText(plan!.from)} to ${dayText(plan!.to)}; all of it is booked or none.` : undefined}
+      note={plan?.lines.length && !starting ? `${dayText(plan.from)} to ${dayText(plan.to)}, as this week. Untick or swap a line; ${shownGaps.length ? "the days named below are left out." : "all of it is booked or none."}` : starting && weekDays > 0 ? `${used?.by ? "Check what is filled in" : "Pick a starter or tick what they start with"}, ${dayText(plan!.from)} to ${dayText(plan!.to)}; all of it is booked or none.` : undefined}
       foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <>
         {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
         {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
@@ -801,8 +818,18 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
         {plan.starts_why ? <p className={`px-1 pt-2 ${noteText}`}>{plan.starts_why}</p> : null}
         {plan.days_off.length ? <p className={`px-1 pt-2 ${noteText}`}>No treatments on {namedDays(plan.days_off).join(". ")}.</p> : null}
         {plan.brief ? <ListGroup title="Doctor's plan"><TextRow label={long ? "The brief" : "The brief for this week"}>{plan.brief}</TextRow></ListGroup> : null}
-        {starting && starters.length && therapies.length ? (
+        {used?.by ? (
+          <ListGroup title={`${used.by} chose`}>
+            <Row title={`${used.name}, ${used.days} days`} facts="Filled in below. Check it, then Book all." flag={used.unread ? `Not matched to a therapy or diet: ${used.unread}. Add it by hand.` : undefined} />
+            {starters.length ? <Row title="Another standard plan" trailing="›" onClick={() => setUsed({ ...used, by: undefined })} /> : null}
+            {plan.lines.length ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
+          </ListGroup>
+        ) : null}
+        {starting && plan.booked.length ? <p className={`px-1 pt-2 ${noteText}`}>Already booked in these days, and kept: {plan.booked.map((b) => `${b.therapy_name} ×${b.count}`).join(", ")}.</p> : null}
+        {!starting && starters.length && therapies.length ? <ListGroup><Row title="Use a standard plan instead" trailing="›" onClick={() => setFresh(true)} /></ListGroup> : null}
+        {starting && !used?.by && starters.length && therapies.length ? (
           <ListGroup title="Starters">
+            {plan.lines.length ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
             {offered.map((c) => {
               if (c.blocked?.length) return <Row key={c.name} faint title={c.name} facts={c.blocked.join(" · ")} />;
               const d = lengthOf(c.days > lengthOf(days) ? lengthFor(c.days) : days);
@@ -814,7 +841,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
             {starters.every((c) => c.blocked?.length) ? <TextRow label="None of these can be given yet" faint>{[...new Set(starters.flatMap((c) => c.blocked!))].join(" · ")}. Add it in Staff or Rooms.</TextRow> : null}
           </ListGroup>
         ) : null}
-        {starting && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples. Change the days below and save them as your own.</p> : null}
+        {starting && !used?.by && therapies.length && starters.some((c) => c.example) ? <p className={`px-1 pt-1.5 ${noteText}`}>These are examples. Change the days below and save them as your own.</p> : null}
         {treatments ? (
           <ListGroup title={plan.doctors.length ? "Prescription" : "Diet"}>
             {plan.doctors.length ? <ChangeLine label="Prescribed by" faint={!doctor} value={doctor?.name ?? "Not said"} select={<LineSelect label="Prescribed by" value={prescriber} onChange={setPrescriber} free={[{ id: "", name: "Not said" }, ...plan.doctors]} />} /> : null}
@@ -825,7 +852,7 @@ export function NextWeekSheet({ patient, review, onClose, onBooked, firstDay, bo
           </ListGroup>
         ) : null}
         <ListGroup title="Therapies">
-          {plan.lines.length ? plan.lines.map((l) => {
+          {!starting ? plan.lines.map((l) => {
             // A swap is a choice to book the replacement, so it switches the line on: a line left off hid its flag and was skipped (#1133).
             const swapped = swaps[l.from_therapy_id];
             const name = swapped ? therapies.find((t) => t.id === swapped)?.name || l.therapy_name : l.therapy_name;
