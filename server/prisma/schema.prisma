@@ -33,6 +33,8 @@ model Patient {
   /// For Form C (#415), a foreign guest's visa: its number and last valid day (YYYY-MM-DD).
   visa_number       String?
   visa_valid_until  String?
+  /// The passport's last valid day (YYYY-MM-DD), for Form C; read from its photo (#1426).
+  passport_valid_until String?
   registration_number String?
   medical_notes     String?
   created_at        DateTime  @default(now())
@@ -54,10 +56,19 @@ model Patient {
   Appointments     Appointment[]
   Stays            PatientStay[]
   Photo            PatientPhoto?
+  Face             PatientFace?
 }
 
 /// A photo of the guest's passport or ID, kept apart from the patient so no list loads it (#510).
 model PatientPhoto {
+  patient_id String   @id
+  image      Bytes
+  updated_at DateTime @default(now()) @updatedAt
+  Patient    Patient  @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+}
+
+/// The patient's own face, so a new receptionist greets the right person: kept apart like the passport photo (#1429).
+model PatientFace {
   patient_id String   @id
   image      Bytes
   updated_at DateTime @default(now()) @updatedAt

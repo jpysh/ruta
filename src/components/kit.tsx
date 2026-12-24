@@ -182,14 +182,14 @@ export const birthOk = (v: string) => !v || isoDay.test(v);
  * A date of birth, typed as dd/mm/yyyy: a calendar opens at today and is forty years of taps away (#1425).
  * `onChange` gives the ISO day once it is a real one, else the words as typed, so a half-typed date is never lost or saved.
  */
-export function BirthField({ label, value, today, onChange }: { label: string; value: string; today: string; onChange: (v: string) => void }) {
+export function BirthField({ label, value, today, onChange, ahead }: { label: string; value: string; today: string; onChange: (v: string) => void; /** Not a birth but a day to come, years ahead (a passport's last day): the same typing, no age. */ ahead?: boolean }) {
   const [left, setLeft] = useState(false);
   const whole = isoDay.test(value);
   const age = whole ? Number(today.slice(0, 4)) - Number(value.slice(0, 4)) - (today.slice(5) < value.slice(5) ? 1 : 0) : 0;
-  return <Text label={label} note={whole ? `${plural(age, "year")} old` : "Day, month, year"} inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" valid={whole}
+  return <Text label={label} note={whole && !ahead ? `${plural(age, "year")} old` : "Day, month, year"} inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" valid={whole}
     error={value && !whole && (left || value.length === 10) ? "Not a date yet. Type it as 07/03/1984." : undefined}
     value={whole ? value.split("-").reverse().join("/") : value} onBlur={() => setLeft(true)}
-    onChange={(e) => { setLeft(false); const t = typedDate(e.target.value); onChange(birthIso(t, today) || t); }} />;
+    onChange={(e) => { setLeft(false); const t = typedDate(e.target.value); onChange(birthIso(t, ahead ? "2100-01-01" : today) || t); }} />;
 }
 
 /** Every "HH:MM" from one time to another, a step apart. */
@@ -362,7 +362,7 @@ export const Tile = ({ title, facts, onClick, href }: { title: ReactNode; facts?
 };
 
 /** One row: title, up to two facts, one trailing fact, and a flag line only when something needs doing. */
-export const Row = ({ title, facts, trailing, flag, onClick, href, faint }: { title: ReactNode; facts?: ReactNode; trailing?: ReactNode; flag?: ReactNode; onClick?: () => void; /** A row that leaves the app (WhatsApp) is a link, so it can be opened in a new tab. */ href?: string; /** Listed but not available: greyed out, and with no onClick it cannot be tapped. */ faint?: boolean }) => {
+export const Row = ({ title, facts, trailing, flag, onClick, href, faint, action }: { title: ReactNode; facts?: ReactNode; trailing?: ReactNode; flag?: ReactNode; /** One button beside the row that settles it without opening it (#1436); under the name at large text. */ action?: ReactNode; onClick?: () => void; /** A row that leaves the app (WhatsApp) is a link, so it can be opened in a new tab. */ href?: string; /** Listed but not available: greyed out, and with no onClick it cannot be tapped. */ faint?: boolean }) => {
   const body = (
     <>
       <span className="min-w-[min(100%,11rem)] flex-1">
@@ -375,6 +375,12 @@ export const Row = ({ title, facts, trailing, flag, onClick, href, faint }: { ti
   );
   // The name keeps 11rem; at large text the trailing fact goes under it rather than squeezing it to a few letters.
   const cls = `flex min-h-[56px] w-full flex-wrap items-center gap-x-3 border-b border-border px-3 py-2 text-left last:border-b-0${faint ? " opacity-60" : ""}`;
+  if (action) return (
+    <div className="flex flex-wrap items-center justify-end border-b border-border pr-2 last:border-b-0">
+      <button type="button" className="flex min-h-[56px] min-w-[min(100%,11rem)] flex-1 flex-wrap items-center gap-x-3 px-3 py-2 text-left" onClick={onClick}>{body}</button>
+      {action}
+    </div>
+  );
   if (href) return <a className={cls} href={href} target="_blank" rel="noopener noreferrer" onClick={onClick}>{body}</a>;
   return onClick ? <button type="button" className={cls} onClick={onClick}>{body}</button> : <div className={cls}>{body}</div>;
 };

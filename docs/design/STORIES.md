@@ -49,7 +49,7 @@ Have / Partial / Missing is Task A's; the verdict, time and wow score are Task B
 | 22 | s23 Medicines on the sheet and to take home | Partial | Friction | — | 13/16 |
 | 23 | s24 Discharge a patient | Have | Pass | ≈3 s | 16/16 |
 | 24 | s20 Room numbers and occupancy | Have (8 Oct, #456) | Missing | — | — |
-| 25 | s25 Passport or ID scan fills the patient | Missing | Missing | — | — |
+| 25 | s25 Passport or ID scan fills the patient | Have (24 Dec, #1426) | Missing | — | — |
 | 26 | s26 Choose or change accommodation | Partial | Pass | ≈2 s | 16/16 |
 | 27 | s27 Prakriti and structured vitals | Partial | Friction | — | 12/16 |
 | 28 | s29 Arrivals' details before they come | Missing | Missing | — | — |
@@ -157,7 +157,7 @@ Format: **Outcome** · **Trigger** · **First view** · **Wow** · **Fix** (the 
 
 **4. s4 Book or move a treatment.** Outcome: The patient has a treatment at a free time, and I stayed in control. Trigger: Doctor's round, a guest's request. First view: One sheet, search at the bottom, five suggestions. Wow: Returning patient in 4 taps, nothing typed. Fix: None.
 
-**5. s5 Review a patient's week and plan the next.** Outcome: After the review, next week is booked and no day is empty by accident. Trigger: Weekly review, per patient. First view: Next days and the doctor's note on the card. Wow: Card, Plan next week, Book all: 3 taps for 7 days. Fix: #420 a starting week on day 1.
+**5. s5 Review a patient's week and plan the next.** Outcome: After the review, next week is booked and no day is empty by accident. Trigger: Weekly review, per patient. First view: Next days and the doctor's note on the card. Wow: Card, Plan next week, Book all: 3 taps for 7 days. Whole stay: Plan next week, Whole stay, a starter, Book all: 4 taps for up to 28 days (#1428). Fix: #420 a starting week on day 1.
 
 **6. s6 Share the day with staff by private link and WhatsApp.** Outcome: Each therapist knows their day without calling the office. Trigger: Morning and after any change. First view: Team row, Share link. Wow: One tap to send; the link always shows the current day. Fix: #413 Send on WhatsApp and Copy link.
 
@@ -231,7 +231,7 @@ Format: **Outcome** · **Trigger** · **First view** · **Wow** · **Fix** (the 
 
 **41. s44 Therapist asks for leave (after launch).** Outcome: Leave reaches the rota without a phone call. Trigger: Planning time off. First view: Therapist link. Wow: Request lands with Approve and plan. Fix: 'Ask for leave' on the link.
 
-**42. s45 Doctor's round list and plan (after launch).** Outcome: The doctor sees who to see and writes the plan once. Trigger: Morning round. First view: Doctor link. Wow: Plan turns into bookings with one tap. Fix: #423.
+**42. s45 Doctor's round list and plan (after launch).** Outcome: The doctor sees who to see and writes the plan once. Trigger: Morning round. First view: Doctor link. Wow: Ten unchanged patients in ten taps; a changed plan reaches the admin as one row to book from. Fix: #423, #1436.
 
 **43. s46 Doctor fills the discharge summary (after launch).** Outcome: The summary is the doctor's own words. Trigger: Leaving day. First view: Doctor link. Wow: Fields prefilled from the stay. Fix: None.
 

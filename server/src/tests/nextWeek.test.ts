@@ -125,11 +125,11 @@ async function main() {
     const booked = await call('GET', `/patients/${fresh.id}/next-week?date=${REVIEW}`);
     assert.equal(booked.lines.length, 2, 'the therapies already booked that week should be lines');
     assert.ok(booked.lines.every((l: { sessions: unknown[]; missing: unknown[] }) => !l.sessions.length && !l.missing.length), 'a booked line should offer nothing more');
-    // A course shape (#984): 3 of 7 days is spread over the week, not the first three.
+    // A course shape (#984): 3 of 7 days is three in a row, since a course runs on consecutive days (#1428).
     const shaped = await call('POST', '/patients', { name: `${TAG} Shaped`, gender: 'female', stay: { start_date: REVIEW, end_date: day(12) } });
     assert.equal((await call('POST', `/patients/${shaped.id}/next-week`, { date: REVIEW, review: false, lines: [{ from_therapy_id: kati.id, therapy_id: kati.id, sessions: 3 }] })).count, 3);
     const when = (await prisma.appointment.findMany({ where: { patient_id: shaped.id }, orderBy: { scheduled_date: 'asc' } })).map((a) => a.scheduled_date.toISOString().slice(0, 10));
-    assert.deepEqual(when, [day(1), day(3), day(5)], 'every other day or so');
+    assert.deepEqual(when, [day(1), day(2), day(3)], 'days in a row');
     const noConsult = await raw('POST', `/patients/${fresh.id}/next-week`, { date: REVIEW, review: false, lines: [{ from_therapy_id: consult.id, therapy_id: consult.id }] });
     assert.equal((await noConsult.json()).count, 0, 'a consultation is never a line of the week');
 

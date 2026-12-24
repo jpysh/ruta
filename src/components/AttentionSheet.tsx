@@ -119,9 +119,11 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   const urgent = problems.filter((p) => p.urgent && !dismissed.includes(p.id));
   const notes = problems.filter((p) => p.problem_class === "worth_knowing" && p.kind !== "IDLE_RESIDENT" && !p.urgent && !dismissed.includes(p.id) && !(dayOver && p.kind === "CONSULTED"));
   const patientAll = items.filter((i) => i.section === "Patients" && i.kind === "action");
-  const GROUPED = ["no_diet", "arrival_open"];
-  const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= 3 && !shown.includes(g.rule));
-  const patientAct = patientAll.filter((i) => !groups.some((g) => g.rule === i.rule));
+  const GROUPED = ["round_plan", "no_diet", "arrival_open"];
+  const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= (g.rule === "round_plan" ? 2 : 3) && !shown.includes(g.rule));
+  // A plan the doctor changed (#1436) keeps its own row, first, so one tap opens the week to book, whatever else that patient needs.
+  const planRows = groups.some((g) => g.rule === "round_plan") ? [] : patientAll.filter((i) => i.rule === "round_plan");
+  const patientAct = patientAll.filter((i) => i.rule !== "round_plan" && !groups.some((g) => g.rule === i.rule));
   const patientRows = Object.values(patientAct.reduce<Record<string, AttentionItem[]>>((by, i) => { (by[i.patient_id ?? i.who] ??= []).push(i); return by; }, {}));
   const teamAct = items.filter((i) => i.section === "Team" && i.kind === "action");
   const didForYou = replans.filter((b) => !dismissed.includes(b.batch_id));
@@ -130,7 +132,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   // What a guest said on leaving, when it was good or fine (#509): grey, under Patients.
   const offToday = teamInfo.filter((i) => i.rule === "on_leave");
   const patientInfo = items.filter((i) => i.kind === "information" && i.section === "Patients");
-  const empty = act.length + urgent.length + notes.length + didForYou.length + patientAct.length + groups.length + patientInfo.length + teamAct.length + teamInfo.length + (tomorrow?.count ?? 0) + (coming?.length ?? 0) === 0;
+  const empty = act.length + urgent.length + notes.length + didForYou.length + patientAct.length + planRows.length + groups.length + patientInfo.length + teamAct.length + teamInfo.length + (tomorrow?.count ?? 0) + (coming?.length ?? 0) === 0;
 
   // Nothing left: say so, then get out of the way, as the design does. Not
   // while an Undo is showing: with the pill gone it could not be reached again.
@@ -296,9 +298,14 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
         </ListGroup> : null,
       }, {
         name: "Patients", count: new Set(patientAll.map((i) => i.patient_id ?? i.id)).size,
-        body: patientRows.length + patientInfo.length + groups.length ? <ListGroup>{groups.map((g) => {
+        body: patientRows.length + planRows.length + patientInfo.length + groups.length ? <ListGroup>{planRows.map((i) => (
+          <Row key={i.id} title={i.who} facts={i.what} trailing={i.action === "week" ? "Plan next week ›" : "Open card ›"} onClick={() => onItem(i)} />
+        ))}{groups.map((g) => {
           const n = new Set(g.list.map((i) => i.patient_id)).size;
           const showBtn = <button type="button" className={tb()} onClick={() => setShown([...shown, g.rule])}>Show the {n}</button>;
+          const by = [...new Set(g.list.map((i) => i.by))];
+          // One row says what the round changed (#1436); shown, each opens the week to book from the doctor's words.
+          if (g.rule === "round_plan") return item(g.rule, `${by.length === 1 ? by[0] : "The doctors"} changed ${n} plans`, listed(g.list.map((i) => i.who)), showBtn);
           return g.rule === "no_diet" ? item(g.rule, `No diet plan · ${n} guests`, "One plan for all of them, or show them to choose one by one.", <>
             <select aria-label="Diet plan" className="min-h-11 rounded-xl border bg-card px-2 text-sm" value={plan} onChange={(e) => setPlan(e.target.value)}>
               <option value="">Choose a plan</option>

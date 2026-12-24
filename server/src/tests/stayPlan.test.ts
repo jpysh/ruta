@@ -9,7 +9,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
-import { spread } from '../cardChoices.js';
+import { block } from '../cardChoices.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
 const TAG = 'Stayplan';
@@ -32,14 +32,16 @@ async function tidy(prisma: PrismaClient) {
 }
 
 async function main() {
-  // Two therapies of 7 in 14 days take turns; 10 and 4 never meet; 3 of 7 stays every other day or so.
+  // A course is days in a row: 7 and 7 in 14 days follow each other, and so do 10 and 4.
   const load = Array.from({ length: 14 }, () => 0);
-  spread(14, load); spread(7, load); spread(7, load);
+  block(14, load);
+  assert.deepEqual([block(7, load), block(7, load)], [[0, 1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13]]);
   assert.deepEqual(load, load.map(() => 2), 'a daily therapy and two of 7 make two a day, every day');
   const weight = Array.from({ length: 14 }, () => 0);
-  spread(14, weight); spread(10, weight); spread(4, weight);
+  block(14, weight); block(10, weight); block(4, weight);
   assert.equal(Math.max(...weight), 2, 'a 14, 10 and 4 plan never has three on one day');
-  assert.deepEqual(spread(3, [0, 0, 0, 0, 0, 0, 0]), [0, 2, 4]);
+  assert.deepEqual(block(3, [0, 0, 0, 0, 0, 0, 0]), [0, 1, 2]);
+  assert.deepEqual(block(9, [1, 1, 1]), [0, 1, 2], 'never more than the days there are');
 
   const prisma = new PrismaClient();
   try {
@@ -71,7 +73,8 @@ async function main() {
     const two = await call('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, lines: [line(abhy, 14), line(shiro, 7), line(kizhi, 7)] });
     assert.equal(two.count, 30, '28 treatments and two reviews');
     assert.deepEqual(await of(long, abhy.id), upTo(14));
-    assert.deepEqual([...(await of(long, shiro.id)), ...(await of(long, kizhi.id))].sort(), upTo(14), 'the two take turns');
+    assert.deepEqual(await of(long, shiro.id), upTo(7), 'the first of the two, days in a row');
+    assert.deepEqual(await of(long, kizhi.id), upTo(14).slice(7), 'the second follows it');
     assert.deepEqual(await of(long, consult.id), [day(7), day(14)], 'a review every seventh day');
     await undo(two.ids);
 
@@ -105,7 +108,7 @@ async function main() {
     assert.match(named.days_off[0].why, /^The centre is closed for/); assert.equal(named.days_off[1].why, 'A rest day: after a long journey');
     const around = await call('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(abhy, 14), line(shiro, 7)] });
     assert.deepEqual(await of(long, abhy.id), upTo(14).filter((d) => d !== day(4) && d !== day(6)));
-    assert.equal((await of(long, shiro.id)).length, 7, 'seven asked for, seven booked, none lost to the closed day');
+    assert.deepEqual(await of(long, shiro.id), [1, 2, 3, 5, 7, 8, 9].map(day), 'seven asked for, seven booked: a closed or rest day only shifts the block');
     await undo(around.ids);
     // Ruled out by the doctor: refused, with the reason.
     const no = await raw('POST', `/patients/${long}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(kizhi, 2)] });
@@ -132,12 +135,47 @@ async function main() {
     await undo(moved.ids);
     await prisma.timeOff.deleteMany({ where: { description: `${TAG} Leave` } });
 
-    // A purification is once, after its preparation, and never spread (#365, #375).
+    // A purification is once, after its preparation, and never waits for empty days (#365, #375).
     const pure = await guest('Pure', 20);
     const course = await call('POST', `/patients/${pure}/next-week`, { date: REVIEW, days: 14, review: false, lines: [line(vire, 14), line(sneha, 3)] });
     assert.deepEqual(await of(pure, sneha.id), [1, 2, 3].map(day));
     assert.deepEqual(await of(pure, vire.id), [day(5)], 'once, the first open day after the preparation');
     await undo(course.ids);
+
+    // The diet, who prescribed it and who entered it, all taken back by the one Undo.
+    const [sattvic, weightDiet, after] = await Promise.all(['General sattvic plan', 'Weight and metabolism (sthaulya)', 'After purification (samsarjana krama)'].map((name) => prisma.dietTemplate.findFirstOrThrow({ where: { name } })));
+    const ate = await guest('Diet', 20);
+    await prisma.patient.update({ where: { id: ate }, data: { food_limits: 'No dairy', doctor_plan: 'Rest after lunch' } });
+    await prisma.dietPlanSegment.create({ data: { patient_id: ate, start_date: at(REVIEW), end_date: at(day(20)), template_id: sattvic.id, overrides: { therapy_lunch: 'Rice gruel only' } } });
+    const segments = async () => (await prisma.dietPlanSegment.findMany({ where: { patient_id: ate }, orderBy: { start_date: 'asc' } })).map((g) => [g.id, g.template_id, g.start_date.toISOString().slice(0, 10), g.end_date.toISOString().slice(0, 10), g.overrides]);
+    const before = await segments();
+    const sheet = await call('GET', `/patients/${ate}/next-week?date=${REVIEW}&days=14`);
+    assert.equal(sheet.prescriber_id, doc.id, 'the doctor they last saw is offered');
+    assert.deepEqual(sheet.diet, { now: 'General sattvic plan', purification: false, food_limits: 'No dairy' });
+    const order = { date: REVIEW, days: 14, name: 'Weight', diet_template_id: weightDiet.id, prescriber_id: doc.id, lines: [line(abhy, 14)] };
+    const booked = await call('POST', `/patients/${ate}/next-week`, order);
+    assert.equal(booked.diet, weightDiet.name);
+    assert.deepEqual((await segments()).map((g) => g.slice(1, 4)), [[sattvic.id, REVIEW, REVIEW], [weightDiet.id, day(1), day(20)]], 'the segment points at its plan, to the leaving day');
+    const patient = () => prisma.patient.findUniqueOrThrow({ where: { id: ate } });
+    assert.equal((await patient()).food_limits, 'No dairy');
+    assert.match((await patient()).doctor_plan!, new RegExp(`^Rest after lunch\\nBooked plan: Weight, Thu 6 Jun to Wed 19 Jun\\. ${TAG} Abhyanga ×13\\. Diet: Weight and metabolism \\(sthaulya\\)\\. Prescribed by ${TAG} Dr Rao, entered by .+ on `));
+    await call('POST', `/patients/${ate}/next-week/undo`, { undo_id: booked.undo_id });
+    assert.deepEqual(await segments(), before, 'Undo puts the diet back, with what was written for them alone');
+    assert.equal((await patient()).doctor_plan, 'Rest after lunch');
+    assert.deepEqual([...(await of(ate, abhy.id)), ...(await of(ate, consult.id))], []);
+    assert.equal((await raw('POST', `/patients/${ate}/next-week/undo`, { undo_id: booked.undo_id })).status, 404, 'undone once');
+    // What the doctor wrote since stays when the plan is undone.
+    const again = await call('POST', `/patients/${ate}/next-week`, order);
+    await prisma.patient.update({ where: { id: ate }, data: { doctor_plan: 'Stop the Abhyanga' } });
+    await call('POST', `/patients/${ate}/next-week/undo`, { undo_id: again.undo_id });
+    assert.equal((await patient()).doctor_plan, 'Stop the Abhyanga');
+    // A purification's diet is the doctor's, dated by the course: a plan never replaces it.
+    await prisma.dietPlanSegment.create({ data: { patient_id: ate, start_date: at(day(5)), end_date: at(day(9)), template_id: after.id } });
+    const held = await segments();
+    const keeps = await call('POST', `/patients/${ate}/next-week`, order);
+    assert.deepEqual([keeps.diet, keeps.diet_kept], [null, true]);
+    assert.deepEqual(await segments(), held);
+    await call('POST', `/patients/${ate}/next-week/undo`, { undo_id: keeps.undo_id });
 
     console.log('PASS stayPlan');
   } finally {

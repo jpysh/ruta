@@ -580,21 +580,19 @@ const shift = (iso: string, n: number) => isoOf(new Date(Date.parse(`${iso}T00:0
 export const LONGEST_PLAN = 28;
 
 /**
- * `n` sessions spread over `load.length` days, on the days with the least on them, so
- * two therapies of 7 in 14 days take turns instead of sharing every other day (#1428).
- * `load` is how much each day already holds, and is added to. Exported for its test.
+ * A course runs on days in a row (#1428): `n` of the `load.length` days as one block, on
+ * the stretch with the least on it, the earliest on a tie, so two therapies of 7 in 14
+ * days follow each other. `load` is how much each day already holds, and is added to.
+ * Exported for its test.
  */
-export function spread(n: number, load: number[]): number[] {
-  const L = load.length;
-  const base = [...new Set(Array.from({ length: Math.min(n, L) }, (_, i) => Math.floor((i * L) / Math.min(n, L))))];
-  let best = base; let least = Infinity;
-  for (let o = 0; o < L; o++) {
-    const turned = base.map((b) => (b + o) % L);
-    const sum = turned.reduce((m, d) => m + load[d], 0);
-    if (sum < least) { least = sum; best = turned; }
+export function block(n: number, load: number[]): number[] {
+  const size = Math.min(n, load.length);
+  let start = 0; let least = Infinity;
+  for (let o = 0; o + size <= load.length; o++) {
+    const sum = load.slice(o, o + size).reduce((m, x) => m + x, 0);
+    if (sum < least) { least = sum; start = o; }
   }
-  for (const d of best) load[d]++;
-  return [...best].sort((a, b) => a - b);
+  return Array.from({ length: size }, (_, i) => { load[start + i]++; return start + i; });
 }
 
 /**
@@ -678,15 +676,15 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
       const t = therapies.find((x) => x.id === (opts.swaps?.[id] || id))!;
       return { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: e.last.start_time, staff_name: '', sessions: [], missing: [], skipped: [], _pref: { staff_id: e.last.staff_id, room_id: e.last.room_id }, _dates: [...e.dates].filter((d) => d >= first && d <= to) };
     });
-  // A therapy ticked that this week never had (a patient's first days, #611): every open day, from the centre's opening time, or as many as its count (#984).
+  // A therapy ticked that this week never had (a patient's first days, #611): every open day, from the centre's opening time, or as many in a row as its count (#984). Closed and rest days only shift a block.
   const all = [...days.keys()];
   const open = all.filter((d) => !days.get(d)!.off);
   const starting = [...new Set(opts.only || [])].filter((id) => !byTherapy.has(id)).map((id) => ({ id, t: therapies.find((t) => t.id === (opts.swaps?.[id] || id) && !t.is_consultation)! })).filter((x) => x.t)
     .map((x) => ({ ...x, n: Math.min(opts.sessions?.[x.id] ?? all.length, all.length) }));
-  // A preparation runs from the first day and its purification follows it, once (#365, #375): neither is spread over the stay.
+  // A preparation runs from the first day and its purification follows it, once (#365, #375): neither waits for the emptiest days.
   const prep = Math.max(0, ...starting.filter((x) => x.t.before_purification).map((x) => x.n));
   const load = open.map(() => 0);
-  for (const { id, t, n } of [...starting].sort((a, b) => b.n - a.n)) {
+  for (const { id, t, n } of starting) {
     const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
@@ -694,7 +692,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     else if (t.before_purification) l._dates = open.filter((d) => !purgeISO || d < purgeISO).slice(0, n);
     else {
       l._moves = true;
-      l._dates = open.length ? spread(n, load).map((i) => open[i]) : [];
+      l._dates = open.length ? block(n, load).map((i) => open[i]) : [];
       // Asked for on more days than are open: the closed ones are named, never dropped in silence.
       if (n > open.length) l.skipped = all.flatMap((d) => (days.get(d)!.off ? [{ date: d, why: days.get(d)!.off! }] : []));
     }

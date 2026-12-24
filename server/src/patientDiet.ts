@@ -65,13 +65,19 @@ export async function startDietFrom(patientId: string, from: string, templateId:
   if (!stay || day < stay.start_date || day > stay.end_date) return { error: 'That date is outside their stay.' as const };
   const template = await prisma.dietTemplate.findUnique({ where: { id: templateId } });
   if (!template) return { error: 'That plan does not exist.' as const };
-  await prisma.$transaction([
-    prisma.dietPlanSegment.deleteMany({ where: { patient_id: patientId, start_date: { gte: day, lte: stay.end_date } } }),
-    prisma.dietPlanSegment.updateMany({ where: { patient_id: patientId, start_date: { lt: day }, end_date: { gte: day } }, data: { end_date: before(from) } }),
-    prisma.dietPlanSegment.create({ data: { patient_id: patientId, start_date: day, end_date: stay.end_date, template_id: templateId } }),
-  ]);
+  await prisma.$transaction(dietFromWrites(patientId, from, stay.end_date, templateId, prisma));
   return { ok: true as const };
 }
+
+/** The writes behind startDietFrom, so a plan can book its treatments and its diet in one transaction (#1428). */
+const dietFromWrites = (patientId: string, from: string, end: Date, templateId: string, prisma: PrismaClient) => {
+  const day = new Date(`${from}T00:00:00.000Z`);
+  return [
+    prisma.dietPlanSegment.deleteMany({ where: { patient_id: patientId, start_date: { gte: day, lte: end } } }),
+    prisma.dietPlanSegment.updateMany({ where: { patient_id: patientId, start_date: { lt: day }, end_date: { gte: day } }, data: { end_date: before(from) } }),
+    prisma.dietPlanSegment.create({ data: { patient_id: patientId, start_date: day, end_date: end, template_id: templateId } }),
+  ];
+};
 
 /** A stay that now ends later: the plan that ran to the old leaving date runs to the new one. */
 export async function extendDiet(patientId: string, oldEnd: Date, newEnd: Date, prisma: PrismaClient) {
@@ -134,6 +140,29 @@ export async function applyCourseDiet(patientId: string, date: string, prisma: P
   const previous = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } } });
   for (const p of course.parts) await startDietFrom(patientId, p.from, p.template_id, prisma);
   return { parts: course.parts, previous };
+}
+
+/**
+ * What a stay plan does to the diet (#1428): the plan they follow on its first day, and
+ * the writes that start another. A purification's diets are dated by the doctor's course,
+ * so a stay on one, or with one still to come, keeps them. Food limits are the patient's
+ * own and are printed over any plan, so nothing here touches them.
+ */
+export async function planDiet(patientId: string, from: string, templateId: string | null, prisma: PrismaClient) {
+  const stay = await stayFor(patientId, from, prisma);
+  const none = { now: null as string | null, purification: false, previous: [] as object[], writes: [] as ReturnType<typeof dietFromWrites> };
+  if (!stay || ymd(stay.start_date) > from || ymd(stay.end_date) < from) return none;
+  const previous = await prisma.dietPlanSegment.findMany({ where: { patient_id: patientId, start_date: { lte: stay.end_date }, end_date: { gte: stay.start_date } }, orderBy: { start_date: 'asc' }, include: { Template: { select: { name: true } } } });
+  const coming = previous.filter((s) => ymd(s.end_date) >= from);
+  const now = coming.find((s) => ymd(s.start_date) <= from);
+  const purification = coming.some((s) => PURIFICATION.some((p) => s.Template?.name.startsWith(p)));
+  // Already on that plan to the end: left as it is, with anything written for this patient alone.
+  const same = coming.length === 1 && now?.template_id === templateId;
+  return {
+    now: now ? now.Template?.name || now.template_label || 'Own plan' : null, purification,
+    previous: previous.map(({ Template: _t, ...s }) => s),
+    writes: templateId && !purification && !same ? dietFromWrites(patientId, from, stay.end_date, templateId, prisma) : [],
+  };
 }
 
 /** Undo: the stay's segments as they were. */

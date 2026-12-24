@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { describer } from './history.js';
 
-export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest'; text: string; undo: string | null; undone: boolean };
+export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest' | 'the doctor'; text: string; undo: string | null; undone: boolean };
 
 type Snap = Record<string, unknown>;
 type Batch = { writes?: { appointment_id: string; before: Snap; after: Snap }[] };
@@ -24,6 +24,8 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       OR: [
         { action: { in: ['update', 'delete', 'replan', 'dayfix', 'replan_undone'] }, entity_type: { in: ['appointment', 'patient', 'staff'] } },
         { action: 'write' },
+        // A plan the doctor changed on the round (#1436); a visit with no change is on the record, not in this list.
+        { action: 'round', new_value: { path: ['changed'], equals: true } },
         { action: { in: ['did_not_arrive', 'did_not_arrive_undone'] } },
       ],
     },
@@ -57,6 +59,8 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     let text = '';
     if (r.action === 'write') {
       text = wrote((r.new_value || {}) as Wrote, { patients, staff, rooms, therapies }, whose);
+    } else if (r.action === 'round') {
+      text = `${(r.new_value as { by?: string } | null)?.by || 'The doctor'} changed ${name(patients, r.entity_id) || 'a patient'}'s plan on the round`;
     } else if (r.entity_type === 'patient') {
       const p = (r.old_value || {}) as { name?: string };
       text = r.action === 'delete' ? `${p.name || 'A patient'} removed` : `${name(patients, r.entity_id) || p.name || 'A patient'}'s details changed`;
@@ -85,7 +89,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     }
     return {
       id: r.id, at: r.timestamp.toISOString(),
-      who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : 'you',
+      who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : r.action === 'round' ? 'the doctor' : 'you',
       text: `${text}${undone ? ' (undone)' : ''}`,
       undo: null, undone,
     };
@@ -104,7 +108,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
  * A delete keeps the row's name, read before it goes (#435), so the line says what went.
  * ponytail: keeps what was sent, not what it replaced; add before-values per route when Undo needs them.
  */
-const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/(replan|replan\/undo|day-check|day-check\/accept|client-errors|staff\/[^/]+\/hours-check)$/];
+const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/(replan|replan\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
 const SECRET = /password|token|secret|signature|logo/i;
 const scrub = (v: unknown) => (Buffer.isBuffer(v) || v == null ? null : JSON.parse(JSON.stringify(v, (k, x) => (SECRET.test(k) ? undefined : typeof x === 'string' && x.length > 500 ? `${x.slice(0, 500)}…` : x))));
 
@@ -171,7 +175,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
   }
   if (kind === 'patients' && sub) {
     const who = named(id) || 'A patient';
-    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': `Next week booked for ${who}` };
+    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': (w.path || '').endsWith('/undo') ? `${who}'s booked plan undone` : typeof b.days === 'number' && b.days > 7 ? `${b.days >= 28 ? 'Up to 28' : b.days} days booked for ${who}` : `Next week booked for ${who}` };
     const [, , , , , tail] = (w.path || '').split('/');
     if (sub === 'stays' && tail === 'form-c') return `${who}'s Form C marked ${b.filed === false ? 'not filed' : 'filed'}`;
     if (sub === 'stays' && !tail) {
@@ -185,7 +189,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
       ];
       if (parts.length) return `${who}'s stay: ${parts.join(', ')}`;
     }
-    if (sub === 'passport-photo') return `${who}'s passport photo ${w.method === 'DELETE' ? 'removed' : 'kept'}`;
+    if (sub === 'passport-photo' || sub === 'face-photo') return `${who}'s ${sub === 'face-photo' ? 'photo' : 'passport photo'} ${w.method === 'DELETE' ? 'removed' : 'kept'}`;
     if (sub === 'details') return `${who} filled in their own details: ${(Array.isArray(b.fields) ? b.fields as string[] : []).map((f) => f.replace(/_/g, ' ')).join(', ') || 'nothing new'}`;
     if ((w.path || '').endsWith('/arrival')) return `${who}'s arrival recorded`;
     if ((w.path || '').endsWith('/discharge')) return `${who}'s discharge recorded`;

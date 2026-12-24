@@ -46,6 +46,7 @@ export const RULES: Rule[] = [
   { id: 'papers', section: 'Patients', kind: 'action', on: true, name: 'Papers: no ID number, a visa ending before the stay, or a stay extended after Form C' },
   { id: 'follow_up', section: 'Patients', kind: 'action', on: true, name: 'Follow-up due after discharge' },
   { id: 'review_due', section: 'Patients', kind: 'action', on: true, name: "A doctor's review is due and not booked" },
+  { id: 'round_plan', section: 'Patients', kind: 'action', on: true, name: 'The doctor changed a plan on the round' },
   { id: 'next_week', section: 'Patients', kind: 'action', on: true, name: 'Reviewed, and the week after the review is not booked' },
   { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
   { id: 'vitals', section: 'Team', kind: 'action', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
@@ -76,6 +77,8 @@ export type Item = {
   who: string;
   what: string;
   patient_id?: string;
+  /** The doctor who changed the plan (#1436), so several read as one row: "Dr X changed 3 plans". */
+  by?: string;
   /** What the one tap does: open their card, their meals, their discharge summary, their follow-up message. */
   action?: 'card' | 'diet' | 'summary' | 'followup' | 'move' | 'week';
   /** action 'move' (#695): the room free on every night left, applied only when tapped. */
@@ -162,6 +165,33 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
       const to = Math.min(review.getTime() + 7 * DAY_MS, s.end_date.getTime() - DAY_MS);
       if (from > to) continue;
       if (!booked.some((b) => b.patient_id === s.Patient.id && b.scheduled_date.getTime() >= from && b.scheduled_date.getTime() <= to)) add(rule('next_week'), s, 'Next week not planned', 'week');
+    }
+  }
+  // A plan the doctor changed on the round (#1436), for a week, until the admin acts on it: a treatment booked, cancelled or
+  // swapped since. Nothing is booked by itself.
+  const here = stays.filter((s) => !s.companion && ymd(s.end_date) !== today);
+  const changes = (await prisma.auditLog.findMany({ where: { action: 'round', entity_type: 'patient', entity_id: { in: here.map((s) => s.Patient.id) }, timestamp: { gte: new Date(day.getTime() - 7 * DAY_MS) } }, orderBy: { timestamp: 'desc' } }))
+    .map((r) => ({ patient_id: r.entity_id, at: r.timestamp, ...(r.new_value as unknown as { date: string; by: string; changed: boolean; plan?: string | null }) })).filter((r) => r.changed && r.date <= today);
+  if (changes.length) {
+    const since = changes[changes.length - 1].at;
+    const ids = [...new Set(changes.map((c) => c.patient_id))];
+    const made = await prisma.appointment.findMany({ where: { patient_id: { in: ids }, created_at: { gt: since }, Therapy: { is_consultation: false } }, select: { patient_id: true, created_at: true } });
+    const edits = await prisma.auditLog.findMany({ where: { entity_type: 'appointment', action: { in: ['update', 'delete'] }, timestamp: { gt: since } } });
+    const whose = new Map((await prisma.appointment.findMany({ where: { id: { in: edits.map((e) => e.entity_id) } }, select: { id: true, patient_id: true } })).map((a) => [a.id, a.patient_id]));
+    // Another time or therapist is not an answer to the doctor; what is given is.
+    const acted = [...made.map((a) => ({ patient_id: a.patient_id, at: a.created_at })), ...edits.flatMap((e) => {
+      const v = e.new_value as { status?: string; therapy_id?: string } | null;
+      if (e.action === 'update' && v?.status !== 'cancelled' && !v?.therapy_id) return [];
+      return [{ patient_id: whose.get(e.entity_id) ?? (e.old_value as { patient_id?: string } | null)?.patient_id, at: e.timestamp }];
+    })];
+    const reviewed = new Set((await prisma.appointment.findMany({ where: { patient_id: { in: ids }, status: { notIn: ['cancelled'] }, scheduled_date: { lte: day }, Therapy: { is_consultation: true } }, select: { patient_id: true } })).map((a) => a.patient_id));
+    for (const s of here) {
+      const c = changes.find((x) => x.patient_id === s.Patient.id);
+      if (!c || acted.some((a) => a.patient_id === c.patient_id && a.at > c.at)) continue;
+      const plan = c.plan && c.plan.length > 120 ? `${c.plan.slice(0, 120)}…` : c.plan;
+      // Plan next week starts from a consultation; with none yet, their card has the plan and + Book.
+      add(rule('round_plan'), s, plan ? `${c.by} changed the plan: “${plan}”` : `${c.by} cleared the plan`, reviewed.has(c.patient_id) ? 'week' : 'card');
+      found[found.length - 1].by = c.by;
     }
   }
   // A room taken out of use (#563) with a guest already in it, now or booked: they need another room.

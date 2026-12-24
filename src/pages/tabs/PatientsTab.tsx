@@ -12,9 +12,10 @@ import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 import { API_TOKEN, fetchJsonWithTimeout, type ApiAppointment, type ApiStay, type Patient as PatientRow, type UiStaff } from "./shared";
 import { GroupSheet, HoldSheet, fetchGroups, type Group as Booking } from "@/components/GroupSheet";
 import PageHead from "@/components/PageHead";
-import { PhotoChoice, PhotoImg, shrinkPhoto } from "@/components/PassportPhoto";
+import { Face, PhotoChoice, PhotoImg, shrinkPhoto, squarePhoto } from "@/components/PassportPhoto";
 import { chip, saveError, BirthField, birthOk, properNoun, Area, ChangeLine, TextRow, ChecklistBar, DateRow, datePair, Empty, Foot, Group, ListGroup, LineSelect, Loading, More, Picker, Row, Seg, Switch, Text, dayText, dayYear, noteText, money, Btn, LinkBtn, NightChips, refusalHelp } from "@/components/kit";
 import { AccommodationSheet, DietSheet, DischargeSheet, NextWeekSheet, PackageSheet, StaySheet, takenBy, type CardStay, type GuestRoomNight, type StayTarget } from "@/components/CardSheets";
+import { readPassport } from "@/lib/readPhoto";
 import { marked } from "@/components/SearchScreen";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import type { AttentionItem } from "@/lib/attention";
@@ -32,10 +33,10 @@ const stayDay = (iso?: string) => (iso ? dayText(iso) : '');
 /** One day reads once: a day patient's visit is not 'Fri 9 Oct to Fri 9 Oct' (#720). */
 const stayRange = (s: { start_date: string; end_date: string }) => s.start_date.slice(0, 10) === s.end_date.slice(0, 10) ? stayDay(s.start_date) : `${stayDay(s.start_date)} to ${stayDay(s.end_date)}`;
 /** `seed` is a name the booking sheet filled in, which nobody typed here. */
-const blankNew = () => ({ seed: '', dob: '', name: '', gender: '' as '' | 'Female' | 'Male' | 'Other', arriving: '', leaving: '', onSite: true, companion: false, group: '', phone: '', emergencyContact: '', emergencyPhone: '', address: '', country: '', idNumber: '', registrationNumber: '', foodLimits: '' });
+const blankNew = () => ({ seed: '', dob: '', passportUntil: '', photo: null as Blob | null, keepPhoto: true, name: '', gender: '' as '' | 'Female' | 'Male' | 'Other', arriving: '', leaving: '', onSite: true, companion: false, group: '', phone: '', emergencyContact: '', emergencyPhone: '', address: '', country: '', idNumber: '', registrationNumber: '', foodLimits: '' });
 type NewPatient = ReturnType<typeof blankNew>;
 /** Something the admin put in, so it is worth keeping; the dates are ours. */
-const typed = (n: NewPatient) => n.name.trim() !== n.seed || !!n.gender || n.companion || !n.onSite || [n.dob, n.group, n.phone, n.emergencyContact, n.emergencyPhone, n.address, n.country, n.idNumber, n.registrationNumber, n.foodLimits].some((v) => v.trim());
+const typed = (n: NewPatient) => n.name.trim() !== n.seed || !!n.gender || n.companion || !n.onSite || !!n.photo || [n.dob, n.passportUntil, n.group, n.phone, n.emergencyContact, n.emergencyPhone, n.address, n.country, n.idNumber, n.registrationNumber, n.foodLimits].some((v) => v.trim());
 type Slot = { date: string; start_time: string; staff_id: string; staff_name: string; room_id: string; room_name: string };
 const clock = (timeZone: string) => new Date().toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -60,6 +61,8 @@ type ResidentDay = {
   treatment_limits: Limits | null;
   /** When the passport photo was kept, or null (#510). */
   passport_photo: string | null;
+  /** When their own photo was kept, or null (#1429). */
+  face_photo: string | null;
   /** How the guest said their stay was (#509). */
   feedback: { rating: string; note: string } | null;
   /** What therapists recorded after treatments, newest first (#508). */
@@ -278,6 +281,30 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
     if (!res?.ok) { toast.error(res ? await saveError(res, "The photo could not be removed.") : "The photo could not be removed."); return; }
     setPhotoOpen(false); load();
   };
+  // Their own face (#1429). Removed, it is still in hand for Undo.
+  const [faceOpen, setFaceOpen] = useState(false);
+  // Undo may be tapped with another patient's card open: only this one's is read again.
+  const showing = useRef(id); showing.current = id;
+  const putFace = async (patient: string, image: Blob) => {
+    const res = await fetch(`${API_BASE}/patients/${patient}/face-photo`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: image }).catch(() => null);
+    if (!res?.ok) { toast.error("The photo could not be kept. Try again."); return; }
+    toast.success("Photo kept"); if (showing.current === patient) load();
+  };
+  const keepFace = async (file: File) => {
+    if (!d) return;
+    const image = await squarePhoto(file).catch(() => null);
+    if (image) await putFace(d.id, image); else toast.error("That picture could not be opened. Try another.");
+  };
+  const dropFace = async () => {
+    if (!d) return;
+    const patient = d.id, url = `${API_BASE}/patients/${patient}/face-photo`;
+    const was = await fetch(url).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+    // Without the picture in hand there is no Undo, so it is not removed.
+    const res = was && await fetch(url, { method: "DELETE" }).catch(() => null);
+    if (!was || !res?.ok) { toast.error("The photo could not be removed. Try again."); return; }
+    setFaceOpen(false); load();
+    toast.success("Photo removed", { action: { label: "Undo", onClick: () => void putFace(patient, was) } });
+  };
   const [followUp, setFollowUp] = useState(false);
   useEffect(() => { if (startOn === 'followup' && d?.id === id && d?.follow_up) { setFollowUp(true); onStarted?.(); } }, [startOn, d?.id, d?.follow_up?.stay_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const markFollowUp = async (done: boolean) => {
@@ -324,9 +351,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
     <BottomSheet open={!!id} onOpenChange={(o) => { if (!o) onClose(); }} title={d?.name || 'Patient'}>
       {d ? (
         <div className="-mt-2">
-          <div className="text-sm text-muted-foreground">
+          <div className="flex items-center gap-3"><Face id={d.id} name={d.name} kept={d.face_photo} onOpen={() => setFaceOpen(true)} />
+          <div className="min-w-0 text-sm text-muted-foreground">
             {d.stay ? `${d.stay.on_site === false ? 'Day patient ·' : 'Staying'} ${stayRange(d.stay)}${d.stay.days > 1 ? ` · day ${d.stay.day} of ${d.stay.days}` : ''}${d.stay.accommodation?.room ? ` · ${d.stay.accommodation.room.name}` : ''}` : d.coming ? `Arrives ${soon(d.coming.start_date)} · leaves ${stayDay(d.coming.end_date)}` : d.last_stay ? `Stayed until ${stayDay(d.last_stay.end_date)}` : 'Not staying today'}
-          </div>
+          </div></div>
           {leavingSoon ? bar : null}
           {steps && !leavingSoon ? <div className="mt-3"><ChecklistBar label="Arrival" done={steps.filter((x) => x[1]).length} total={steps.length} missing={steps.filter((x) => !x[1]).map((x) => x[0])} onClick={() => setArrival(true)} /></div> : null}
           {/* The stay's dates and the diet first, above the days (decisions 2026-10-28-card-dates-first, 2026-10-27-card-diet-up): changing either needs no scroll. */}
@@ -448,9 +476,13 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             : <Row key={label} title={label} flag="Not recorded" onClick={() => { setFormC(false); details(d.id); }} />)}
         </ListGroup>
       </BottomSheet>
-      <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it."
+      <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it. On an Aadhaar card, cover the first eight digits before you take it."
         foot={<div className="grid gap-2"><PhotoChoice primary onPick={(f) => void keepPhoto(f)} />{d?.passport_photo ? <Btn kind="destructive" onClick={dropPhoto}>Remove it</Btn> : null}</div>}>
         {d?.passport_photo ? <PhotoImg id={d.id} kept={d.passport_photo} /> : null}
+      </BottomSheet>
+      <BottomSheet open={faceOpen && !!d} onOpenChange={setFaceOpen} title={`Photo · ${d?.name.split(' ')[0] ?? ''}`} note="So everyone at the desk greets the right person. It is never printed or on a private link."
+        foot={<div className="grid gap-2"><PhotoChoice primary={!d?.face_photo} onPick={(f) => void keepFace(f)} />{d?.face_photo ? <Btn kind="destructive" onClick={dropFace}>Remove it</Btn> : null}</div>}>
+        {d?.face_photo ? <Face large id={d.id} name={d.name} kept={d.face_photo} /> : null}
       </BottomSheet>
       <BottomSheet open={arrival && !!steps} onOpenChange={setArrival} title={`Arrival · ${d?.name.split(' ')[0] ?? ''}`} note="What a new patient needs. Nothing here blocks a booking.">
         <ListGroup>
@@ -501,7 +533,11 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   // What is typed stays until Add or Discard (#1425): a stray tap, Back or Close only puts the sheet away.
   // Someone else started meanwhile (from a booking) never mixes with them: the first one waits here.
   const [waiting, setWaiting] = useState<NewPatient[]>([]);
-  const doneWithNew = () => { setNewPatient(waiting[waiting.length - 1] ?? blankNew()); setWaiting(waiting.slice(0, -1)); setGuestRoom(''); setConsult(0); setInline(null); };
+  // The passport being read belongs to the patient on the sheet now: started over, its answer is nobody's.
+  const reading = useRef<object | null>(null);
+  const [passportSays, setPassportSays] = useState<'' | 'reading' | 'read' | 'unread'>('');
+  const stopReading = () => { reading.current = null; setPassportSays(''); };
+  const doneWithNew = () => { stopReading(); setNewPatient(waiting[waiting.length - 1] ?? blankNew()); setWaiting(waiting.slice(0, -1)); setGuestRoom(''); setConsult(0); setInline(null); };
   // Started from the booking sheet (#330): the name is filled in, no consultation is pre-booked, and the person goes back to the booking.
   const [inline, setInline] = useState<((p: { id: string; name: string }) => void) | null>(null);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -540,9 +576,25 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   const toRow = (c: any): PatientRow => ({
     id: c.id, name: c.name, phone: c.phone || '', email: c.email || '',
     gender: c.gender === 'male' ? 'Male' : c.gender === 'female' ? 'Female' : 'Other',
-    dob: '', emergencyContact: c.emergency_contact || '', emergencyPhone: c.emergency_phone || '', address: c.address || '', country: c.country || '', idNumber: c.id_number || '', registrationNumber: c.registration_number || '', medicalNotes: c.medical_notes || '',
+    dob: c.date_of_birth?.slice(0, 10) || '', emergencyContact: c.emergency_contact || '', emergencyPhone: c.emergency_phone || '', address: c.address || '', country: c.country || '', idNumber: c.id_number || '', passportUntil: c.passport_valid_until || '', registrationNumber: c.registration_number || '', medicalNotes: c.medical_notes || '',
     actualStart: c.Stays?.[0]?.start_date || '', actualEnd: c.Stays?.[0]?.end_date || '',
   });
+  const fillFromPassport = async (file: File) => {
+    const mine = reading.current = {};
+    setPassportSays('reading');
+    try {
+      const got = await readPassport(file);
+      if (reading.current !== mine) return;
+      setPassportSays(got ? 'read' : 'unread');
+      if (!got) return;
+      const { passport: r, photo } = got;
+      setNewPatient((n) => ({ ...n, name: r.name.slice(0, 80) || n.name, gender: r.gender === 'female' ? 'Female' : r.gender === 'male' ? 'Male' : n.gender, idNumber: r.number, dob: r.date_of_birth, passportUntil: r.valid_until, country: r.country ?? n.country, photo }));
+    } catch (e) {
+      if (reading.current !== mine) return;
+      setPassportSays('unread');
+      if (e instanceof Error && e.name === 'Error' && e.message) toast.error(e.message);
+    }
+  };
   const saveNewPatient = async () => {
     const n = newPatient;
     // A companion is not booked one, so the message must not say so either.
@@ -553,7 +605,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
       body: JSON.stringify({
         name: n.name.trim(), gender: n.gender.toLowerCase(), on_site: n.onSite, companion: n.onSite && n.companion, group_name: n.group.trim() || undefined,
         phone: blank(n.phone), emergency_contact: blank(n.emergencyContact), emergency_phone: blank(n.emergencyPhone),
-        address: blank(n.address), country: blank(n.country), id_number: blank(n.idNumber), date_of_birth: blank(n.dob), registration_number: blank(n.registrationNumber), food_limits: blank(n.foodLimits),
+        address: blank(n.address), country: blank(n.country), id_number: blank(n.idNumber), date_of_birth: blank(n.dob), passport_valid_until: blank(n.passportUntil), registration_number: blank(n.registrationNumber), food_limits: blank(n.foodLimits),
         stay: { start_date: n.arriving, end_date: n.leaving }, guest_room_id: n.onSite && guestRoom ? guestRoom : undefined,
         consultation: visit ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined,
       }),
@@ -564,6 +616,10 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
       return;
     }
     const created = await res.json();
+    if (n.photo && n.keepPhoto) {
+      const kept = await fetch(`${API_BASE}/patients/${created.id}/passport-photo`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: n.photo }).catch(() => null);
+      if (!kept?.ok) toast.warning('The passport photo was not kept. Add it again from their card.');
+    }
     setPatients((prev) => [...prev, toRow(created)]);
     // Undo takes the patient away again.
     // Their room is named, so a preset hut is never a surprise (#935).
@@ -623,7 +679,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     const d = infoDraft;
     const res = await fetch(`${API_BASE}/patients/${d.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(API_TOKEN ? { 'x-api-key': API_TOKEN } : {}) }, body: JSON.stringify({
       name: d.name.trim() || undefined, phone: d.phone, email: d.email, emergency_contact: d.emergencyContact, emergency_phone: d.emergencyPhone,
-      address: d.address, country: d.country, id_number: d.idNumber, visa_number: d.visaNumber || null, visa_valid_until: d.visaValidUntil || null, registration_number: d.registrationNumber, medical_notes: d.medicalNotes, date_of_birth: d.dob,
+      address: d.address, country: d.country, id_number: d.idNumber, passport_valid_until: d.passportUntil || null, visa_number: d.visaNumber || null, visa_valid_until: d.visaValidUntil || null, registration_number: d.registrationNumber, medical_notes: d.medicalNotes, date_of_birth: d.dob,
     }) });
     if (!res.ok) { toast.error('That was not saved. Try again.'); return; }
     setPatients((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d, name: d.name.trim() || x.name } : x)));
@@ -683,9 +739,19 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
 
       <ResidentsFromSheet open={fromSheet} onClose={() => setFromSheet(false)} onAdded={(created) => setPatients((prev) => [...prev, ...created.map((c) => toRow(c as Parameters<typeof toRow>[0]))])} onUndone={(ids) => setPatients((prev) => prev.filter((x) => !ids.includes(String(x.id))))} />
       <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title="New patient" note="Only name and gender are needed. Everything else can wait."
-        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob)} onClick={saveNewPatient}>{!newPatient.name.trim() ? "Type a name first" : !newPatient.gender ? "Choose a gender first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : "Add patient"}</Btn>
+        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob) || !birthOk(newPatient.passportUntil) || passportSays === 'reading'} onClick={saveNewPatient}>{passportSays === "reading" ? "Reading the passport…" : !newPatient.name.trim() ? "Type a name first" : !newPatient.gender ? "Choose a gender first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : !birthOk(newPatient.passportUntil) ? "Finish the passport's date first" : "Add patient"}</Btn>
           {typed(newPatient) ? <Btn kind="destructive" onClick={() => { doneWithNew(); setShowAddPatient(false); }}>Discard</Btn> : null}</div>}>
         {inline ? null : <Btn kind="quiet" inline className="-ml-1" onClick={() => { setShowAddPatient(false); setFromSheet(true); }}>Many at once? A list, message or Excel ›</Btn>}
+        {/* The passport first (#1426): it fills the fields under it, and nothing is saved until Add. */}
+        <Group label="Fill from passport" note="Read on your own server. Aadhaar and other cards are not read.">
+          <PhotoChoice disabled={passportSays === 'reading'} onPick={(f) => void fillFromPassport(f)} />
+          <div role="status" className="text-sm">
+            {passportSays === 'reading' ? <p className="mt-2 font-semibold">Reading the passport…</p>
+              : passportSays === 'unread' ? <p className="mt-2 font-semibold text-notice">It could not be read. Type the details below, or try again: the whole photo page, straight on, with the two lines at its foot.</p>
+              : newPatient.photo ? <p className="mt-2"><b>Check the name and number against the passport.</b> {[newPatient.idNumber && `Passport ${newPatient.idNumber}`, birthOk(newPatient.dob) && newPatient.dob && `born ${dayYear(newPatient.dob)}`, birthOk(newPatient.passportUntil) && newPatient.passportUntil && `valid until ${dayYear(newPatient.passportUntil)}`, newPatient.country].filter(Boolean).join(' · ')}</p> : null}
+          </div>
+          {newPatient.photo ? <Switch label="Keep the photo" note="With the patient, for Form C. Only you see it." on={newPatient.keepPhoto} set={(keepPhoto) => setNewPatient({ ...newPatient, keepPhoto })} /> : null}
+        </Group>
         {/* A long name wraps rather than scrolling out of sight; a pasted line break becomes a space (#1132). */}
         <Area label="Name" className="resize-none" {...properNoun} rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
         {/* Nothing chosen to start with (#283): a list that opened on Male made every resident one until corrected. */}
@@ -739,13 +805,14 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
           <Text label="Address (optional)" {...properNoun} autoComplete="off" value={newPatient.address} onChange={(e) => setNewPatient({ ...newPatient, address: e.target.value })} />
           <Text label="Country (optional)" {...properNoun} autoComplete="off" value={newPatient.country} onChange={(e) => setNewPatient({ ...newPatient, country: e.target.value })} />
           <Text label="Passport or ID (optional)" {...properNoun} autoCapitalize="characters" autoComplete="off" value={newPatient.idNumber} onChange={(e) => setNewPatient({ ...newPatient, idNumber: e.target.value })} />
+          <BirthField ahead label="Passport valid until (optional)" today={today} value={newPatient.passportUntil} onChange={(passportUntil) => setNewPatient({ ...newPatient, passportUntil })} />
           <BirthField label="Date of birth (optional)" today={today} value={newPatient.dob} onChange={(dob) => setNewPatient({ ...newPatient, dob })} />
           <Text label="Registration number (optional)" autoComplete="off" value={newPatient.registrationNumber} onChange={(e) => setNewPatient({ ...newPatient, registrationNumber: e.target.value })} />
         </More>
       </BottomSheet>
       {/* Filled over time (story 4): every field is editable at once, one Save, and the history of treatments and stays under it. */}
       <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) setInfoPatient(null); }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
-        foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} ok={birthOk(infoDraft?.dob || '')} />}>
+        foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} ok={birthOk(infoDraft?.dob || '') && birthOk(infoDraft?.passportUntil || '')} />}>
         {infoPatient && infoDraft ? (<>
           <Text label="Name" {...properNoun} value={infoDraft.name} onChange={(e) => setInfoDraft({ ...infoDraft, name: e.target.value })} />
           <Text label="Phone (optional)" type="tel" inputMode="tel" value={infoDraft.phone || ''} onChange={(e) => setInfoDraft({ ...infoDraft, phone: e.target.value })} />
@@ -758,6 +825,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
           <Text label="Passport or ID (optional)" {...properNoun} autoCapitalize="characters" value={infoDraft.idNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, idNumber: e.target.value })} />
           {/* For Form C (#415): asked only of a guest from outside India. */}
           {infoDraft.country?.trim() && !/^(india|indian|bharat|in)$/i.test(infoDraft.country.trim()) ? (<>
+            <BirthField ahead label="Passport valid until (optional)" today={today} value={infoDraft.passportUntil || ''} onChange={(passportUntil) => setInfoDraft({ ...infoDraft, passportUntil })} />
             <Text label="Visa number (optional)" value={infoDraft.visaNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, visaNumber: e.target.value })} />
             <DateRow label="Visa valid until (optional)" value={infoDraft.visaValidUntil || ''} onChange={(v) => setInfoDraft({ ...infoDraft, visaValidUntil: v })} />
           </>) : null}
@@ -780,6 +848,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
 
   return { tab, dialogs, openResident: setCardId, openFollowUp: (id: string) => { setStartOn('followup'); setCardId(id); }, openWeek: (id: string) => { setStartOn('week'); setCardId(id); }, openMeals: setDietFor, openAdd: (from?: { name?: string; arriving: string; leaving?: string; room?: string; done?: (p: { id: string; name: string }) => void }) => {
     if (from) {
+      if (passportSays === 'reading') stopReading();
       const dates = { arriving: from.arriving, leaving: from.leaving ?? addDays(from.arriving, 13) };
       // The same person, half typed: carry on with them. Anyone else starts clean, and the first one waits.
       if (typed(newPatient) && (!from.name || from.name === newPatient.name)) setNewPatient({ ...newPatient, ...dates });
