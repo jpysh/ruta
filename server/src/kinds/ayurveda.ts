@@ -269,4 +269,5 @@ const classes: StarterClass[] = [
   { name: 'Temple Havan Ritual', start: '08:30', end: '09:30', days: ['monday'] },
 ];
 
-export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, facts: { own_treatments: true, doctor_sees_guests: true }, words: AYURVEDA_WORDS };
+export const ayurveda: Kind = { label: 'Ayurveda', therapies, common, rooms, diets, packages, starters, classes, purification: true, facts: { own_treatments: true, doctor_sees_guests: true }, words: AYURVEDA_WORDS,
+  examples: { therapy: 'Abhyanga', centre: 'Green Valley Ayurveda', qualification: 'BAMS, MD (Panchakarma)', medicine: 'Tab. Yograj Guggulu', name_local: 'हिमालय आयुर्वेद रिट्रीट', registration_line: 'Registered under the Societies Registration Act…', accreditation_line: 'NABH Accreditation No. …', phones: '+91 5966 000000, +91 90000 00000', email: 'care@yourcentre.in', website: 'yourcentre.in' } };

@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import { Area, ChangeLine, Dropdown, LineDate, Text, dayText, noteText, Btn } from "@/components/kit";
-import { inWords } from '@/lib/words';
+import { inWords, example } from '@/lib/words';
 
 export type Med = { name: string; dose: string; timing: string; from: string; days: string };
 export type DischargeDraft = { meds_stay: Med[]; meds_home: Med[]; no: string; final: boolean; [k: string]: unknown };
@@ -63,7 +63,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
           const put = (k: keyof Med, v: string) => set(key, d[key].map((x, j) => (j === i ? { ...x, [k]: v } : x)));
           return (
             <div key={i} className="rounded-xl border p-3">
-              <Text label="Medicine" placeholder="Tab. Yograj Guggulu" value={m.name} disabled={locked} onChange={(e) => put("name", e.target.value)} />
+              <Text label="Medicine" placeholder={example("medicine", "Tab. Yograj Guggulu")} value={m.name} disabled={locked} onChange={(e) => put("name", e.target.value)} />
               <div className="grid grid-cols-2 gap-x-3">
                 <Text label="Dose (optional)" placeholder="1-X-1" value={m.dose} disabled={locked} onChange={(e) => put("dose", e.target.value)} />
                 <Text label="When (optional)" placeholder="after food" value={m.timing} disabled={locked} onChange={(e) => put("timing", e.target.value)} />
