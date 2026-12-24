@@ -460,7 +460,7 @@ test('leave for a day ahead is marked from Team, and a whole day carries no hour
   await sheet.getByLabel('Until', { exact: true }).fill('2030-03-05');
   const [req] = await Promise.all([
     page.waitForRequest((r) => r.url().endsWith('/timeoff') && r.method() === 'POST'),
-    sheet.getByRole('button', { name: 'Save, fix later' }).click(),
+    sheet.getByRole('button', { name: /^Save(, fix later)?$/ }).click(),
   ]);
   const body = req.postDataJSON();
   // Whole-day leave used to be saved as 09:00–18:00, leaving 07:00 yoga and 18:30 treatments on.

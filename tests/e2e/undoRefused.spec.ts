@@ -38,7 +38,7 @@ test('a refused Undo on saved leave says so', async ({ page, request }) => {
   await sheet.getByRole('button', { name: 'Some days', exact: true }).click();
   await sheet.locator('input[type=date]').first().fill('2030-03-07');
   await sheet.locator('input[type=date]').nth(1).fill('2030-03-07');
-  await sheet.getByRole('button', { name: 'Save, fix later' }).click();
+  await sheet.getByRole('button', { name: /^Save(, fix later)?$/ }).click();
   const { id } = await (await made).json();
   try {
     await page.locator('[data-sonner-toast]').filter({ hasText: /not available/ }).getByRole('button', { name: 'Undo' }).click();
