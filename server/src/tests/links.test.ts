@@ -171,6 +171,45 @@ try {
   assert.equal((await put(t2, guest.id)).status, 403, 'only a doctor writes the plan');
   assert.equal((await put(d, patient.id)).status, 404, 'only for a patient in house');
   assert.equal((await call(`/public/link/${t2}/round`)).status, 403, 'only a doctor sees the round');
+  // Everyone in house, reviews due first; one tap per patient, with the doctor's name and time (#1436).
+  const see = (token: string, id: string, body: unknown) => fetch(`${API}/public/link/${token}/round/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const rowOf = async (id: string) => { const l = await (await call(`/public/link/${d}/round`)).json() as { patient_id: string; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null }[]; return { row: l.find((r) => r.patient_id === id), list: l }; };
+  const needs = async () => ((await (await call(`/attention?date=${today}`, undefined, admin)).json()).items as { rule: string; patient_id?: string; what: string; action?: string; by?: string }[]).filter((i) => i.rule === 'round_plan' && i.patient_id === guest.id);
+  const mk = async (name: string, to: number, companion = false) => { const x = await prisma.patient.create({ data: { name: `${name} ${tag}`, gender: 'female' } }); leavers.push(x.id); stays.push((await prisma.patientStay.create({ data: { patient_id: x.id, start_date: iso(-1), end_date: iso(to), duration_days: to + 2, companion } })).id); return x.id; };
+  const [calm, goes, carer] = [await mk('Calm', 8), await mk('Goes', 0), await mk('Carer', 8, true)];
+  const calmReview = await prisma.appointment.create({ data: { patient_id: calm, therapy_id: consult.id, staff_id: doctor.id, scheduled_date: iso(-1), start_time: '09:20', duration_minutes: 20, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual' } });
+  extra.push(calmReview.id);
+  const { row: calmRow, list: all } = await rowOf(calm);
+  assert.deepEqual([calmRow?.due, calmRow?.seen], [false, null], 'a patient with no review due is on the round too');
+  assert.ok(all.findIndex((r) => r.patient_id === guest.id) < all.findIndex((r) => r.patient_id === calm), 'reviews due come first');
+  assert.ok(!all.some((r) => r.patient_id === goes || r.patient_id === carer), 'not one leaving today, nor a companion');
+  const refused = async (label: string) => assert.equal(await prisma.auditLog.count({ where: { action: 'round', entity_id: { in: [patient.id, goes, carer, calm] } } }), 0, label);
+  assert.equal((await see(t2, calm, { seen: true })).status, 403, 'a therapist link records no visit');
+  assert.equal((await see(p, calm, { seen: true })).status, 403, 'nor a patient link');
+  for (const id of [patient.id, goes, carer]) assert.equal((await see(d, id, { seen: true })).status, 404, 'only a patient in house');
+  assert.equal((await see(d, calm, { seen: true, plan: 'x' })).status, 400, 'one or the other');
+  await refused('and nothing was written');
+  const tap = await (await see(d, calm, { seen: true })).json();
+  assert.deepEqual([tap.seen.by, tap.seen.changed, tap.seen.mine], [doctor.name, false, true]);
+  assert.match(tap.seen.at, /^\d\d:\d\d$/, 'the centre\'s time');
+  assert.equal((await see(d, calm, { seen: true })).status, 200, 'a tap sent twice');
+  assert.equal(await prisma.auditLog.count({ where: { action: 'round', entity_id: calm } }), 1, 'is one visit');
+  assert.equal((await see(d, calm, { seen: false })).status, 200);
+  assert.equal((await rowOf(calm)).row?.seen, null, 'Undo takes it back');
+  assert.equal((await see(d, calm, { seen: false })).status, 404, 'nothing left to undo');
+  // A changed plan is one thing for the admin, booked by the admin; Undo puts the plan back.
+  const told = await needs();
+  assert.deepEqual([told.length, told[0]?.by, told[0]?.action, told[0]?.what], [1, doctor.name, 'week', `${doctor.name} changed the plan: “Shirodhara alternate days”`]);
+  const logged = ((await (await call('/log', undefined, admin)).json()).entries as { text: string; who: string }[]).find((e) => e.text === `${doctor.name} changed ${guest.name}'s plan on the round`);
+  assert.equal(logged?.who, 'the doctor', 'the Log says who changed the plan');
+  assert.equal((await see(d, guest.id, { plan: 'Kati Vasti for 5 days' })).status, 200);
+  assert.equal((await see(d, guest.id, { seen: false })).status, 200);
+  assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: guest.id } })).doctor_plan, 'Shirodhara alternate days', 'Undo restores the plan before it');
+  await prisma.patient.update({ where: { id: guest.id }, data: { doctor_plan: 'Changed at the desk' } });
+  assert.equal((await see(d, guest.id, { seen: false })).status, 409, 'never over what the desk wrote since');
+  assert.equal((await needs()).length, 1, 'still waiting for the admin');
+  extra.push((await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } })).id);
+  assert.equal((await needs()).length, 0, 'a treatment booked since clears it');
   // A guest not here yet opens on their first day and is told when it is (#498).
   const later = await prisma.patientStay.create({ data: { patient_id: patient.id, start_date: iso(5), end_date: iso(9), duration_days: 5 } });
   stays.push(later.id);
@@ -219,6 +258,7 @@ try {
   await prisma.appointment.deleteMany({ where: { id: { in: [mineA.id, theirs.id, visit.id, ...extra] } } });
   await prisma.patientStay.deleteMany({ where: { id: { in: stays } } });
   await prisma.auditLog.deleteMany({ where: { admin_id: 'guest', entity_id: patient.id } });
+  await prisma.auditLog.deleteMany({ where: { admin_id: doctor.id } });
   await prisma.patient.deleteMany({ where: { id: { in: [patient.id, guest.id, ...leavers] } } });
   await prisma.staff.deleteMany({ where: { id: { in: [therapist.id, other.id, doctor.id] } } });
   await prisma.therapy.deleteMany({ where: { id: { in: [therapy.id, consult.id] } } });

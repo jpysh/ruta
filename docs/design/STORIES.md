@@ -231,7 +231,7 @@ Format: **Outcome** · **Trigger** · **First view** · **Wow** · **Fix** (the 
 
 **41. s44 Therapist asks for leave (after launch).** Outcome: Leave reaches the rota without a phone call. Trigger: Planning time off. First view: Therapist link. Wow: Request lands with Approve and plan. Fix: 'Ask for leave' on the link.
 
-**42. s45 Doctor's round list and plan (after launch).** Outcome: The doctor sees who to see and writes the plan once. Trigger: Morning round. First view: Doctor link. Wow: Plan turns into bookings with one tap. Fix: #423.
+**42. s45 Doctor's round list and plan (after launch).** Outcome: The doctor sees who to see and writes the plan once. Trigger: Morning round. First view: Doctor link. Wow: Ten unchanged patients in ten taps; a changed plan reaches the admin as one row to book from. Fix: #423, #1436.
 
 **43. s46 Doctor fills the discharge summary (after launch).** Outcome: The summary is the doctor's own words. Trigger: Leaving day. First view: Doctor link. Wow: Fields prefilled from the stay. Fix: None.
 

@@ -308,39 +308,58 @@ linkRouter.get('/:token/discharges/:stayId/pdf', async (req: Request, res: Respo
   res.send(out.pdf);
 });
 
-// The doctor's round (#423): patients in house today whose review is due — a
-// consultation booked today, or none for reviewGap days and none ahead —
-// each with the last note. The plan the doctor writes here is the patient's
-// plan the admin books from (Plan next week shows it as the doctor's plan).
+// The doctor's round (#423, #1436): everyone in house today, reviews due first:
+// a consultation booked today, or none for reviewGap days and none ahead. Each
+// visit is one AuditLog row (action 'round') with the doctor's name and time, so
+// it is kept, backed up and exported like every other change. The plan written
+// here is the patient's plan the admin books from; nothing is booked by itself.
+type RoundEntry = { date: string; staff_id: string; by: string; changed: boolean; plan?: string | null };
+const centreNow = async () => {
+  const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+  const todayISO = centreClock(zone).date;
+  return { zone, todayISO, today: new Date(`${todayISO}T00:00:00.000Z`) };
+};
+/** Who the round may read and write: here today and not leaving today; a companion takes no treatments, so is never on it. */
+const inHouse = (today: Date): Prisma.PatientStayWhereInput => ({ start_date: { lte: today }, end_date: { gt: today }, companion: false, Patient: { archived_at: null } });
+/** Today's visits, newest first; an undone one is not a visit. */
+const visitsOn = async (todayISO: string, patientIds: string[]) =>
+  (await prisma.auditLog.findMany({ where: { action: 'round', entity_type: 'patient', entity_id: { in: patientIds }, timestamp: { gte: new Date(Date.now() - 2 * DAY_MS) } }, orderBy: { timestamp: 'desc' } }))
+    .map((r) => ({ id: r.id, patient_id: r.entity_id, timestamp: r.timestamp, was: (r.old_value as { plan?: string | null } | null)?.plan ?? null, ...(r.new_value as unknown as RoundEntry) }))
+    .filter((r) => r.date === todayISO);
+const seenView = (v: Awaited<ReturnType<typeof visitsOn>>[number] | undefined, zone: string, staffId: string) =>
+  v ? { by: v.by, at: v.timestamp.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }), changed: v.changed, mine: v.staff_id === staffId } : null;
+
 linkRouter.get('/:token/round', async (req: Request, res: Response) => {
-  if (!(await doctorOf(req, res))) return;
-  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
-  const todayISO = centreClock(settings?.timezone || 'Asia/Kolkata').date;
-  const today = new Date(`${todayISO}T00:00:00.000Z`);
-  const stays = await prisma.patientStay.findMany({ where: { start_date: { lte: today }, end_date: { gt: today } }, include: { Patient: true } });
+  const who = await doctorOf(req, res);
+  if (!who) return;
+  const { zone, todayISO, today } = await centreNow();
+  const stays = await prisma.patientStay.findMany({ where: inHouse(today), include: { Patient: true } });
+  const ids = stays.map((s) => s.patient_id);
   const consults = await prisma.appointment.findMany({
-    where: { patient_id: { in: stays.map((s) => s.patient_id) }, ...HAPPENING, Therapy: { is_consultation: true } },
+    where: { patient_id: { in: ids }, ...HAPPENING, Therapy: { is_consultation: true } },
     orderBy: [{ scheduled_date: 'asc' }, { start_time: 'asc' }], include: { Staff: { select: { name: true } } },
   });
-  const round = stays.flatMap((s) => {
+  const visits = await visitsOn(todayISO, ids);
+  const round = stays.map((s) => {
     const mineAll = consults.filter((c) => c.patient_id === s.patient_id);
     const booked = mineAll.find((c) => c.scheduled_date.getTime() === today.getTime());
     const before = mineAll.filter((c) => c.scheduled_date < today);
     const last = before[before.length - 1];
     const ahead = mineAll.some((c) => c.scheduled_date > today);
-    if (!booked && (ahead || (last && today.getTime() - last.scheduled_date.getTime() < reviewGap(s) * DAY_MS))) return [];
     const noted = [...before].reverse().find((c) => c.notes?.trim());
-    return [{
+    return {
       patient_id: s.patient_id, name: s.Patient.name,
       day: Math.round((today.getTime() - s.start_date.getTime()) / DAY_MS) + 1,
       days: Math.round((s.end_date.getTime() - s.start_date.getTime()) / DAY_MS) + 1,
+      due: !booked && !ahead && !(last && today.getTime() - last.scheduled_date.getTime() < reviewGap(s) * DAY_MS),
       booked: booked ? { start_time: booked.start_time, doctor: booked.Staff?.name ?? null } : null,
       last: noted ? { date: noted.scheduled_date.toISOString().slice(0, 10), note: noted.notes } : null,
       plan: s.Patient.doctor_plan,
-    }];
+      seen: seenView(visits.find((v) => v.patient_id === s.patient_id), zone, who.id),
+    };
   });
   // What the doctor needs to decide the week (#530): the last readings, the week's treatments by therapy, the diet.
-  // ponytail: three small queries a patient due today; one query per kind for the whole round if a centre has hundreds in house.
+  // ponytail: one small query a patient in house; one query per kind for the whole round if a centre has hundreds in house.
   const given = await prisma.appointment.findMany({
     where: { patient_id: { in: round.map((r) => r.patient_id) }, scheduled_date: { gte: new Date(today.getTime() - 6 * DAY_MS), lte: today }, status: { notIn: ['cancelled', 'no_show'] }, Therapy: { is_consultation: false } },
     select: { patient_id: true, Therapy: { select: { name: true } } },
@@ -356,16 +375,43 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
       diet: diets.dietFor(patients.get(r.patient_id)!, true).planName || null,
     }] as const;
   })));
-  res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id) })).sort((a, b) => (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
+  const turn = (r: (typeof round)[number]) => (r.due ? 0 : r.booked ? 1 : 2);
+  res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id) })).sort((a, b) => turn(a) - turn(b) || (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
 });
+/** One visit: `seen: true` is "no change", `plan` is the plan as the doctor leaves it, `seen: false` takes back their own last one today. */
 linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) => {
-  if (!(await doctorOf(req, res))) return;
-  const { plan } = z.object({ plan: z.string().trim().max(4000) }).strict().parse(req.body);
-  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
-  const today = new Date(`${centreClock(settings?.timezone || 'Asia/Kolkata').date}T00:00:00.000Z`);
+  const who = await doctorOf(req, res);
+  if (!who) return;
+  const body = z.union([z.object({ plan: z.string().trim().max(4000) }).strict(), z.object({ seen: z.boolean() }).strict()]).parse(req.body);
+  const { zone, todayISO, today } = await centreNow();
   // Only a patient in house: the link is not a way into every record.
-  const stay = await prisma.patientStay.findFirst({ where: { patient_id: String(req.params.patientId), start_date: { lte: today }, end_date: { gte: today } } });
+  const stay = await prisma.patientStay.findFirst({ where: { patient_id: String(req.params.patientId), ...inHouse(today) }, include: { Patient: true } });
   if (!stay) { res.status(404).json({ error: 'Not in house today.' }); return; }
-  const p = await prisma.patient.update({ where: { id: stay.patient_id }, data: { doctor_plan: plan || null } });
-  res.json({ patient_id: p.id, plan: p.doctor_plan });
+  const id = stay.patient_id;
+  const now = stay.Patient.doctor_plan;
+  const visits = await visitsOn(todayISO, [id]);
+  if ('seen' in body && !body.seen) {
+    const last = visits.find((v) => v.staff_id === who.id);
+    if (!last) { res.status(404).json({ error: 'Nothing of yours to undo today.' }); return; }
+    if (last.changed && (last.plan ?? null) !== now) { res.status(409).json({ error: 'The plan was changed again since. Open it and write what you want.' }); return; }
+    // A tap sent twice on a poor signal is one visit, so one Undo takes back both.
+    const back = last.changed ? [last.id] : visits.filter((v) => v.staff_id === who.id && !v.changed).map((v) => v.id);
+    await prisma.$transaction([
+      prisma.auditLog.updateMany({ where: { id: { in: back } }, data: { action: 'round_undone' } }),
+      ...(last.changed ? [prisma.patient.update({ where: { id }, data: { doctor_plan: last.was } })] : []),
+    ]);
+  } else {
+    const plan = 'plan' in body ? body.plan || null : now;
+    const changed = plan !== now;
+    // Seen already today and nothing new to say: the first visit stands.
+    if (changed || !visits.length) {
+      const entry: RoundEntry = { date: todayISO, staff_id: who.id, by: who.name, changed, ...(changed ? { plan } : {}) };
+      await prisma.$transaction([
+        prisma.auditLog.create({ data: { admin_id: who.id, action: 'round', entity_type: 'patient', entity_id: id, ...(changed ? { old_value: { plan: now } } : {}), new_value: entry } }),
+        ...(changed ? [prisma.patient.update({ where: { id }, data: { doctor_plan: plan } })] : []),
+      ]);
+    }
+  }
+  const after = await prisma.patient.findUniqueOrThrow({ where: { id }, select: { doctor_plan: true } });
+  res.json({ patient_id: id, plan: after.doctor_plan, seen: seenView((await visitsOn(todayISO, [id]))[0], zone, who.id) });
 });

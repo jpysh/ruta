@@ -119,8 +119,8 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   const urgent = problems.filter((p) => p.urgent && !dismissed.includes(p.id));
   const notes = problems.filter((p) => p.problem_class === "worth_knowing" && p.kind !== "IDLE_RESIDENT" && !p.urgent && !dismissed.includes(p.id) && !(dayOver && p.kind === "CONSULTED"));
   const patientAll = items.filter((i) => i.section === "Patients" && i.kind === "action");
-  const GROUPED = ["no_diet", "arrival_open"];
-  const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= 3 && !shown.includes(g.rule));
+  const GROUPED = ["no_diet", "arrival_open", "round_plan"];
+  const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= (g.rule === "round_plan" ? 2 : 3) && !shown.includes(g.rule));
   const patientAct = patientAll.filter((i) => !groups.some((g) => g.rule === i.rule));
   const patientRows = Object.values(patientAct.reduce<Record<string, AttentionItem[]>>((by, i) => { (by[i.patient_id ?? i.who] ??= []).push(i); return by; }, {}));
   const teamAct = items.filter((i) => i.section === "Team" && i.kind === "action");
@@ -299,6 +299,9 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
         body: patientRows.length + patientInfo.length + groups.length ? <ListGroup>{groups.map((g) => {
           const n = new Set(g.list.map((i) => i.patient_id)).size;
           const showBtn = <button type="button" className={tb()} onClick={() => setShown([...shown, g.rule])}>Show the {n}</button>;
+          const by = [...new Set(g.list.map((i) => i.by))];
+          // One row says what the round changed (#1436); shown, each opens the week to book from the doctor's words.
+          if (g.rule === "round_plan") return item(g.rule, `${by.length === 1 ? by[0] : "The doctors"} changed ${n} plans`, listed(g.list.map((i) => i.who)), showBtn);
           return g.rule === "no_diet" ? item(g.rule, `No diet plan · ${n} guests`, "One plan for all of them, or show them to choose one by one.", <>
             <select aria-label="Diet plan" className="min-h-11 rounded-xl border bg-card px-2 text-sm" value={plan} onChange={(e) => setPlan(e.target.value)}>
               <option value="">Choose a plan</option>
@@ -308,8 +311,8 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
             {showBtn}
           </>, true) : item(g.rule, `Arrival notes not written · ${n} guests`, null, showBtn);
         })}{patientRows.map((g) => {
-          // Two things for one patient are one row; their card reaches both.
-          const i = g.length > 1 ? { ...g[0], action: "card" as const, move: undefined } : g[0];
+          // Two things for one patient are one row; their card reaches both, unless one tap answers both.
+          const i = g.some((x) => x.action !== g[0].action || x.move) && g.length > 1 ? { ...g[0], action: "card" as const, move: undefined } : g[0];
           return <Row key={i.id} title={i.who} facts={g.map((x) => x.what).join(" · ")} trailing={i.move ? `Move to ${i.move.room_name} ›` : { card: "Open card ›", diet: "Choose diet ›", summary: "Summary ›", followup: "Follow up ›", move: "Open card ›", week: "Plan next week ›" }[i.action ?? "card"]} onClick={() => onItem(i)} />;
         })}{patientInfo.map((i) => <Row key={i.id} title={i.who} facts={i.what} trailing="Open card ›" onClick={() => onItem(i)} />)}</ListGroup> : null,
       }, {
