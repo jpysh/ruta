@@ -40,7 +40,7 @@ const therapies: LibraryTherapy[] = [
   T('Lepam', 'Medicated paste on a painful or swollen joint.', 45, 1, [...table, 'herbal_paste'], ['Kottamchukkadi paste']),
   T('Talapothichil', 'Cooling herbal paste on the head, wrapped in leaves.', 60, 1, [...table, 'herbal_paste'], ['Amalaki paste', 'Buttermilk', 'Banana leaves']),
   T('Thalam', 'Medicated oil and powder on the crown of the head.', 20, 1, [], ['Kachooradi powder', 'Ksheerabala oil']),
-  T('Padabhyanga', 'Foot massage with warm oil.', 40, 1, [], ['Ksheerabala oil']),
+  T('Padabhyanga', 'Foot massage with warm oil.', 40, 1, [], ['Ksheerabala oil'], true),
   T('Marma Massage', 'Gentle pressure on the body\'s marma points with oil.', 75, 1, [...table, 'herbal_oil'], ['Mahanarayana oil'], true),
   { ...T('Snehapana', 'A measured dose of medicated ghee taken in the morning, before a cleanse.', 20, 1, [], ['Tiktaka ghee']), before: true },
   { ...T('Vamana', 'Therapeutic vomiting under supervision, one morning of the course.', 120, 2, ['shower'], ['Madanaphala', 'Milk', 'Rock salt'], true), once: true },
@@ -50,7 +50,7 @@ const therapies: LibraryTherapy[] = [
   T('Uttara Vasti', 'Medicated oil through the urinary or genital tract; by a doctor.', 45, 1, table, ['Medicated oil'], true),
   T('Jalaukavacharana', 'Leech therapy on a local area.', 60, 1, table, ['Leeches', 'Turmeric']),
   T('Agnikarma', 'Heat applied with a metal rod to a painful point.', 45, 1, table, ['Panchadhatu rod', 'Aloe vera']),
-  T('Mukhabhyanga', 'Face and head massage with oil.', 40, 1, table, ['Kumkumadi oil']),
+  T('Mukhabhyanga', 'Face and head massage with oil.', 40, 1, table, ['Kumkumadi oil'], true),
   { ...T('Consultation', 'Pulse, BP and a talk with the doctor; the plan is reviewed.', 20, 1, ['bp_monitor', 'examination_bed'], []), consultation: true },
 ];
 
