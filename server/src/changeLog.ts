@@ -68,8 +68,11 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     const rest = restRows.get(r.id);
     const undone = r.action === 'replan_undone' || r.action === 'stay_plan_undone' || (!!rest && !still.has(rest));
     const batch = r.action === 'replan' || r.action === 'dayfix' || r.action === 'replan_undone';
+    const lighter = batch ? (r.new_value as { lighter?: { patient_id: string; date: string } } | null)?.lighter : undefined;
     let text = '';
-    if (r.action.startsWith('stay_plan')) {
+    if (lighter) {
+      text = `A lighter day for ${name(patients, lighter.patient_id) || inWords('a patient')} on ${day(lighter.date)}: ${plural(((r.old_value || {}) as Batch).writes?.length ?? 0, 'treatment')} taken off`;
+    } else if (r.action.startsWith('stay_plan')) {
       const kept = (r.old_value || {}) as { ids?: string[]; date?: string; to?: string };
       text = `${plural(kept.ids?.length ?? 0, 'treatment')} booked for ${name(patients, r.entity_id) || inWords('a patient')}${kept.date ? `, ${day(kept.date)}${kept.to && kept.to !== kept.date ? ` to ${day(kept.to)}` : ''}` : ''}`;
     } else if (r.action === 'write') {
@@ -108,7 +111,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       : rest ? { undo: rest, how: 'rest' as const } : null;
     return {
       id: r.id, at: r.timestamp.toISOString(),
-      who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : r.action === 'round' ? 'the doctor' : 'you',
+      who: batch && !lighter ? 'the app' : r.admin_id === 'guest' ? 'the guest' : r.action === 'round' ? 'the doctor' : 'you',
       text: `${text}${undone ? ' (undone)' : ''}`,
       undo: null, undone,
       ...can,
@@ -125,7 +128,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
  * A delete keeps the row's name, read before it goes (#435), so the line says what went.
  * ponytail: keeps what was sent, not what it replaced; add before-values per route when Undo needs them.
  */
-const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/patients\/[^/]+\/next-week(\/undo)?$/, /^POST \/(replan|replan\/undo|replan\/tell|day-check\/move-closed|stays\/did-not-arrive|stays\/did-not-arrive\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
+const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/patients\/[^/]+\/(lighter-day|next-week(\/undo)?)$/, /^POST \/(replan|replan\/undo|replan\/tell|day-check\/move-closed|stays\/did-not-arrive|stays\/did-not-arrive\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
 const SECRET = /password|token|secret|signature|logo/i;
 const scrub = (v: unknown) => (Buffer.isBuffer(v) || v == null ? null : JSON.parse(JSON.stringify(v, (k, x) => (SECRET.test(k) ? undefined : typeof x === 'string' && x.length > 500 ? `${x.slice(0, 500)}…` : x))));
 

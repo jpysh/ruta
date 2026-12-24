@@ -20,7 +20,7 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { loadEvents } from './programme.js';
 import { centreClock, centreClosed, coversRequiredEvent, type RequiredEventRow, gives, offOnDay, staffAwayOnDay, stayOn, overlaps, startedBefore, roomEventBusy, staffEventBusy, teamOf, toMinutes, type Clock, type EventRow, type OffRow } from './availability.js';
-import { HAPPENING, findConflict, loadDay, type Action, type Conflict } from './appointmentGuard.js';
+import { HAPPENING, findConflict, loadDay, type Action, type Conflict, type TreatmentLimits } from './appointmentGuard.js';
 import { inWords } from './words.js';
 
 /** Which of the tier 4 choices a move is. */
@@ -111,6 +111,8 @@ export async function planDay(
     excludeStaffIds?: string[];
     /** The centre's clock. Defaults to now; tests pass a fixed one. */
     now?: Clock;
+    /** Off this day altogether: only a later day is an answer (a lighter day). */
+    laterOnly?: boolean;
   } = {},
 ): Promise<ReplanResult> {
   const [absent, settings, staff, therapies, rooms, patients, events, timeOff, stays] = await Promise.all([
@@ -347,6 +349,8 @@ export async function planDay(
         if (stayEnds && other > stayEnds) return null;
         if (closedOn(other)) continue;
         const key = ymd(other);
+        // The doctor ruled treatments out that day: the guard would refuse it.
+        if (!therapy?.is_consultation && (patient?.treatment_limits as TreatmentLimits | null | undefined)?.rest_days?.some((r) => r.date === key)) continue;
         const otherDay = (laterDays[key] ??= await prisma.appointment.findMany({ where: { scheduled_date: other, ...HAPPENING } }));
         const taken = laterTaken.filter((x) => x.date === key);
         // A course is one a day: not onto a day the resident already has this therapy.
@@ -410,7 +414,7 @@ export async function planDay(
       note: 'kept as cancelled, can be undone',
       to: { staff_id: appt.staff_id, co_staff_ids: appt.co_staff_ids, staff_name: '', start_time: appt.start_time, date: ymd(date), room_id: appt.room_id, room_name: roomName(appt.room_id) },
     };
-    const here = sameDay();
+    const here = opts.laterOnly ? null : sameDay();
     // Tier 3 — their own therapist is the one away: the time is kept with
     // someone else, and a later day with their own is offered beside it (#1043).
     const ownAway = Boolean(own && appt.staff_id === own && here && !here.team.includes(own));
@@ -533,7 +537,7 @@ export async function planDay(
 export async function applyPlan(
   moves: { appointment_id: string; staff_id: string | null; co_staff_ids?: string[]; room_id: string | null; start_time: string; date: string; cancel?: boolean; /** Why it was cancelled, kept on the treatment. */ reason?: string }[],
   prisma: PrismaClient,
-  opts: { timeOffId?: string } = {},
+  opts: { timeOffId?: string; /** What the batch was for, kept for the Log. */ about?: Record<string, unknown> } = {},
 ): Promise<{ batch_id: string; applied: number }> {
   const writes: { appointment_id: string; before: Record<string, unknown>; after: Record<string, unknown> }[] = [];
   for (const m of moves) {
@@ -561,7 +565,7 @@ export async function applyPlan(
       entity_type: 'appointment',
       entity_id: writes[0]?.appointment_id || '',
       old_value: { writes, date: moves[0]?.date ?? null, time_off_id: opts.timeOffId ?? null } as unknown as Prisma.InputJsonValue,
-      new_value: { applied: writes.length } as unknown as Prisma.InputJsonValue,
+      new_value: { applied: writes.length, ...opts.about } as unknown as Prisma.InputJsonValue,
     },
   });
   return { batch_id: row.id, applied: writes.length };
@@ -693,6 +697,40 @@ export async function restPatientDay(patientId: string, date: Date, prisma: Pris
   if (!('batch_id' in written)) written = await applyPlan(pins.map((p) => ({ ...p, date: ymd(date), cancel: true })), prisma, { timeOffId: opts.timeOffId });
   const moved = pins.filter((p) => !p.cancel).length;
   return { moved, cancelled: pins.length - moved };
+}
+
+/** A guest's treatments on a day that have not started, each with the later day of the stay it could go to, or null. */
+export async function lighterChoices(patientId: string, date: string, prisma: PrismaClient, only?: string[]) {
+  const on = new Date(`${date}T00:00:00.000Z`);
+  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
+  const cutoff = startedBefore(centreClock(settings?.timezone || 'Asia/Kolkata'), on);
+  const appts = (await prisma.appointment.findMany({ where: { ...HAPPENING, patient_id: patientId, scheduled_date: on, Therapy: { is_consultation: false }, ...(only ? { id: { in: only } } : {}) }, include: { Therapy: { select: { name: true } } }, orderBy: { start_time: 'asc' } }))
+    .filter((a) => a.status !== 'completed' && toMinutes(a.start_time) >= cutoff);
+  if (!appts.length) return [];
+  const plan = await planDay(null, on, prisma, { appointmentIds: appts.map((a) => a.id), laterOnly: true });
+  return Promise.all(appts.map(async (a) => {
+    const to = plan.proposed.flatMap((m) => (m.appointment_id === a.id && offClosedDay(m, on)) || [])[0]?.to;
+    // The planner proposes, the guard decides: a day it would refuse is not offered.
+    const ok = to && !findConflict({ id: a.id, scheduled_date: new Date(to.date), start_time: to.start_time, duration_minutes: a.duration_minutes, staff_id: to.staff_id, co_staff_ids: to.co_staff_ids, room_id: to.room_id, patient_id: a.patient_id, therapy_id: a.therapy_id }, await loadDay(new Date(to.date), prisma));
+    return { appt: a, later: ok ? to : null };
+  }));
+}
+
+/**
+ * A lighter day: the person chose which treatments stay, and the rest come off,
+ * moved to a later day of the stay or cancelled. Unlike a day of no treatments
+ * nothing is closed, so more can still be booked. One batch, one Undo.
+ */
+export async function lightenDay(patientId: string, date: string, off: string[], cancel: boolean, prisma: PrismaClient) {
+  const found = await lighterChoices(patientId, date, prisma, off);
+  // One started, moved or cancelled since the sheet was opened: say so rather than do half.
+  if (!found.length || found.length !== new Set(off).size) return null;
+  const pins = found.map(({ appt: a, later }) => later && !cancel
+    ? { appointment_id: a.id, staff_id: later.staff_id, co_staff_ids: later.co_staff_ids, room_id: later.room_id, start_time: later.start_time, date: later.date }
+    : { appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date, cancel: true, reason: 'lighter day' });
+  const cancelled = pins.filter((p) => 'cancel' in p).length;
+  const { batch_id } = await applyPlan(pins, prisma, { about: { lighter: { patient_id: patientId, date } } });
+  return { batch_id, moved: pins.length - cancelled, cancelled };
 }
 
 /** Put a replan back exactly as it was. */

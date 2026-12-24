@@ -10,4 +10,5 @@
 5. The doctor's notes go on the patient's card, under the doctor section.
 
 **Good to know**
+- A patient unwell for a day: on their card tap **Unwell?**, tick the treatments they keep, then move or cancel the others. Keep none for a day of no treatments. **Undo** puts them back.
 - A patient with no consultation yet shows in **Things to fix or decide**.
