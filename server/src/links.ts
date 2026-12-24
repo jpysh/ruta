@@ -18,6 +18,7 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
 import { planDiet } from './patientDiet.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
+import { checkReading, notDoneYet } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 
 const prisma = new PrismaClient();
@@ -167,6 +168,8 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   // A guest not here yet opens on their first day, and is told when it is, not shown an empty today (#498).
   const next = who.kind === 'patient' ? await prisma.patientStay.findFirst({ where: { patient_id: who.id, end_date: { gte: new Date(`${today}T00:00:00.000Z`) } }, orderBy: { start_date: 'asc' } }) : null;
   const arrives = next && next.start_date.toISOString().slice(0, 10) > today ? next.start_date.toISOString().slice(0, 10) : null;
+  // A stay of one day is a visit: there is no leaving date to tell.
+  const leaves = arrives && next!.end_date > next!.start_date ? next!.end_date.toISOString().slice(0, 10) : null;
   // After closing, today is finished: the link opens on tomorrow as the admin's Day does (#662), unless a guest leaves today.
   const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
   const closed = clock.time >= (settings?.closing_time || '18:00') && !(who.kind === 'patient' && (!next || next.end_date.toISOString().slice(0, 10) <= today));
@@ -197,9 +200,13 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     .map((b) => ({ ...b, s: Math.max(b.s, shift.s), e: Math.min(b.e, shift.e) })).filter((b) => b.s < b.e)
     .map((b) => `Not in ${hm(b.s)}–${hm(b.e)} · ${b.label}`) : [];
   let meals: { meal: string; text: string }[] = [];
+  // What the centre wrote for this guest around a treatment: on their page on a treatment day, as on the diet sheet.
+  let advice: { before: string | null; after: string | null } | null = null;
   let stayToday: { group_name: string | null } | null = null;
   if (who.kind === 'patient') {
     const patient = await prisma.patient.findUnique({ where: { id: who.id }, include: { Stays: { where: { start_date: { lte: day }, end_date: { gte: day } } } } });
+    const [before, after] = [patient?.before_treatment?.trim() || null, patient?.after_treatment?.trim() || null];
+    if (appts.length && (before || after)) advice = { before, after };
     if (patient?.Stays.length) {
       stayToday = patient.Stays[0];
       const diet = (await loadDietsForDay(day, prisma)).dietFor(patient, appts.length > 0);
@@ -236,7 +243,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).
-    date, today, now: clock.time, arrives, off, away, meals, classes,
+    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes,
     feedback: ended ? { given: (ended.feedback as { rating: string; note: string } | null) ?? null, visit: !ended.on_site } : null,
     items: appts.map((a) => {
       const record = (a.record || {}) as Record;
@@ -280,14 +287,26 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
       vitals: z.record(z.string(), z.string().trim().max(40)).optional(),
       room_ready: z.boolean().optional(),
       done: z.boolean().optional(),
+      /** The therapist was asked about an unusual reading and said it is right. */
+      sure: z.boolean().optional(),
       note: text.optional(),
     }).strict().parse(req.body);
     // Only what this therapy asks for: the link is not a free-form store.
     if (body.checklist) record.checklist = { ...record.checklist, ...Object.fromEntries(Object.entries(body.checklist).filter(([k]) => items.includes(k))) };
-    if (body.vitals) record.vitals = { ...record.vitals, ...Object.fromEntries(Object.entries(body.vitals).filter(([k]) => a.Therapy.vitals.includes(k))) };
+    const vitals = Object.entries(body.vitals ?? {}).filter(([k]) => a.Therapy.vitals.includes(k)).map(([k, v]) => [k, checkReading(k, v)] as const);
+    // The phone asks first; a phone still on an older page is stopped here with the same words.
+    const wrong = vitals.map(([, c]) => c.error ?? (body.sure ? undefined : c.ask)).find(Boolean);
+    if (wrong) { res.status(400).json({ error: wrong }); return; }
+    if (vitals.length) record.vitals = { ...record.vitals, ...Object.fromEntries(vitals.map(([k, c]) => [k, c.value])) };
     if (body.room_ready !== undefined) record.room_ready = body.room_ready;
     if (body.done !== undefined) {
       const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+      if (body.done) {
+        const on = a.scheduled_date.toISOString().slice(0, 10);
+        const why = on > centreClock(zone).date ? `This treatment is on ${dayName(on)}. Done can be ticked that day.`
+          : notDoneYet(((a.Therapy.checklist || []) as ChecklistItem[]).map((c) => ({ ...c, done: !!record.checklist?.[c.text] })));
+        if (why) { res.status(409).json({ error: why }); return; }
+      }
       record.done = body.done ? record.done ?? centreClock(zone).time : undefined;
     }
     if (body.note !== undefined) {
@@ -470,17 +489,21 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   // ponytail: one small query a patient in house; one query per kind for the whole round if a centre has hundreds in house.
   const given = await prisma.appointment.findMany({
     where: { patient_id: { in: round.map((r) => r.patient_id) }, scheduled_date: { gte: new Date(today.getTime() - 6 * DAY_MS), lte: today }, status: { notIn: ['cancelled', 'no_show'] }, Therapy: { is_consultation: false } },
-    select: { patient_id: true, Therapy: { select: { name: true } } },
+    select: { patient_id: true, scheduled_date: true, Therapy: { select: { name: true } } },
   });
   const diets = await loadDietsForDay(today, prisma);
   const patients = new Map(stays.map((s) => [s.patient_id, s.Patient]));
   const facts = new Map(await Promise.all(round.map(async (r) => {
     const counts = new Map<string, number>();
     for (const a of given) if (a.patient_id === r.patient_id) counts.set(a.Therapy.name, (counts.get(a.Therapy.name) ?? 0) + 1);
+    // The side of the plan the guest's own page shows: a treatment day eats differently from a rest day.
+    const treated = !!r.booked || given.some((a) => a.patient_id === r.patient_id && a.scheduled_date.getTime() === today.getTime());
+    const diet = diets.dietFor(patients.get(r.patient_id)!, treated);
     return [r.patient_id, {
       readings: (await lastReadings(r.patient_id, today, prisma)).map((x) => `${x.text} on ${dayName(x.date)}`),
       treatments: [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(', '),
-      diet: diets.dietFor(patients.get(r.patient_id)!, true).planName || null,
+      diet: diet.planName || null,
+      meals: mealOrder.filter((m) => diet.meals[m]).map((m) => `${mealLabel[m]}: ${diet.meals[m]}`),
     }] as const;
   })));
   // A plan the desk booked from a signed prescription since a doctor last saw the patient (#1436): marked until the next visit.

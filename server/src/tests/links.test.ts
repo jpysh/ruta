@@ -88,7 +88,18 @@ try {
   assert.deepEqual(rec.vitals, { bp: '130/85' }, 'only the therapy\'s own vitals are kept');
   assert.equal(rec.room_ready, true);
   // Done (#522): the centre's clock when it was ticked, gone when unticked, never from a patient.
-  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true })).status, 200);
+  const early = await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true });
+  assert.deepEqual([early.status, (await early.json()).error], [409, 'This treatment is on Wed 13 Mar. Done can be ticked that day.'], 'not for a day still to come');
+  await prisma.appointment.update({ where: { id: mineA.id }, data: { scheduled_date: new Date('2020-03-11') } });
+  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { checklist: { 'Oil warmed': false } })).status, 200);
+  const empty = await call(`/public/link/${t}/appointments/${mineA.id}`, { done: true });
+  assert.deepEqual([empty.status, (await empty.json()).error], [409, 'First tick "Oil warmed".'], 'nor while a required box is empty');
+  assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { checklist: { 'Oil warmed': true }, done: true })).status, 200);
+  // A reading that cannot be is refused, an unusual one only until they say it is right.
+  for (const [bp, sure, want] of [['13080', true, 400], ['900/20', true, 400], ['85/50', undefined, 400], ['85/50', true, 200], ['130 85', undefined, 200]] as const)
+    assert.equal((await call(`/public/link/${t}/appointments/${mineA.id}`, { vitals: { bp }, ...(sure ? { sure } : {}) })).status, want, `BP ${bp}`);
+  assert.equal(((await prisma.appointment.findUnique({ where: { id: mineA.id } }))!.record as Record<string, any>).vitals.bp, '130/85', 'tidied');
+  await prisma.appointment.update({ where: { id: mineA.id }, data: { scheduled_date: new Date(DAY) } });
   const doneAt = ((await prisma.appointment.findUnique({ where: { id: mineA.id } }))!.record as Record<string, any>).done;
   assert.match(doneAt, /^\d\d:\d\d$/, 'done keeps the time');
   assert.equal((await (await call(`/public/link/${t}?date=${DAY}`)).json()).items.find((i: { id: string }) => i.id === mineA.id).done, doneAt, 'and the link reads it back');
@@ -167,7 +178,7 @@ try {
   const row = round.find((r: { patient_id: string }) => r.patient_id === guest.id);
   assert.ok(row, 'a patient with no review in the last week is on the round');
   // What the doctor decides the week from (#530): the last readings, the week's treatments by therapy, the diet.
-  assert.deepEqual(row.facts, { readings: [], treatments: '', diet: null }, 'nothing yet: the fields are there and empty');
+  assert.deepEqual(row.facts, { readings: [], treatments: '', diet: null, meals: [] }, 'nothing yet: the fields are there and empty');
   const weekAgo = await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(-2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual', record: { vitals: { bp: '124/82' } } } });
   extra.push(weekAgo.id);
   const again = (await (await call(`/public/link/${d}/round`)).json()).find((r: { patient_id: string }) => r.patient_id === guest.id);
@@ -310,6 +321,13 @@ try {
   const first = iso(5).toISOString().slice(0, 10);
   const opened = await (await call(`/public/link/${p}`)).json();
   assert.deepEqual([opened.date, opened.arrives], [first, first], 'opens on the first day of the stay they are waiting for');
+  assert.equal(opened.leaves, iso(9).toISOString().slice(0, 10), 'and when they leave');
+  // What the centre wrote around a treatment is on a treatment day, and only then.
+  await prisma.patient.update({ where: { id: patient.id }, data: { before_treatment: 'Nothing heavy for two hours', after_treatment: 'Warm water' } });
+  assert.equal((await (await call(`/public/link/${p}?date=${first}`)).json()).advice, null, 'no treatment that day');
+  const firstVisit = await prisma.appointment.create({ data: { patient_id: patient.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(5), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+  extra.push(firstVisit.id);
+  assert.deepEqual((await (await call(`/public/link/${p}?date=${first}`)).json()).advice, { before: 'Nothing heavy for two hours', after: 'Warm water' });
   assert.equal((await (await call(`/public/link/${p}?date=${today}`)).json()).date, today, 'a day they ask for is still that day');
   assert.equal((await (await call(`/public/link/${t2}`)).json()).arrives, null, 'staff are not told about stays');
   // After closing the link opens on tomorrow (#662); a closing time of 00:00 is always past, whatever the hour of the run.

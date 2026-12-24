@@ -3,12 +3,14 @@
  * opened from a URL with no sign-in. Everything recorded here lands on the
  * treatment as a record for the patient's log; nothing here changes the plan.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
+import { keepDraft, readDraft } from "@/lib/draft";
 import { useCentreName, useMadeWith, useReception } from "@/lib/centreName";
 import { Area, BottomSheet, Btn, Callout, Dropdown, Empty, ErrorLine, Foot, FullPage, ItemRow, LinkBtn, ListGroup, Loading, QuietLink, Row, Seg, Text, TextRow, Tick, dayText, toastUndo } from "@/components/kit";
+import { checkReading, notDoneYet } from "../../server/src/readings";
 import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 
 type Check = { text: string; required: boolean; done: boolean };
@@ -31,7 +33,28 @@ const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weigh
 const ISSUES: [string, string][] = [["room", "Room not usable"], ["co_therapist", "Co-therapist not here"], ["patient_absent", "Patient not here"], ["unwell", "Guest unwell"], ["missing", "Something is missing"], ["permission", "Need permission"], ["note", "A note for the admin"], ["sos", "SOS: need help now"]];
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** A guest's own page: when they leave, told before they arrive, and what the centre wrote for them around a treatment. */
+type GuestDay = Day & { leaves?: string | null; advice?: { before: string | null; after: string | null } | null };
+const longDay = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const shift = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** One reading: saved on leaving the box when it can be, asked about when it is unusual, refused in words when it cannot be. */
+function Reading({ field, value, save }: { field: string; value: string; save: (value: string, sure?: boolean) => void }) {
+  const [typed, setTyped] = useState(value);
+  const [left, setLeft] = useState(false);
+  useEffect(() => { setTyped(value); }, [value]);
+  const c = checkReading(field, typed);
+  const open = left && typed !== value;
+  const leave = () => { setLeft(true); if (!c.error && !c.ask && c.value !== value) { setTyped(c.value); save(c.value); } };
+  return (
+    // The whole row while there is something to read: the words do not fit half a phone.
+    <div className={open && (c.error || c.ask) ? "col-span-full" : ""}>
+      <Text label={VITAL[field] || field} inputMode={field === "bp" ? "text" : "decimal"} value={typed} error={open && c.error ? `Not saved. ${c.error}` : undefined}
+        onChange={(e) => { setTyped(e.target.value); setLeft(false); }} onBlur={leave} />
+      {open && c.ask ? <div role="alert" className="mt-2"><Callout tone="notice" title={c.ask} actions={<Btn inline onClick={() => { setTyped(c.value); save(c.value, true); }}>Yes, save it</Btn>}>Not saved yet. Change it above, or save it as it is.</Callout></div> : null}
+    </div>
+  );
+}
 
 export default function LinkView() {
   const made = useMadeWith();
@@ -41,7 +64,7 @@ export default function LinkView() {
   const [params] = useSearchParams();
   const [date, setDate] = useState<string | null>(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "") ? params.get("date") : null));
   const centreName = useCentreName("");
-  const [day, setDay] = useState<Day | null>(null);
+  const [day, setDay] = useState<GuestDay | null>(null);
   const [unfolded, setUnfolded] = useState<string[]>([]);
   const [gone, setGone] = useState(false);
   const [raise, setRaise] = useState<{ appointment_id?: string } | null>(null);
@@ -54,7 +77,7 @@ export default function LinkView() {
   type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: { by: string; at: string; yesterday: boolean; note: string | null; looked?: boolean } | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
   // null until read; false when it could not be: an unread round must never say nobody is in house.
   const [round, setRound] = useState<RoundRow[] | null | false>(null);
-  const [seeing, setSeeing] = useState<RoundRow | null>(null);
+  const [seeing, setSeeing] = useState<(RoundRow & { facts?: { meals?: string[] } }) | null>(null);
   const [plan, setPlan] = useState("");
   const [newer, setNewer] = useState(false);
   // The choice last put in the plan (#1436): another replaces it, and what the doctor typed beside it stays.
@@ -89,10 +112,21 @@ export default function LinkView() {
   const undoVisit = async (r: RoundRow) => { if (await visit(r, { seen: false })) setSeeing(null); };
   const seen = async (r: RoundRow) => { if (await visit(r, { seen: true })) { setSeeing(null); toastUndo(`${r.name}: seen, no change`, () => undoVisit(r)); } };
   const planChanged = !!seeing && plan.trim() !== (seeing.plan || "").trim();
+  // A half-written plan outlives a closed sheet and a reload, on this phone only, until it is sent.
+  const draftOf = (r: { patient_id: string }) => `${token}:plan:${r.patient_id}`;
+  useEffect(() => {
+    if (seeing) keepDraft(`${token}:plan:${seeing.patient_id}`, planChanged ? { plan, was: seeing.plan, newer } : null);
+  }, [token, seeing, plan, planChanged, newer]);
+  const openReview = (r: RoundRow) => {
+    const d = readDraft<{ plan: string; was: string | null; newer: boolean }>(draftOf(r));
+    // Someone may have written a plan since: said before the doctor saves over it, as when it happens with the sheet open.
+    setSeeing(r); setPlan(d?.plan ?? (r.plan || "")); setNewer(!!d && (d.newer || (d.was || "") !== (r.plan || ""))); setPicked("");
+  };
+  const notSent = (open: () => void) => toast("Not sent yet. What you typed is kept on this phone.", { duration: 8000, action: { label: "Open", onClick: open } });
   const saveVisit = async () => {
     setBusy(true);
     if (!planChanged) await seen(seeing!);
-    else if (await visit(seeing!, { plan, was: seeing!.plan })) { setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
+    else if (await visit(seeing!, { plan, was: seeing!.plan })) { keepDraft(draftOf(seeing!), null); setSeeing(null); toastUndo("Plan saved. The centre books from it.", () => undoVisit(seeing!)); }
     setBusy(false);
   };
   useEffect(() => {
@@ -122,8 +156,10 @@ export default function LinkView() {
   const save = async (item: Item, body: Record<string, unknown>, patch: Partial<Item>) => {
     setDay((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...patch } : x)) });
     const res = await fetch(`${API_BASE}/public/link/${token}/appointments/${item.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res?.ok) { toast.error("Not saved. Check the connection and try again."); load(); }
+    if (!res?.ok) { toast.error((res && [400, 409].includes(res.status) && (await res.json().catch(() => null))?.error) || "Not saved. Check the connection and try again."); load(); }
   };
+  // Why Done was not taken, under the box that was tapped, until the treatment is right.
+  const [stopped, setStopped] = useState<string | null>(null);
   const [mine, setMine] = useState<Details | null>(null);
   // One question on the leaving day (#509).
   const [rating, setRating] = useState("");
@@ -135,6 +171,13 @@ export default function LinkView() {
     if (!res?.ok) { toast.error("Not sent. Check the connection and try again."); return; }
     toast.success("Thank you."); load();
   };
+  // Only what differs from what the centre holds, so an old draft never puts back a detail changed since.
+  const detailsDraft = `${token}:details`;
+  const typeDetail = (next: Details) => {
+    const typed = Object.entries(next).filter(([k, v]) => (v ?? "") !== (day?.details?.[k as keyof Details] ?? ""));
+    setMine(next); keepDraft(detailsDraft, typed.length ? Object.fromEntries(typed) : null);
+  };
+  const openDetails = () => setMine({ ...day!.details!, ...readDraft<Partial<Details>>(detailsDraft) });
   const saveDetails = async () => {
     setBusy(true);
     const body = Object.fromEntries(asked(mine!).map(([k]) => [k, mine![k] ?? ""]));
@@ -145,7 +188,7 @@ export default function LinkView() {
       toast.error(bad ? `Not saved. Check "${bad}" and try again.` : "Not saved. Check the connection and try again.");
       return;
     }
-    toast.success("Thank you. The centre has your details."); setMine(null); load();
+    keepDraft(detailsDraft, null); toast.success("Thank you. The centre has your details."); setMine(null); load();
   };
   const [kind, setKind] = useState("");
   // Only what is true: it shows on a screen, and nobody's phone rings (#1474).
@@ -193,11 +236,21 @@ export default function LinkView() {
       trailing={settled(r) || theirs(r) || sick(r) ? "›" : undefined}
       action={settled(r) || theirs(r) || sick(r) ? undefined : <Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>} />
   );
-  const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(roundRow)}</ListGroup> : null);
+  const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(draftRow)}</ListGroup> : null);
+  // The same row with a plan typed and not sent: it says so, and opens on those words instead of offering "no change".
+  const draftRow = (r: RoundRow) => {
+    const row = roundRow(r);
+    return readDraft(draftOf(r)) ? cloneElement(row, { onClick: () => openReview(r), action: undefined, trailing: "›", facts: <>{row.props.facts}<span className="block font-semibold text-notice">Your plan is not sent yet</span></> }) : row;
+  };
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
-  const label = new Date(`${day.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const label = longDay(day.date);
+  const classList = classes.length ? (
+    <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
+      {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={c.room ?? undefined} />)}
+    </ListGroup>
+  ) : null;
 
   return (
     <FullPage title={day.who.name} note={day.centre}>
@@ -217,7 +270,11 @@ export default function LinkView() {
         ))}
       </div>
 
-      {day.arrives ? <p className="mt-2 text-center text-sm text-muted-foreground">Your stay starts {new Date(`${day.arrives}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}.</p> : null}
+      {/* Before arrival the dates are what a guest opens this for; their details come next, above the classes. */}
+      {day.arrives ? <div className="mt-3"><ListGroup title={day.leaves ? "Your stay" : "Your visit"}>
+        <TextRow label={day.leaves ? "You arrive" : "You come"}>{longDay(day.arrives)}</TextRow>
+        {day.leaves ? <TextRow label="You leave">{longDay(day.leaves)}</TextRow> : null}
+      </ListGroup></div> : null}
 
       {isDoctor && day.date === day.today ? (
         <section className="mt-3" aria-label="Round">
@@ -235,7 +292,7 @@ export default function LinkView() {
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
       <div className="mt-3">
-        {day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
+        {day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
           const over = day.date < day.today || (day.date === day.today && end <= hm((toMin(day.now) + Math.floor((Date.now() - loadedAt.current) / 60000)) % 1440));
           const facts = [staff ? it.patient : null, it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
@@ -257,17 +314,21 @@ export default function LinkView() {
                       set={(on) => save(it, { checklist: { [c.text]: on } }, { checklist: it.checklist!.map((x) => (x.text === c.text ? { ...x, done: on } : x)) })} />
                   ))}
                   {it.vitals?.length ? (
-                    <div className="grid grid-cols-2 gap-x-2">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-x-2">{/* one across in large text, or 85/50 reads as 85/5 */}
                       {it.vitals.map((v) => (
-                        <Text key={v.field} label={VITAL[v.field] || v.field} inputMode={v.field === "bp" ? "text" : "decimal"} defaultValue={v.value}
-                          onBlur={(e) => e.target.value !== v.value && save(it, { vitals: { [v.field]: e.target.value } }, { vitals: it.vitals!.map((x) => (x.field === v.field ? { ...x, value: e.target.value } : x)) })} />
+                        <Reading key={v.field} field={v.field} value={v.value}
+                          save={(value, sure) => save(it, { vitals: { [v.field]: value }, ...(sure ? { sure } : {}) }, { vitals: it.vitals!.map((x) => (x.field === v.field ? { ...x, value } : x)) })} />
                       ))}
                     </div>
                   ) : null}
                   {day.who.kind === "doctor" ? (
                     <Area label="Consultation note (optional)" defaultValue={it.note || ""} onBlur={(e) => e.target.value !== (it.note || "") && save(it, { note: e.target.value }, { note: e.target.value })} />
                   ) : null}
-                  <Tick label="Done" on={!!it.done} set={(on) => save(it, { done: on }, { done: on ? "now" : null })} />
+                  {/* Tomorrow's treatments look like today's, so the box is not there to tick by habit. */}
+                  {day.date > day.today && !it.done ? <p className="py-2 text-sm text-muted-foreground">Done can be ticked on {dayText(day.date)}.</p> : <>
+                    <Tick label="Done" on={!!it.done} set={(on) => { const why = on ? notDoneYet(it.checklist ?? []) : null; setStopped(why ? it.id : null); /* The boxes go with it: a tick sent a moment ago may land after this one. */ if (!why) save(it, { done: on, ...(on && it.checklist?.length ? { checklist: Object.fromEntries(it.checklist.map((c) => [c.text, c.done])) } : {}) }, { done: on ? "now" : null }); }} />
+                    {stopped === it.id && notDoneYet(it.checklist ?? []) ? <p role="alert" className="text-sm font-semibold text-destructive">Not done yet. {notDoneYet(it.checklist ?? [])}</p> : null}
+                  </>}
                   <Tick label="Room ready" on={!!it.room_ready} set={(on) => save(it, { room_ready: on }, { room_ready: on })} />
                   <Btn kind="secondary" onClick={() => setRaise({ appointment_id: it.id })}>Raise an issue</Btn>
                   {said(it.id)}
@@ -283,15 +344,18 @@ export default function LinkView() {
           );
         })}</ListGroup>}
       </div>
-      {classes.length ? (
-        <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
-          {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={c.room ?? undefined} />)}
+      {day.advice ? (
+        <ListGroup title="From the centre, for you">
+          {day.advice.before ? <TextRow label="Before treatment">{day.advice.before}</TextRow> : null}
+          {day.advice.after ? <TextRow label="After treatment">{day.advice.after}</TextRow> : null}
         </ListGroup>
       ) : null}
+      {day.arrives ? null : classList}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
-        return <div className="mt-3"><ListGroup><Row title="Your details" facts={filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={() => setMine({ ...day.details! })} /></ListGroup></div>;
+        return <div className="mt-3"><ListGroup><Row title="Your details" facts={readDraft(detailsDraft) ? <span className="font-semibold text-notice">Not sent yet. Open and save.</span> : filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={openDetails} /></ListGroup></div>;
       })() : null}
+      {day.arrives ? classList : null}
       {day.feedback ? (
         <ListGroup title={day.feedback.visit ? "How was your visit?" : "How was your stay?"}>
           {day.feedback.given ? <TextRow label="Thank you">The centre has your answer.</TextRow> : (
@@ -303,8 +367,8 @@ export default function LinkView() {
           )}
         </ListGroup>
       ) : null}
-      <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) setMine(null); }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
-        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} value={mine[k] ?? ""} onChange={(e) => setMine({ ...mine, [k]: e.target.value })} />) : null}
+      <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) { setMine(null); if (readDraft(detailsDraft)) notSent(openDetails); } }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
+        {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} value={mine[k] ?? ""} onChange={(e) => typeDetail({ ...mine, [k]: e.target.value })} />) : null}
       </BottomSheet>
       {day.meals?.length ? <ListGroup title="Meals">{day.meals.map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null}
 
@@ -316,7 +380,7 @@ export default function LinkView() {
         </section>
       ) : null}
 
-      <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) setSeeing(null); }} title={seeing ? `Review · ${seeing.name}` : "Review"}
+      <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) { const r = seeing!; setSeeing(null); if (planChanged) notSent(() => openReview(r)); } }} title={seeing ? `Review · ${seeing.name}` : "Review"}
         note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
           {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
@@ -328,6 +392,7 @@ export default function LinkView() {
               <TextRow label="Readings" faint={!seeing.facts.readings.length}>{seeing.facts.readings.length ? seeing.facts.readings.join("  ·  ") : "None recorded yet"}</TextRow>
               <TextRow label="Treatments, last 7 days" faint={!seeing.facts.treatments}>{seeing.facts.treatments || "None yet"}</TextRow>
               <TextRow label="Diet" faint={!seeing.facts.diet}>{seeing.facts.diet || "No plan chosen"}</TextRow>
+              <TextRow label="Food today" faint={!seeing.facts.meals?.length}>{seeing.facts.meals?.join("\n") || "The centre's usual food"}</TextRow>
             </ListGroup>
           ) : null}
           {newer ? <div ref={newerNote} className="mt-3" role="alert"><Callout tone="notice" title="Not saved: the plan changed while you were writing">Now: {seeing.plan || "no plan"}<br />Yours is below. Add what you need from the newer plan, then save.</Callout></div> : null}
