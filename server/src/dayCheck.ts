@@ -29,7 +29,7 @@
 import { PrismaClient } from '@prisma/client';
 import { DEFAULT_MAX_PER_DAY, findConflict, loadDay, type Action, type Candidate, type DayContext } from './appointmentGuard.js';
 import { planDay, offClosedDay, type Move, type Pin } from './replan.js';
-import { centreClock, closureOn, coversRequiredEvent, startedBefore, toMinutes, type Clock, type RequiredEventRow } from './availability.js';
+import { centreClock, closureOn, coversRequiredEvent, eventHitsDay, startedBefore, toMinutes, type Clock, type RequiredEventRow } from './availability.js';
 
 export type Fix = {
   label: string;
@@ -364,6 +364,8 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
   const shutToday = closure !== null;
   for (const stay of shutToday ? [] : stays) {
     if (booked.has(stay.patient_id)) continue;
+    // Someone on a group's programme, or named on a class, has something to do that day (#1452).
+    if (events.some((e) => !e.is_optional && eventHitsDay(e, day) && ((e.patients_scope === 'group' && !!stay.group_name && e.group_name === stay.group_name) || (e.patients_scope === 'custom' && e.patient_ids.includes(stay.patient_id))))) continue;
     raw.push({
       id: `IDLE_RESIDENT:${stay.patient_id}`,
       kind: 'IDLE_RESIDENT',

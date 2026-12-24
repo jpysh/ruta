@@ -34,7 +34,7 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
   openPatient: (id: string) => void;
   /** New patient, with these dates and this room already chosen. */
   newPatient: (p: { arriving: string; leaving: string; room: string }) => void;
-  /** Settings → Packages and accommodation, for a centre with no accommodation type yet. */
+  /** Settings → Packages and room prices, for a centre with no accommodation type yet. */
   openSettings: () => void;
   /** The + on the bar adds guest rooms (#559); the shell holds the state because the bar is the shell's. */
   adding: boolean;

@@ -1,6 +1,6 @@
 import { PrismaClient, Appointment, Staff, TherapyRoom } from '@prisma/client';
 import { z } from 'zod';
-import { gives, offOnDay, staffEventBusy, eventBlocking, teamOf, mayTreatOn, centreClosed, centreClock, type EventRow } from './availability.js';
+import { gives, offOnDay, roomEventBusy, staffEventBusy, eventBlocking, teamOf, mayTreatOn, centreClosed, centreClock, type EventRow } from './availability.js';
 import { HAPPENING } from './appointmentGuard.js';
 
 const inputSchema = z.object({
@@ -288,6 +288,8 @@ export async function autoSchedule(raw: unknown, prisma: PrismaClient) {
         staffBusy[s.id].push({ s: b.s, e: b.e });
       }
     }
+
+    for (const r of candidateRooms) for (const b of roomEventBusy(programEvents, r.id, nd)) (roomBusy[r.id] ??= []).push({ s: b.s, e: b.e });
 
     const sameTherapyToday = appointmentsOnDate.some((a) => a.patient_id === input.patient_id && a.therapy_id === input.therapy_id);
     if (sameTherapyToday) {

@@ -77,6 +77,8 @@ if (typeof window !== "undefined") {
     if (isApiCall && res.ok && /\/api\/(timeoff|holidays)/.test(url) && (init.method || "GET").toUpperCase() !== "GET") {
       window.dispatchEvent(new Event("timeoff-changed"));
     }
+    // A list behind the card must not keep the old name or "no diet" after a save (walk of 24 Dec).
+    if (isApiCall && res.ok && method !== "GET" && /\/api\/(patients|diet)/.test(url)) window.dispatchEvent(new Event("patients-changed"));
     return res;
   };
 }

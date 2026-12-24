@@ -119,5 +119,5 @@ export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
   const kept = await tx.therapy.findMany({ where: { is_active: true }, select: { id: true, is_consultation: true } });
   const skills = (doctor: boolean) => kept.filter((t) => t.is_consultation === doctor).map((t) => t.id);
   await tx.staff.createMany({ data: body.team.map((p) => ({ name: p.name, gender: p.gender, role: p.doctor ? 'doctor' : 'therapist', specializations: skills(p.doctor), weekly_schedule: {}, is_active: true })) });
-  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_name: body.centre_name, setup_complete: true, ...(body.opening_time && body.closing_time ? { opening_time: body.opening_time, closing_time: body.closing_time } : {}) } });
+  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_name: body.centre_name, setup_complete: true, ...(body.opening_time && body.closing_time ? { opening_time: body.opening_time, closing_time: body.closing_time, setup_reviewed: ['hours'] } : {}) } });
 }
