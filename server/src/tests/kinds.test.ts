@@ -21,6 +21,8 @@ for (const [id, k] of Object.entries({ ayurveda, naturopathy, spa, fasting })) {
     assert.ok(s.lines.reduce((n, [, x]) => n + x, 0) <= 4 * s.days && s.lines.every(([, x]) => x <= s.days), `${id}: ${s.name} does not fit its days`);
   }
   for (const c of k.classes) assert.ok(c.start < c.end, `${id}: ${c.name}`);
+  // Guests read these on their own page, so they hold no note to the admin.
+  for (const t of k.therapies) assert.ok(!/example/i.test(t.description), `${id}: ${t.name} has a note for the admin`);
 }
 // Its rooms can give everything on its list. (Ayurveda's example leaves some to the admin, as it always has.)
 for (const k of [naturopathy, spa, fasting]) for (const t of k.therapies.filter((t) => !t.consultation)) assert.ok(k.rooms.some((r) => t.amenities.every((a) => r.amenities.includes(a))), `no room for ${t.name}`);

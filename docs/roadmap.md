@@ -8,8 +8,8 @@ finishes a line. Last reviewed 24 Dec 2026.
 ## Now
 | Work | Where |
 |---|---|
-| Everyday faults: ID numbers, letterhead, shorter therapist sheets | line 1 below |
-| Starter packs, naturopathy first | #1453, [decision](design/decisions/2026-12-24-centre-kinds.md) |
+| Classes by day of stay, and a yoga and meditation pack | Programmes, below |
+| Release 0.7.0: spa and fasting packs, the centre's own words, morning check, prescription photo | [releases](https://github.com/jpysh/ruta/releases) |
 
 ## Next, in order
 1. **Small faults seen in walks.** "No ID number" is red from the first minute: flag guests from abroad at once, others the day
