@@ -558,7 +558,7 @@ export async function nextConsultations(fromISO: string, nowMinutes: number | nu
 export type WeekSession = { date: string; start_time: string; duration_minutes: number; staff_id: string; co_staff_ids: string[]; room_id: string };
 type NamedDay = { date: string; why: string };
 type Review = WeekSession & { therapy_id: string; staff_name: string };
-export type WeekLine = { from_therapy_id: string; therapy_id: string; therapy_name: string; start_time: string; staff_name: string; sessions: WeekSession[]; missing: NamedDay[]; skipped: NamedDay[] };
+export type WeekLine = { from_therapy_id: string; therapy_id: string; therapy_name: string; start_time: string; staff_name: string; sessions: WeekSession[]; missing: NamedDay[]; skipped: NamedDay[]; /** Sessions that gave way from a day with no free time, so the sheet can say so before booking (#1441). */ moved: { from: string; to: string }[] };
 export type WeekPlan = {
   from: string; to: string; brief: string | null; lines: WeekLine[];
   /** The first review; `reviews` holds every weekly one of a longer plan (#1428). */
@@ -674,7 +674,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     .filter(([id]) => !opts.only || opts.only.includes(id))
     .map(([id, e]) => {
       const t = therapies.find((x) => x.id === (opts.swaps?.[id] || id))!;
-      return { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: e.last.start_time, staff_name: '', sessions: [], missing: [], skipped: [], _pref: { staff_id: e.last.staff_id, room_id: e.last.room_id }, _dates: [...e.dates].filter((d) => d >= first && d <= to) };
+      return { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: e.last.start_time, staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: e.last.staff_id, room_id: e.last.room_id }, _dates: [...e.dates].filter((d) => d >= first && d <= to) };
     });
   // A therapy ticked that this week never had (a patient's first days, #611): every open day, from the centre's opening time, or as many in a row as its count (#984). Closed and rest days only shift a block.
   const all = [...days.keys()];
@@ -685,7 +685,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const prep = Math.max(0, ...starting.filter((x) => x.t.before_purification).map((x) => x.n));
   const load = open.map(() => 0);
   for (const { id, t, n } of starting) {
-    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
+    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
     else if (t.once_per_course) l._dates = open.length ? [open[Math.min(prep, open.length - 1)]] : [];
@@ -750,7 +750,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     const others = open.filter((d) => mine(d).length <= 2 && !mine(d).some((a) => a.therapy_id === l.therapy_id)).sort((a, b) => mine(a).length - mine(b).length || apart(a, m.date) - apart(b, m.date));
     for (const d of others) {
       const a = place(d, l.therapy_id, l.start_time, l._pref);
-      if (a) { l.sessions.push(sessionOn(d, a)); l.sessions.sort((x, y) => x.date.localeCompare(y.date)); return false; }
+      if (a) { l.sessions.push(sessionOn(d, a)); l.sessions.sort((x, y) => x.date.localeCompare(y.date)); l.moved.push({ from: m.date, to: d }); return false; }
     }
     return true;
   });
