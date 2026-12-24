@@ -25,7 +25,7 @@ const MAX_LOGO_BYTES = 500 * 1024;
 
 type Letterhead = { seal_logo: string; name_local: string; registration_line: string; accreditation_line: string; phones: string; email: string; website: string; footer_line: string; discharge_format: string };
 type Settings = {
-  centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
+  centre_name: string; centre_kind?: string; own_treatments?: boolean; doctor_sees_guests?: boolean; morning_check?: boolean; address: string | null; currency?: string; timezone: string; opening_time: string; closing_time: string; slot_minutes: number; working_days: string[];
   logo: string | null; demo_data: boolean; support_whatsapp: string | null; patient_support_whatsapp: string | null; setup_complete: boolean;
   enforce_gender_match: boolean; max_treatments_per_day?: number; letterhead: Letterhead | null; plan: string | null; show_footer: boolean; setup_reviewed: string[];
 };
@@ -130,7 +130,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       const res = await fetch(`${API_BASE}/settings`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
+          centre_name: settings.centre_name, centre_kind: settings.centre_kind, own_treatments: settings.own_treatments, doctor_sees_guests: settings.doctor_sees_guests, morning_check: settings.morning_check, address: settings.address, currency: settings.currency || "Rs", timezone: settings.timezone, opening_time: settings.opening_time, closing_time: settings.closing_time,
           slot_minutes: settings.slot_minutes, working_days: settings.working_days, logo: settings.logo,
           support_whatsapp: settings.support_whatsapp ?? "", patient_support_whatsapp: settings.patient_support_whatsapp ?? "",
           enforce_gender_match: settings.enforce_gender_match !== false, max_treatments_per_day: settings.max_treatments_per_day ?? 4, show_footer: settings.show_footer !== false,
@@ -253,10 +253,11 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
           <Text label="Centre name" id="centre_name" error={why("centre_name")} value={settings.centre_name} onChange={(e) => update("centre_name", e.target.value)} />
           {kinds.length ? <KindPick kinds={kinds} value={settings.centre_kind ?? "ayurveda"} onChange={(k) => {
             const pick = kinds.find((x) => x.id === k)!;
-            update("centre_kind", k); update("own_treatments", pick.own_treatments); update("doctor_sees_guests", pick.doctor_sees_guests);
+            update("centre_kind", k); update("own_treatments", pick.own_treatments); update("doctor_sees_guests", pick.doctor_sees_guests); update("morning_check", pick.morning_check);
           }} note="Chooses the diets, packages, starter courses and therapy library on offer. Your therapies, rooms, bookings and anything you have changed stay." /> : null}
           <Switch label="Guests have their own treatments" note="Off: nobody is listed for having nothing booked." on={settings.own_treatments !== false} set={(v) => update("own_treatments", v)} />
           <Switch label="A doctor sees guests" note="Off: reminders for reviews, diets, arrival notes and discharge summaries start off." on={settings.doctor_sees_guests !== false} set={(v) => update("doctor_sees_guests", v)} />
+          <Switch label="Guests are checked every morning" note="On: a doctor's link, and that of anyone marked in Staff, lists every guest for BP, pulse, weight and how they feel." on={!!settings.morning_check} set={(v) => update("morning_check", v)} />
           <Text label="Currency symbol" id="currency" error={why("currency")} note="Shown before the prices of packages and rooms, for reference. For example Rs, $, €." value={settings.currency ?? "Rs"} onChange={(e) => { update("currency", e.target.value); setCurrency(e.target.value); }} />
           <Area label="Address (optional)" id="address" error={why("address")} rows={2} value={settings.address ?? ""} onChange={(e) => update("address", e.target.value)} />
           <Group label="Logo (optional)" note="PNG or JPG, under 500KB.">

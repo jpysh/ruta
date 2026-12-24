@@ -8,6 +8,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { loadDietsForDay, mealLabel, mealOrder } from './dietResolution.js';
 import { awayLabel, centreClock, startedBefore, toMinutes, NO_TREATMENTS } from './availability.js';
 import { dischargeOf } from './discharge.js';
+import { checksOf, checkText } from './morningCheck.js';
 import { formCDue, isForeign } from './attention.js';
 
 const DAY_MS = 86400000;
@@ -15,11 +16,14 @@ const DAY_MS = 86400000;
 /** What therapists recorded after a treatment, newest three, so the doctor reads them without opening each treatment (#508, #530). */
 export async function lastReadings(patientId: string, day: Date, prisma: PrismaClient) {
   const recorded = await prisma.appointment.findMany({ where: { patient_id: patientId, scheduled_date: { lte: day }, status: { not: 'cancelled' }, NOT: { record: { equals: Prisma.DbNull } } }, orderBy: [{ scheduled_date: 'desc' }, { start_time: 'desc' }], select: { scheduled_date: true, record: true }, take: 30 });
-  return recorded.flatMap((a) => {
+  const checks = (await checksOf([patientId], prisma, { until: day.toISOString().slice(0, 10), take: 3 })).map((c) => ({ date: c.date, text: checkText(c) }));
+  const treated = recorded.flatMap((a) => {
     const v = ((a.record as { vitals?: Record<string, string> } | null)?.vitals) || {};
     const text = Object.entries(v).filter(([, x]) => String(x).trim()).map(([k, x]) => `${k.length <= 3 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1)} ${String(x).trim()}`).join(', ');
     return text ? [{ date: a.scheduled_date.toISOString().slice(0, 10), text }] : [];
   }).slice(0, 3);
+  // The morning check with them, the newest day first (#1453).
+  return [...checks, ...treated].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 }
 
 /** The therapist who has given most of this stay's treatments, offered as their preferred one (#1077); three at least, so one booking is no pattern. */

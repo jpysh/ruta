@@ -25,8 +25,17 @@ const RANGES: Record<string, Range> = {
 };
 const BP = 'Blood pressure is two numbers, like 120/80.';
 
-/** `value` is the reading tidied up ("130 80" is 130/80). An empty one clears the reading. A field the centre made up is kept as typed. */
-export function checkReading(field: string, typed: string): Checked {
+/** The morning check (server/src/morningCheck.ts, src/components/MorningCheck.tsx): what is read, and how a guest may say they feel. */
+export const CHECK_FIELDS = ['bp', 'pulse', 'weight'] as const;
+export type CheckField = (typeof CHECK_FIELDS)[number];
+export const FEELINGS = { well: 'Well', so_so: 'So-so', unwell: 'Unwell' } as const;
+export type Feeling = keyof typeof FEELINGS;
+
+/**
+ * `morning` also asks at the two limits where the medical guideline on fasting stops a fast and that are stricter than
+ * NEWS2 here: pulse under 45 and lower pressure under 40 (https://karger.com/fok/article/20/6/434/353210).
+ * `value` is the reading tidied up ("130 80" is 130/80). An empty one clears the reading. A field the centre made up is kept as typed. */
+export function checkReading(field: string, typed: string, morning = false): Checked {
   const value = typed.trim();
   if (!value) return { value };
   if (field === 'bp') {
@@ -35,7 +44,7 @@ export function checkReading(field: string, typed: string): Checked {
     const [top, bottom] = [Number(m[1]), Number(m[2])];
     if (top > 375 || bottom < 1 || bottom >= top) return { value, error: top > 375 || bottom < 1 ? `${value} is not possible. ${BP}` : 'The first number must be the higher one, like 120/80.' };
     const tidy = `${top}/${bottom}`;
-    return { value: tidy, ...(top <= 90 || top >= 220 || bottom >= 120 ? { ask: `${tidy} is unusual. Is this right?` } : {}) };
+    return { value: tidy, ...(top <= 90 || top >= 220 || bottom >= 120 || (morning && bottom < 40) ? { ask: `${tidy} is unusual. Is this right?` } : {}) };
   }
   const r = Object.prototype.hasOwnProperty.call(RANGES, field) ? RANGES[field] : undefined;
   if (!r) return { value };
@@ -45,7 +54,7 @@ export function checkReading(field: string, typed: string): Checked {
   // India reads a thermometer in Fahrenheit as often as in Celsius; the two ranges never meet.
   const v = field === 'temp' && n > 50 ? (n - 32) / 1.8 : n;
   if (v < r.low || v > r.high) return { value, error: `${value} is not possible. ${r.says}` };
-  const odd = (r.askLow !== undefined && v <= r.askLow) || (r.askHigh !== undefined && v >= r.askHigh - 0.001);
+  const odd = (r.askLow !== undefined && v <= r.askLow) || (morning && field === 'pulse' && v < 45) || (r.askHigh !== undefined && v >= r.askHigh - 0.001);
   return { value: tidy, ...(odd ? { ask: `${tidy} is unusual. Is this right?` } : {}) };
 }
 

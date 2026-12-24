@@ -70,6 +70,7 @@ const settingsSchema = z.object({
   centre_kind: z.enum(KIND_IDS).optional(),
   own_treatments: z.boolean().optional(),
   doctor_sees_guests: z.boolean().optional(),
+  morning_check: z.boolean().optional(),
   enforce_gender_match: z.boolean().optional(),
   max_treatments_per_day: z.number().int().min(1).max(12).optional(),
   show_footer: z.boolean().optional(),

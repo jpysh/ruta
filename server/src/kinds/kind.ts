@@ -18,8 +18,8 @@ export type Starter = { name: string; days: number; diet?: string; lines: [strin
 /** Weekly, every day unless `days` names them. An optional one may be missed for a treatment. */
 export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
 
-/** Guests have their own treatments; a doctor sees guests. */
-export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean };
+/** Guests have their own treatments; a doctor sees guests; someone checks every guest each morning. */
+export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean; morning_check: boolean };
 
 export type Kind = {
   /** As the admin picks it. */
