@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BottomSheet, saveError, deleteAll, Btn, Callout, ChangeLine, Consequence, EntryRow, Area, Empty, Group, LineDate, LineSelect, ListGroup, Loading, Picker, Row, SearchField, SheetFoot, Seg, Tag, TwoFoot, WhoPicker, dayText, say, undoBatch, refusalHelp, HelpLink } from "@/components/kit";
+import { fixAction } from "@/lib/attention";
 import type { Fixed } from "@/components/NewDay";
 import { API_BASE } from "@/lib/apiBase";
 import { StaySheet, type StayTarget } from "@/components/CardSheets";
@@ -200,7 +201,7 @@ export function TreatmentCard({ appt, onClose, isToday, isFuture, nowMinutes, tz
         {problem && !locked && !noShow ? (
           <div className="mb-2">
             <Callout tone={problem.blocking ? "alert" : "plain"} title={problem.short}
-              actions={problem.fixes.map((f, i) => <Btn key={f.label} kind={i === 0 ? "quiet" : "secondary"} inline disabled={busy} onClick={() => fixIt(f)}>{f.label}</Btn>)}>{problem.what}</Callout>
+              actions={problem.fixes.map((f, i) => <Btn key={f.label} kind={i === 0 ? "quiet" : "secondary"} inline disabled={busy} onClick={() => fixIt(f)}>{fixAction({ label: f.label, cancel: !!f.move.cancel })}</Btn>)}>{problem.what}</Callout>
           </div>
         ) : null}
         <div>

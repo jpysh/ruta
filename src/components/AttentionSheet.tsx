@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { InboxSheet, saveError, dayText, ItemRow, ListGroup, Row, Btn, undoBatch, toastUndo } from "@/components/kit";
 import type { Fixed } from "@/components/NewDay";
-import type { AttentionItem } from "@/lib/attention";
+import { fixAction, type AttentionItem } from "@/lib/attention";
 
 export type Fix = {
   label: string;
@@ -211,14 +211,14 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
     if (p.choices.length > 1) {
       return item(p.id, title, facts(p.no_fix_reason), <>
         {p.choices.map((c, i) => (
-          <button key={c.choice || i} type="button" data-main={i === 0 || undefined} className={`${tb(i === 0)} text-right`} disabled={busy !== null} onClick={() => apply(p, c)}>{c.label}</button>
+          <button key={c.choice || i} type="button" data-main={i === 0 || undefined} className={`${tb(i === 0)} text-right`} disabled={busy !== null} onClick={() => apply(p, c)}>{fixAction(c)}</button>
         ))}
         {see}
       </>, true);
     }
     if (p.fix) {
       return item(p.id, title, facts(p.fix.cost_note), <>
-        <button type="button" data-main className={`${tb(true)}`} disabled={busy !== null} onClick={() => apply(p, p.fix!)}>→ {p.fix.label}</button>
+        <button type="button" data-main className={`${tb(true)}`} disabled={busy !== null} onClick={() => apply(p, p.fix!)}>{fixAction(p.fix)}</button>
         {see}
       </>);
     }
