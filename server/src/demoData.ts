@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
+import { EXAMPLE, starterHouses } from './catalogueSeed.js';
 
 /** The example centre's own address and logo: seeded, and taken off again when the centre becomes real (#1412). */
 export const EXAMPLE_ADDRESS = 'Near the golf course, Ranikhet, Uttarakhand';
@@ -57,7 +58,18 @@ export async function wipeDemo(tx: Prisma.TransactionClient, keep: Keep[] = []) 
   return { appointments: appointments.count, patients: patients.count, staff: staff.count, rooms: rooms.count, therapies: therapies.count };
 }
 
-export type Mine = { centre_name: string; team: { name: string; gender: 'male' | 'female'; doctor: boolean }[]; rooms: { id: string; name: string }[]; consult_room: string; therapy_ids: string[]; new_therapies?: string[] };
+/**
+ * The example's houses carry its own names; a real centre starts from plain ones (#1418). Only a type
+ * nobody has touched is renamed. Never part of wipeDemo: the demo's reset seeds the houses again by name.
+ */
+export async function plainAccommodation(tx: Prisma.TransactionClient) {
+  for (const [name, price_per_day, plain] of starterHouses) {
+    if (await tx.accommodationType.findUnique({ where: { name: plain } })) continue;
+    await tx.accommodationType.updateMany({ where: { name, price_per_day, notes: EXAMPLE }, data: { name: plain } });
+  }
+}
+
+export type Mine = { centre_name: string; team: { name: string; gender: 'male' | 'female'; doctor: boolean }[]; rooms: { id: string; name: string }[]; consult_room: string; therapy_ids: string[]; new_therapies?: string[]; opening_time?: string; closing_time?: string };
 
 /**
  * Make it mine (#729): the example's residents, bookings and team go; the
@@ -66,6 +78,9 @@ export type Mine = { centre_name: string; team: { name: string; gender: 'male' |
  */
 export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
   await wipeDemo(tx, ['therapies', 'rooms']);
+  await plainAccommodation(tx);
+  // The example's 09:00 to 20:00 on each room would refuse a centre that opens earlier (#1418): empty follows the centre's hours.
+  await tx.therapyRoom.updateMany({ data: { weekly_schedule: {} } });
   await tx.therapyRoom.updateMany({ where: { id: { notIn: body.rooms.map((r) => r.id) } }, data: { is_active: false } });
   for (const r of body.rooms) await tx.therapyRoom.update({ where: { id: r.id }, data: { name: r.name, is_active: true } });
   // A doctor sees residents in an OPD room, never a treatment room (#1147): the example's first
@@ -75,7 +90,7 @@ export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
     const fits = (await tx.therapyRoom.findMany({ orderBy: { name: 'asc' } })).filter((r) => consult.required_amenities.every((a) => r.amenities.includes(a)) && !body.rooms.some((k) => k.id === r.id));
     const opd = fits[0]
       ? await tx.therapyRoom.update({ where: { id: fits[0].id }, data: { name: body.consult_room, is_active: true } })
-      : await tx.therapyRoom.create({ data: { name: body.consult_room, amenities: consult.required_amenities, is_active: true, weekly_schedule: (await tx.therapyRoom.findUniqueOrThrow({ where: { id: body.rooms[0].id } })).weekly_schedule as Prisma.InputJsonValue } });
+      : await tx.therapyRoom.create({ data: { name: body.consult_room, amenities: consult.required_amenities, is_active: true, weekly_schedule: {} } });
     await tx.therapyRoom.updateMany({ where: { id: { in: fits.map((r) => r.id).filter((id) => id !== opd.id) } }, data: { is_active: false } });
   }
   // A consultation is how every new resident starts, so it is never switched off.
@@ -85,5 +100,5 @@ export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
   const kept = await tx.therapy.findMany({ where: { is_active: true }, select: { id: true, is_consultation: true } });
   const skills = (doctor: boolean) => kept.filter((t) => t.is_consultation === doctor).map((t) => t.id);
   await tx.staff.createMany({ data: body.team.map((p) => ({ name: p.name, gender: p.gender, role: p.doctor ? 'doctor' : 'therapist', specializations: skills(p.doctor), weekly_schedule: {}, is_active: true })) });
-  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_name: body.centre_name, setup_complete: true } });
+  await tx.settings.update({ where: { id: 'singleton' }, data: { centre_name: body.centre_name, setup_complete: true, ...(body.opening_time && body.closing_time ? { opening_time: body.opening_time, closing_time: body.closing_time } : {}) } });
 }

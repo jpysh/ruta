@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { firstRefusal } from './plainErrors.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from './server.js';
-import { wipeDemo, makeItMine, KEEPABLE, type Keep } from './demoData.js';
+import { wipeDemo, makeItMine, plainAccommodation, KEEPABLE, type Keep } from './demoData.js';
 import { letterheadSchema } from './discharge.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -157,7 +157,9 @@ const clearDemoData = (keep: Keep[] = []) => prisma.$transaction((tx) => wipeDem
 // `keep` names what stays (#108); "templates" is the wizard's therapies and rooms.
 settingsRouter.post('/clear-demo-data', requireAdmin, async (req: Request, res: Response) => {
   const { keep } = z.object({ keep: z.union([z.literal('templates'), z.array(z.enum(KEEPABLE))]).optional() }).parse(req.body ?? {});
-  res.json({ ok: true, deleted: await clearDemoData(keep === 'templates' ? ['therapies', 'rooms'] : keep) });
+  const deleted = await clearDemoData(keep === 'templates' ? ['therapies', 'rooms'] : keep);
+  await plainAccommodation(prisma);
+  res.json({ ok: true, deleted });
 });
 
 /**
@@ -173,7 +175,10 @@ settingsRouter.post('/make-it-mine', requireAdmin, async (req: Request, res: Res
     consult_room: name.default('OPD'),
     therapy_ids: z.array(z.string().uuid()).max(200),
     new_therapies: z.array(name).max(100).default([]),
-  }).refine((b) => b.therapy_ids.length + b.new_therapies.length > 0, 'Keep at least one therapy.').parse(req.body);
+    opening_time: timeString.optional(),
+    closing_time: timeString.optional(),
+  }).refine((b) => b.therapy_ids.length + b.new_therapies.length > 0, 'Keep at least one therapy.')
+    .refine((b) => !b.opening_time === !b.closing_time && (!b.opening_time || toMinutes(b.closing_time!) > toMinutes(b.opening_time)), 'Closing time must be after opening time').parse(req.body);
   await prisma.$transaction((tx) => makeItMine(tx, body), { timeout: 120000 });
   res.json({ ok: true });
 });
@@ -234,7 +239,8 @@ async function backupFiles() {
 const backupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 60 });
 settingsRouter.get('/backups', backupLimiter, requireAdmin, async (_req: Request, res: Response) => {
   const files = await backupFiles();
-  res.json({ count: files.length, latest: files[0] ?? null });
+  // The first is made ten minutes after the start; twenty leaves it time to finish on a slow computer (#1418).
+  res.json({ count: files.length, latest: files[0] ?? null, due: !files.length && process.uptime() < 20 * 60 });
 });
 settingsRouter.get('/backups/latest', backupLimiter, requireAdmin, async (_req: Request, res: Response) => {
   const [latest] = await backupFiles();

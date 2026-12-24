@@ -133,8 +133,11 @@ export function useTimeOffScreen({ tell, timeOffs, setTimeOffs, staff, staffName
 
   // The consequence line, said before the tap for every kind.
   const [impact, setImpact] = useState<string | null>(null);
+  // Nothing booked then, so there is nothing to fix and the form only saves (#1418).
+  const [nothing, setNothing] = useState(false);
   useEffect(() => {
     setImpact(null);
+    setNothing(false);
     if (!form || !form.ids.length) return;
     const s = stored(form);
     const when = form.mode === 'now' ? 'today' : s.date === s.endDate ? 'that day' : 'those days';
@@ -149,6 +152,7 @@ export function useTimeOffScreen({ tell, timeOffs, setTimeOffs, staff, staffName
       const hours = s.start ? `&after=${s.start}&before=${s.end}` : '';
       fetchJsonWithTimeout<{ treatments: number }>(`${API_BASE}/timeoff/impact?type=${entityKey(form.kind)}&ids=${form.ids.join(',')}&from=${s.date}&to=${s.endDate}${hours}`).then((r) => {
         if (stale || typeof r?.treatments !== 'number') return;
+        setNothing(!r.treatments);
         const [noun, need] = NEEDS[form.kind]!;
         const away = form.kind === 'Patient' ? ' Meals are marked "Away" on the kitchen sheet.' : '';
         setImpact((r.treatments ? `${plural(r.treatments, noun)} ${when} will need ${need}.` : `Nothing is booked ${when === 'today' ? 'for the rest of today' : when}.`) + away);
@@ -193,7 +197,7 @@ export function useTimeOffScreen({ tell, timeOffs, setTimeOffs, staff, staffName
       return true;
     };
     const text = `${names} not available ${when}`;
-    if (!fixNow) { toast(`${text}${f.kind === 'GuestRoom' ? '' : '. Anything it affects waits under "need you".'}`, { action: { label: 'Undo', onClick: () => { void undoLeave(); } } }); return; }
+    if (!fixNow) { toast(`${text}${f.kind === 'GuestRoom' ? '' : nothing ? '. Nothing needed moving.' : '. Anything it affects waits under "need you".'}`, { action: { label: 'Undo', onClick: () => { void undoLeave(); } } }); return; }
     void planRange(s.date, s.endDate, { text, undo: undoLeave });
   };
 
@@ -338,7 +342,7 @@ export function useTimeOffScreen({ tell, timeOffs, setTimeOffs, staff, staffName
       <BottomSheet open={!!f} onOpenChange={(o) => { if (!o) setForm(null); }} title={f ? `${names}: not available` : ''} note={f ? (f.editing ? kindOf(f.editing) : f.ids.length === 1 ? kindOf({ type: f.kind, entity: f.ids[0] }) : `${f.ids.length} ${ONE[f.kind][1]}`) : undefined}
         foot={!f ? null : f.editing
           ? <Foot label="Save" save={saveEdit} remove={() => { const h = f.editing!; setForm(null); void remove(h); }} removeLabel="Delete this entry" />
-          : f.kind === 'GuestRoom' ? <Foot label="Save" save={() => save(false)} />
+          : f.kind === 'GuestRoom' || nothing ? <Foot label="Save" save={() => save(false)} />
           : <TwoFoot main={fixLabel} onMain={() => save(true)} alt="Save, fix later" onAlt={() => save(false)} />}>
         {f ? <>
           {f.kind === 'GuestRoom' ? <SheetNote>Whole nights only: a guest sleeps there.</SheetNote>

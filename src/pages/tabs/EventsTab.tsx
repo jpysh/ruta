@@ -102,7 +102,7 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
 
   const tab = (
     <div>
-      <PageHead title="Events" note={plural(events.length, "event")} />
+      <PageHead title="Classes and events" note={plural(events.length, "event")} />
       {rows.length === 0 ? <Empty text={ql ? "No event matches." : "No classes or events yet. Tap + to add one."} /> : (
         <ListGroup>
           {rows.map((ev) => (

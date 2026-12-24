@@ -29,7 +29,7 @@ for (const zone of ['America/New_York', 'Pacific/Auckland', 'Asia/Kolkata']) {
       await sheet.getByRole('button', { name: 'Some days' }).click();
       await sheet.locator('input[type=date]').first().fill(DAY);
       await sheet.locator('input[type=date]').nth(1).fill(DAY);
-      await sheet.getByRole('button', { name: 'Save, fix later' }).click();
+      await sheet.getByRole('button', { name: /^Save(, fix later)?$/ }).click();
       const res = await made;
       const sent = res.request().postDataJSON() as { start_date: string; end_date: string };
       expect(sent.start_date.slice(0, 10)).toBe(DAY);
