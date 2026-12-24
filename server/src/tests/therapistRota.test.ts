@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { buildRota } from '../pdf/therapistRotaPdf.js';
+import { buildRota, setUpKey } from '../pdf/therapistRotaPdf.js';
+
+// What to set out is said once for each therapy, however often it is booked.
+assert.deepEqual(setUpKey([{ therapy_id: 't2' }, { therapy_id: 't1' }, { therapy_id: 't2' }, { therapy_id: 't3' }], { t1: 'Abhyanga', t2: 'Shirodhara' }, { t1: 'oil', t2: 'stand', t3: '' }), ['Abhyanga: oil', 'Shirodhara: stand']);
 
 // A Wednesday.
 const day = new Date('2026-09-16T00:00:00.000Z');
