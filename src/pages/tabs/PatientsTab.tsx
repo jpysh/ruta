@@ -17,6 +17,7 @@ import { chip, saveError, BirthField, birthOk, properNoun, Area, ChangeLine, Tex
 import { RestDay } from "@/components/RestDay";
 import { AccommodationSheet, DietSheet, DischargeSheet, NextWeekSheet, PackageSheet, StaySheet, takenBy, type CardStay, type GuestRoomNight, type StayTarget } from "@/components/CardSheets";
 import { readPassport } from "@/lib/readPhoto";
+import { PrescriptionSheet, type Paper } from "@/components/Prescription";
 import { marked } from "@/components/SearchScreen";
 import { confirmSheet } from "@/components/ConfirmSheet";
 import type { AttentionItem } from "@/lib/attention";
@@ -63,6 +64,8 @@ type ResidentDay = {
   treatment_limits: Limits | null;
   /** When the passport photo was kept, or null (#510). */
   passport_photo: string | null;
+  /** Pages of the doctor's paper kept for this stay (#1428); only the admin is told. */
+  prescriptions?: number;
   /** When their own photo was kept, or null (#1429). */
   face_photo: string | null;
   /** How the guest said their stay was (#509). */
@@ -271,6 +274,9 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const [checklist, setChecklist] = useState(false);
   const [week, setWeek] = useState(false);
   const [formC, setFormC] = useState(false);
+  const [paper, setPaper] = useState(false);
+  // The plan made from it: the planner shows the photo and fills what could be read.
+  const [planPaper, setPlanPaper] = useState<Paper | null>(null);
   // The passport photo (#510): from the camera or the phone's pictures, shrunk before it leaves.
   const [photoOpen, setPhotoOpen] = useState(false);
   const keepPhoto = async (file: File) => {
@@ -422,6 +428,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             {d.feedback ? <TextRow label="Their stay">{`${({ good: "Very good", fine: "Fine", poor: "Not good" } as Record<string, string>)[d.feedback.rating] ?? d.feedback.rating}${d.feedback.note ? `: “${d.feedback.note}”` : ""}`}</TextRow> : null}
             {d.readings.length ? <TextRow label="Readings">{d.readings.map((r) => `${r.text} · ${dayText(r.date)}`).join("  ·  ")}</TextRow> : null}
             <TextRow label="Plan" faint={!d.doctor_plan} onClick={() => setPlan(d.doctor_plan || '')}>{d.doctor_plan || 'No plan written yet'}</TextRow>
+            {up && d.prescriptions !== undefined ? <ChangeLine label="Prescription" value={d.prescriptions ? `${d.prescriptions} ${d.prescriptions === 1 ? "page" : "pages"} kept` : "Add prescription"} faint={!d.prescriptions} onClick={() => setPaper(true)} /> : null}
             <TextRow label="Not for them" faint={!limitsText(d.treatment_limits)} onClick={() => setLimitsOpen(true)}>{limitsText(d.treatment_limits) || 'Nothing ruled out'}</TextRow>
           </ListGroup>
           {/* Story 4: everything a patient may have is a row with an arrow, filled when it is decided; nothing is forced. Grouped by what the admin does with it: the stay they sell and plan, then the records they keep. */}
@@ -489,6 +496,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
         foot={<div className="grid gap-2"><PhotoChoice primary onPick={(f) => void keepPhoto(f)} />{d?.passport_photo ? <Btn kind="destructive" onClick={dropPhoto}>Remove it</Btn> : null}</div>}>
         {d?.passport_photo ? <PhotoImg id={d.id} kept={d.passport_photo} /> : null}
       </BottomSheet>
+      {d && up ? <PrescriptionSheet open={paper} patient={d} stayId={up.id} onClose={() => setPaper(false)} onChanged={load} onPlan={(x) => { setPaper(false); setPlanPaper(x); setWeek(true); }} /> : null}
       <BottomSheet open={faceOpen && !!d} onOpenChange={setFaceOpen} title={`Photo · ${d?.name.split(' ')[0] ?? ''}`} note="So everyone at the desk greets the right person. It is never printed or on a private link."
         foot={<div className="grid gap-2"><PhotoChoice primary={!d?.face_photo} onPick={(f) => void keepFace(f)} />{d?.face_photo ? <Btn kind="destructive" onClick={dropFace}>Remove it</Btn> : null}</div>}>
         {d?.face_photo ? <Face large id={d.id} name={d.name} kept={d.face_photo} /> : null}
@@ -498,7 +506,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
           {steps?.map(([label, done, fact, open]) => <Row key={label} title={label} facts={done ? fact ?? 'Done' : undefined} flag={done ? undefined : 'Not done yet'} trailing={done ? '✓' : undefined} onClick={() => { setArrival(false); open(); }} />)}
         </ListGroup>
       </BottomSheet>
-      {d && weekFrom ? <NextWeekSheet patient={week ? d : null} review={weekFrom} onClose={() => { setWeek(false); setFromReview(false); }} onBooked={load}
+      {d && weekFrom ? <NextWeekSheet patient={week ? d : null} review={planPaper && d.last_consultation ? today : weekFrom} paper={planPaper} onClose={() => { setWeek(false); setPlanPaper(null); setFromReview(false); }} onBooked={load}
         firstDay={d.week.find((w) => !w.treatments.length && w.date !== d.stay?.end_date)?.date ?? today}
         bookDay={(date) => { setWeek(false); book({ id: d.id, name: d.name, date }); }} /> : null}
       {checklist && d ? <DischargeSheet patient={d} stay={d.stay} onClose={() => setChecklist(false)} print={summary}

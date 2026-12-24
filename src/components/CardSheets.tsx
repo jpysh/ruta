@@ -6,6 +6,8 @@
  * only show the choice and its consequence before the tap.
  */
 import { useEffect, useRef, useState } from "react";
+import { PaperImg, type Paper } from "@/components/Prescription";
+import type { PaperRead } from "@/lib/readPhoto";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
@@ -634,7 +636,7 @@ const movedLine = (moved: { to: string }[]) => {
 const namedDays = (list: NamedDay[]) => [...new Set(list.map((x) => x.why))].map((why) => `${list.filter((x) => x.why === why).map((x) => dayText(x.date)).join(", ")}: ${/^(The|A|No|Not|Given|Away)\b/.test(why) ? why[0].toLowerCase() + why.slice(1) : why}`);
 
 /** This week, a week on, or with a length up to the whole stay (#1428): each line ticked and swappable, the next review ticked; Book all books everything or nothing (the server decides the times). */
-export function NextWeekSheet({ patient, review: asked, onClose, onBooked, firstDay, bookDay }: { patient: Who | null; review: string; onClose: () => void; onBooked: () => void; firstDay: string; bookDay: (date: string) => void }) {
+export function NextWeekSheet({ paper = null, patient, review: asked, onClose, onBooked, firstDay, bookDay }: { /** The prescription this plan is made from (#1428). */ paper?: Paper | null; patient: Who | null; review: string; onClose: () => void; onBooked: () => void; firstDay: string; bookDay: (date: string) => void }) {
   const [plan, setPlan] = useState<WeekPlan | null>(null);
   const [therapies, setTherapies] = useState<{ id: string; name: string; once_per_course?: boolean }[]>([]);
   const [off, setOff] = useState<Record<string, boolean>>({});
@@ -669,7 +671,18 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
     fetchJsonWithTimeout<Starter[]>(`${API_BASE}/starter-courses`).then((x) => setStarters(Array.isArray(x) ? x : [])).catch(() => setStarters([]));
     fetchJsonWithTimeout<{ id: string; name: string; is_consultation?: boolean; is_active?: boolean; once_per_course?: boolean }[]>(`${API_BASE}/therapies`)
       .then((t) => setTherapies(t.filter((x) => !x.is_consultation && x.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setTherapies([]));
-  }, [patient?.id, asked]);
+    // From a paper it is a plan of its own, never this week again, and nothing the doctor chose before it.
+    if (paper) { setFresh(true); filled.current = true; }
+  }, [patient?.id, asked, paper]);
+  // Undefined while the paper is being read, null when nothing on it could be.
+  const [paperRead, setPaperRead] = useState<PaperRead | null | undefined>(undefined);
+  const onPaper = useRef(true);
+  useEffect(() => {
+    setPaperRead(undefined); onPaper.current = true;
+    let gone = false;
+    void paper?.read.then((r) => { if (!gone) setPaperRead(r); });
+    return () => { gone = true; };
+  }, [paper]);
   // The plan of the chosen length; what is ticked stays while another length is read.
   useEffect(() => {
     if (!patient) return;
@@ -727,7 +740,7 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
     if (!patient || !plan) return;
     setBusy(true);
     const res = await fetch(`${API_BASE}/patients/${patient.id}/next-week`, { method: "POST", headers: json, body: JSON.stringify({
-      date: review, days, review: withReview, fresh, name: starting ? used?.name : undefined, diet_template_id: treatments && diet ? diet : null, prescriber_id: treatments && prescriber ? prescriber : null,
+      date: review, days, review: withReview, fresh, name: (starting && used?.name) || undefined, diet_template_id: treatments && diet ? diet : null, prescriber_id: treatments && prescriber ? prescriber : null,
       leave_out: [...shownGaps, ...reviewGaps, ...(gaps?.missing ?? [])].map((g) => ({ therapy_id: g.therapy_id, date: g.date })),
       lines: starting ? startIds.map((id) => ({ from_therapy_id: id, therapy_id: id, sessions: sessionsOf(id) || undefined })) : ticked.map((l) => ({ from_therapy_id: l.from_therapy_id, therapy_id: swaps[l.from_therapy_id] || l.therapy_id })),
     }) }).catch(() => null);
@@ -750,7 +763,8 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
     return c === (same.find((x) => x.days >= lengthOf(days)) ?? same[same.length - 1]);
   });
   const ruledOut = (id: string) => plan?.not_for.find((n) => n.therapy_id === id);
-  const fill = (c: Starter, d: number) => setCounts(Object.fromEntries(c.lines.map((l) => [l.therapy_id, scaled(l.sessions, c.days, lengthOf(d))])));
+  // A paper's own numbers are never scaled: they are what the doctor wrote, or fewer when fewer days are left.
+  const fill = (c: Starter, d: number) => setCounts(Object.fromEntries(c.lines.map((l) => [l.therapy_id, c.by === "paper" ? l.sessions : scaled(l.sessions, c.days, lengthOf(d))])));
   const applyStarter = (c: Starter) => {
     // A starter longer than the plan lengthens it, as far as the stay goes.
     const d = c.days > lengthOf(days) ? lengthFor(c.days) : days;
@@ -775,6 +789,14 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
     setFresh(plan.lines.length > 0); applyStarter(plan.chosen);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when what the doctor chose first arrives
   }, [plan, therapies]);
+  // Filled once, when the paper has been read; whatever the admin has picked by then stands.
+  useEffect(() => {
+    if (!paper || paperRead === undefined || !onPaper.current || !plan || !therapies.length || reading) return;
+    onPaper.current = false;
+    if (!paperRead?.lines.length || startIds.length) return;
+    applyStarter({ name: "", days: paperRead.days ?? 7, diet_template_id: paperRead.diet_template_id, lines: paperRead.lines, by: "paper" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a paper
+  }, [paper, paperRead, plan, therapies, reading]);
   // Saved for the standard length this plan fills: 13 days left of a fortnight is a fortnight's starter.
   const savedDays = LENGTHS.find((n) => n >= weekDays) ?? 28;
   const updating = starters.some((c) => c.name === naming.trim() && c.days === savedDays);
@@ -803,6 +825,8 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
       foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <>
         {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
         {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
+        {/* What the paper asked for and nobody has booked is said where the tap is. */}
+        {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
         <Foot label={gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"} ok={count > 0 && !reading} busy={busy} save={bookAll} /></> : undefined}>
       {plan === null ? <Loading rows={3} /> : (<>
         {gaps ? (
@@ -817,18 +841,25 @@ export function NextWeekSheet({ patient, review: asked, onClose, onBooked, first
         {plan.starts_why ? <p className={`px-1 pt-2 ${noteText}`}>{plan.starts_why}</p> : null}
         {plan.days_off.length ? <p className={`px-1 pt-2 ${noteText}`}>No treatments on {namedDays(plan.days_off).join(". ")}.</p> : null}
         {plan.brief ? <ListGroup title="Doctor's plan"><TextRow label={long ? "The brief" : "The brief for this week"}>{plan.brief}</TextRow></ListGroup> : null}
-        {used?.by ? (
-          <ListGroup title={`${used.by} chose`}>
-            <Row title={`${used.name}, ${used.days} days`} facts="Filled in below. Check it, then Book all." flag={used.unread ? `Not matched to a therapy or diet: ${used.unread}. Add it by hand.` : undefined} />
-            {starters.length ? <Row title="Another standard plan" trailing="›" onClick={() => setUsed({ ...used, by: undefined })} /> : null}
-            {plan.lines.length ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
+        {paper ? (<>
+          <div className="max-h-[40vh] space-y-2 overflow-y-auto rounded-xl" tabIndex={0} role="group" aria-label="The prescription">{paper.pages.map((id, i) => <PaperImg key={id} patientId={patient!.id} page={id} alt={`Prescription, page ${i + 1}`} />)}</div>
+          <p role="status" className={`px-1 pt-1.5 ${noteText}`}>{paperRead === undefined ? "Reading the paper…" : paperRead?.lines.length ? "Printed lines are filled in below. Medicines and doses are not read." : paperRead?.unread.length ? "Nothing could be filled in for certain. Pick a plan below, or tick the therapies." : "This paper could not be read, as with handwriting. Pick a plan below, or tick the therapies."}</p>
+          {paperRead?.not_theirs ? <p role="alert" className="px-1 pt-1.5 font-semibold text-destructive">The paper names {paperRead.not_theirs}. Is it {first(patient!.name)}'s?</p> : null}
+        </>) : null}
+        {used?.by || paperRead?.unread.length ? (
+          <ListGroup title={paper ? "From the paper" : `${used!.by} chose`}>
+            {used?.by ? <Row title={[used.name, paper ? used.lines.map((l) => `${therapies.find((t) => t.id === l.therapy_id)?.name} ×${l.sessions}`).join(", ") : "", `${used.days} days`].filter(Boolean).join(", ")} facts={paper ? "Check each against the paper, then Book all." : "Filled in below. Check it, then Book all."}
+              flag={[used.unread ? `Not matched to a therapy or diet: ${used.unread}. Add it by hand.` : "", used.lines.some((l) => ruledOut(l.therapy_id)) ? `Without ${used.lines.filter((l) => ruledOut(l.therapy_id)).map((l) => therapies.find((t) => t.id === l.therapy_id)?.name).join(" and ")}: the doctor ruled it out.` : "", paper && used.days > openDays ? `The paper says ${plural(used.days, "day")}; ${openDays} can be booked.` : ""].filter(Boolean).join(" ") || undefined} /> : null}
+            {paperRead?.unread.map((x) => <Row key={x} title={x} flag="Not filled in: add it by hand if it is a treatment" />)}
+            {used?.by && starters.length ? <Row title={paper ? "A standard plan instead" : "Another standard plan"} trailing="›" onClick={() => setUsed({ ...used, by: undefined })} /> : null}
+            {used?.by && !paper && plan.lines.length ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
           </ListGroup>
         ) : null}
         {starting && plan.booked.length ? <p className={`px-1 pt-2 ${noteText}`}>Already booked in these days, and kept: {plan.booked.map((b) => `${b.therapy_name} ×${b.count}`).join(", ")}.</p> : null}
         {!starting && starters.length && therapies.length ? <ListGroup><Row title="Use a standard plan instead" trailing="›" onClick={() => setFresh(true)} /></ListGroup> : null}
         {starting && !used?.by && starters.length && therapies.length ? (
           <ListGroup title="Starters">
-            {plan.lines.length ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
+            {plan.lines.length && !paper ? <Row title="Repeat this week instead" trailing="›" onClick={repeatWeek} /> : null}
             {offered.map((c) => {
               if (c.blocked?.length) return <Row key={c.name} faint title={c.name} facts={c.blocked.join(" · ")} />;
               const d = lengthOf(c.days > lengthOf(days) ? lengthFor(c.days) : days);
