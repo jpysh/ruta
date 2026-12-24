@@ -18,6 +18,7 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
 import { planDiet } from './patientDiet.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
+import { checkReading, notDoneYet } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 
 const prisma = new PrismaClient();
@@ -280,14 +281,26 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
       vitals: z.record(z.string(), z.string().trim().max(40)).optional(),
       room_ready: z.boolean().optional(),
       done: z.boolean().optional(),
+      /** The therapist was asked about an unusual reading and said it is right. */
+      sure: z.boolean().optional(),
       note: text.optional(),
     }).strict().parse(req.body);
     // Only what this therapy asks for: the link is not a free-form store.
     if (body.checklist) record.checklist = { ...record.checklist, ...Object.fromEntries(Object.entries(body.checklist).filter(([k]) => items.includes(k))) };
-    if (body.vitals) record.vitals = { ...record.vitals, ...Object.fromEntries(Object.entries(body.vitals).filter(([k]) => a.Therapy.vitals.includes(k))) };
+    const vitals = Object.entries(body.vitals ?? {}).filter(([k]) => a.Therapy.vitals.includes(k)).map(([k, v]) => [k, checkReading(k, v)] as const);
+    // The phone asks first; a phone still on an older page is stopped here with the same words.
+    const wrong = vitals.map(([, c]) => c.error ?? (body.sure ? undefined : c.ask)).find(Boolean);
+    if (wrong) { res.status(400).json({ error: wrong }); return; }
+    if (vitals.length) record.vitals = { ...record.vitals, ...Object.fromEntries(vitals.map(([k, c]) => [k, c.value])) };
     if (body.room_ready !== undefined) record.room_ready = body.room_ready;
     if (body.done !== undefined) {
       const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+      if (body.done) {
+        const on = a.scheduled_date.toISOString().slice(0, 10);
+        const why = on > centreClock(zone).date ? `This treatment is on ${dayName(on)}. Done can be ticked that day.`
+          : notDoneYet(((a.Therapy.checklist || []) as ChecklistItem[]).map((c) => ({ ...c, done: !!record.checklist?.[c.text] })));
+        if (why) { res.status(409).json({ error: why }); return; }
+      }
       record.done = body.done ? record.done ?? centreClock(zone).time : undefined;
     }
     if (body.note !== undefined) {
