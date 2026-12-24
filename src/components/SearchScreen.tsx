@@ -60,6 +60,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [people, setPeople] = useState<PatientHit[]>([]);
   const [out, setOut] = useState<{ id: string; name: string; kind: string; when: string }[]>([]);
+  const [failed, setFailed] = useState(false);
   const q = query.trim();
 
   useEffect(() => {
@@ -67,9 +68,9 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
     // Typed, not submitted: wait for a pause so each letter is not a request.
     const t = setTimeout(() => {
       fetch(`${API_BASE}/appointments/search?q=${encodeURIComponent(q)}&from=${shift(today, -WINDOW_DAYS)}&to=${shift(today, WINDOW_DAYS)}`)
-        .then((r) => (r.ok ? r.json() : { hits: [] }))
-        .then((d) => { setHits(Array.isArray(d.hits) ? d.hits : []); setPeople(Array.isArray(d.patients) ? d.patients : []); setOut(Array.isArray(d.out) ? d.out : []); })
-        .catch(() => setHits([]));
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d) => { setFailed(false); setHits(Array.isArray(d.hits) ? d.hits : []); setPeople(Array.isArray(d.patients) ? d.patients : []); setOut(Array.isArray(d.out) ? d.out : []); })
+        .catch(() => { setFailed(true); setHits([]); setPeople([]); setOut([]); });
     }, 250);
     return () => clearTimeout(t);
   }, [q, today]);
@@ -115,6 +116,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
       ) : null}
       <div className="pt-3"><Seg<Scope> options={[["upcoming", "Upcoming"], ["past", "Past"], ["all", "All"]]} value={scope} onChange={setScope} /></div>
       {hits === null ? <Loading rows={3} />
+        : failed ? <Empty text="Search needs a connection. Try again when the signal is back." />
         : shown.length === 0 ? <Empty text={`No ${scope === "all" ? "" : `${scope} `}treatments match “${q}”.${all.length ? " Try All." : ""}`} />
         : days.map(([iso, list]) => (
           <ListGroup key={iso} title={heading(iso) === fmt(iso) ? heading(iso) : `${heading(iso)} · ${fmt(iso)}`} count={list.length}>

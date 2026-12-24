@@ -3,7 +3,7 @@ import { API_BASE } from "@/lib/apiBase";
 import type { PrintKind } from "@/pages/tabs/ScheduleTab";
 import { inHouseNote } from "@/lib/inHouse";
 import { outNow } from "@/lib/outNow";
-import { Menu, Plus } from "lucide-react";
+import { Menu, Plus, Share } from "lucide-react";
 import { BottomSearch, BottomSheet, DateRow, dayText, Group, ListGroup, plural, Row, Seg, Btn, Tile } from "@/components/kit";
 
 /**
@@ -40,6 +40,8 @@ type Props = {
   now: string;
   setDay: (iso: string) => void;
   print: (kind: PrintKind) => void;
+  /** The phone's share sheet with the PDF (#1427); absent where the browser cannot. */
+  share?: (kind: PrintKind) => void;
   /** Blocking problems on the printed day, and where Fix first goes. */
   printProblems: { count: number; fix: () => void };
   hasGuestRooms: boolean;
@@ -56,7 +58,7 @@ type Props = {
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
-export function BottomBar({ activeTab, go, day, today, now, setDay, print, printProblems, hasGuestRooms, printDay, printing, plus, search, attention }: Props) {
+export function BottomBar({ activeTab, go, day, today, now, setDay, print, share, printProblems, hasGuestRooms, printDay, printing, plus, search, attention }: Props) {
   const [sheet, setSheet] = useState<"menu" | "day" | "print" | null>(null);
   // Leaving Search brings the bar back; the keyboard's place goes to the menu button (#311).
   const menuBtn = useRef<HTMLButtonElement>(null);
@@ -144,11 +146,18 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, print
 
       {/* One sheet for every printout (#1030): all of them as one PDF, or one at a time. Each row is its own tap, so the phone never blocks a second PDF tab. */}
       <BottomSheet open={sheet === "print"} onOpenChange={(o) => setSheet(o ? "print" : null)} title={`Print · ${dayText(printDay)}`} onBack={() => setSheet("menu")}
-        foot={<Btn kind="primary" onClick={close(() => { if (!printing) print("all"); })}>Print all sheets</Btn>}>
+        foot={<div className="flex flex-wrap gap-2 [&>button]:flex-auto [&>button]:whitespace-nowrap">
+          {share ? <Btn inline onClick={close(() => { if (!printing) share("all"); })}>Share all</Btn> : null}
+          <Btn kind="primary" inline onClick={close(() => { if (!printing) print("all"); })}>Print all sheets</Btn>
+        </div>}>
+        {share ? <p className="mb-2 text-sm text-muted-foreground">These hold health details. Share them only with your team.</p> : null}
         {printProblems.count ? <div className="mb-3"><ListGroup><Row title={`⚠ ${plural(printProblems.count, "problem")} on the day`} trailing="Fix first ›" onClick={close(printProblems.fix)} /></ListGroup></div> : null}
         <ListGroup title="One sheet">
           {([["patient", "Patient sheet"], ["therapist", "Therapist sheet"], ["doctor", "Doctor sheet"], ["kitchen", "Kitchen sheet"], ...(hasGuestRooms ? [["rooms", "Guest rooms sheet"]] : [])] as [PrintKind, string][]).map(([kind, name]) => (
-            <Row key={kind} title={name} trailing="›" onClick={close(() => { if (!printing) print(kind); })} />
+            <div key={kind} className="flex border-b border-border last:border-b-0 [&>button]:border-b-0">
+              <Row title={name} trailing="Print ›" onClick={close(() => { if (!printing) print(kind); })} />
+              {share ? <button type="button" aria-label={`Share the ${name.toLowerCase()}`} className="grid w-14 flex-none place-items-center border-l border-border text-primary" onClick={close(() => { if (!printing) share(kind); })}><Share className="h-5 w-5" /></button> : null}
+            </div>
           ))}
         </ListGroup>
       </BottomSheet>

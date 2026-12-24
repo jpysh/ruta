@@ -49,6 +49,8 @@ jobs:
       # Trial sign-up limits and lifecycle on a fake clock (#247).
       - run: node provisioner/test.mjs
       - run: node provisioner/offsite.test.mjs
+      # Off-site copy, removal, restore and failover on made-up data, with the real rclone and Postgres (#1394).
+      - run: bash provisioner/offsite-restore.test.sh
       # A release tag newer than package.json makes every install say an update is ready (#1352).
       - run: node scripts/check-version.mjs
 

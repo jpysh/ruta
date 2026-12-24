@@ -1,4 +1,4 @@
-import { BottomSheet, Btn, plural, Seg } from "@/components/kit";
+import { BottomSheet, Btn, Empty, Loading, plural, Seg } from "@/components/kit";
 /**
  * The day as one list (#62), built to docs/design/DESIGN.md: hour groups with
  * sticky headers, finished treatments dimmed above, a line at now, and the
@@ -35,6 +35,8 @@ type Row = { a: Appt; st: number; en: number; who: string; therapy: string; room
 
 type Props = {
   appointments: Appt[];
+  /** False until the day has been read: an unread day must never look like an empty one. */
+  loaded?: boolean;
   isToday: boolean;
   /** Minutes past midnight on the centre's clock. */
   nowMinutes: number;
@@ -66,7 +68,7 @@ type Props = {
 /** Up to three first names, then how many more. */
 const namesOf = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.join(", "));
 
-export default function DayList({ appointments, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed }: Props) {
+export default function DayList({ appointments, loaded = true, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed }: Props) {
   const [pickView, setPickView] = useState(false);
   const example = useExample();
   // At 200% text the count and "By time" take two lines (#1160): the hour headers stick under it whatever its height.
@@ -203,13 +205,14 @@ export default function DayList({ appointments, isToday, nowMinutes: NOW, view, 
       const summary = `${left.length ? `${left.length} to go` : finished}${left[0] ? ` · next ${hm(left[0].st)}` : ""}`;
       return (
         <section key={g.label}>
-          <div className={`${sticky} justify-between text-sm font-bold`}>
+          {/* At large text the name keeps a line of its own: it was squeezed to nothing. */}
+          <div className={`${sticky} flex-wrap justify-between text-sm font-bold`}>
             {/* The heading's dot is the key to the stripe on every row. */}
-            <span className="flex items-center gap-2 min-w-0">
+            <span className="flex min-w-[min(100%,7rem)] flex-1 items-center gap-2">
               {view === "therapist" ? <i className="h-3 w-3 flex-none rounded-full" style={{ background: colourOf(g.id!) }} aria-hidden /> : null}
               <span className="truncate">{g.label}</span>
             </span>
-            <span className="flex items-baseline gap-2 font-medium text-muted-foreground whitespace-nowrap">
+            <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 font-medium text-muted-foreground">
               {summary}
               {view === "therapist" && onNotIn && left.length ? (
                 <Btn kind="quiet" inline aria-label={`${g.label} on leave`} onClick={() => onNotIn(g.id!, g.label)}>On leave</Btn>
@@ -250,7 +253,7 @@ export default function DayList({ appointments, isToday, nowMinutes: NOW, view, 
   return (
     <div className="flex flex-col">
       <div ref={countBar} className="sticky top-[var(--strip-h,104px)] z-[3] flex min-h-11 flex-wrap items-center justify-between gap-x-2 bg-background px-1 text-sm text-muted-foreground">
-        <span className="flex items-center gap-2">{rows.length} {rows.length === 1 ? "treatment" : "treatments"}{roomCount ? ` · ${plural(roomCount, "room")}` : ""}{headerAction}</span>
+        <span className="flex items-center gap-2">{!loaded ? null : <>{rows.length} {rows.length === 1 ? "treatment" : "treatments"}{roomCount ? ` · ${plural(roomCount, "room")}` : ""}</>}{headerAction}</span>
         <button type="button" aria-label={`Show the day by, now ${VIEW_NAMES[view]}`} onClick={() => setPickView(true)} className="-my-1.5 min-h-11 rounded-full px-3 font-semibold text-primary active:bg-secondary">By {VIEW_NAMES[view].toLowerCase()} ▾</button>
       </div>
       <BottomSheet open={pickView} onOpenChange={setPickView} title="Show the day by" note="The same treatments, grouped another way.">
@@ -262,7 +265,7 @@ export default function DayList({ appointments, isToday, nowMinutes: NOW, view, 
           {comings.out.length ? <p>{comings.past ? "Left" : "Leaving"} · {namesOf(comings.out)}</p> : null}
         </div>
       ) : null}
-      {rows.length ? body : <div className="p-3 text-center text-sm text-muted-foreground">{q ? `Nothing matches "${query}" on this day.` : comings && (comings.in.length || comings.out.length) ? "No treatments on this day." : "Nothing booked on this day."}</div>}
+      {rows.length ? body : !loaded ? (navigator.onLine ? <Loading rows={4} /> : <Empty text="No signal, so this day is not loaded. It shows when the connection is back." />) : <div className="p-3 text-center text-sm text-muted-foreground">{q ? `Nothing matches "${query}" on this day.` : comings && (comings.in.length || comings.out.length) ? "No treatments on this day." : "Nothing booked on this day."}</div>}
       {rows.length ? <div className="px-3 pt-3 pb-20 text-center text-sm text-muted-foreground">End of the day</div> : null}
     </div>
   );

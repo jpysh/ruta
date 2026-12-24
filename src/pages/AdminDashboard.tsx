@@ -7,6 +7,7 @@ import { BottomBar, WeekStrip, SCREENS } from "@/components/BottomBar";
 import { GuestRooms } from "@/components/GuestRooms";
 import { TeamRooms } from "@/components/TeamRooms";
 import { LogScreen } from "@/components/LogScreen";
+import { useNewDay } from "@/components/NewDay";
 import { AttentionSheet, type DayProblem, type ReplanBatch } from "@/components/AttentionSheet";
 import { useStaffScreen } from "./tabs/StaffTab";
 import { useRoomsScreen } from "./tabs/RoomsTab";
@@ -16,7 +17,7 @@ import { useEventsScreen } from "./tabs/EventsTab";
 import { useDietScreen } from "./tabs/DietTab";
 import { usePatientsScreen } from "./tabs/PatientsTab";
 import { planningDay } from "@/lib/centreDay";
-import { useScheduleScreen } from "./tabs/ScheduleTab";
+import { canSharePdf, useScheduleScreen } from "./tabs/ScheduleTab";
 import Settings from "./Settings";
 import { RulesSheet } from "@/components/RulesSheet";
 import { useAttention, type AttentionItem } from "@/lib/attention";
@@ -517,13 +518,14 @@ const AdminDashboard = () => {
   useEffect(() => { const t = setInterval(() => setMinute((m) => m + 1), 60000); return () => clearInterval(t); }, []);
 
   // Each screen keeps its own state and dialogs in its own file (#147).
-  const scheduleScreen = useScheduleScreen({ openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay: (iso: string) => { setCurrentDate(dayDate(iso)); refreshAppointmentsForDate(iso, true); }, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
+  const newDay = useNewDay();
+  const scheduleScreen = useScheduleScreen({ tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay: (iso: string) => { setCurrentDate(dayDate(iso)); refreshAppointmentsForDate(iso, true); }, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
   const staffScreen = useStaffScreen({ staff, setStaff, therapies, requestDelete, centre: { opening: centreHours.opening_time, closing: centreHours.closing_time } });
   const roomsScreen = useRoomsScreen({ roomsList, setRoomsList, amenityOptions, requestDelete, out: (id) => timeOffScreen.outFor('Room', id) });
   const therapiesScreen = useTherapiesScreen({ therapies, setTherapies, amenityOptions, requestDelete, q: listQuery, out: (id) => timeOffScreen.outFor('Therapy', id), flag: (id) => notAvailable(timeOffs, 'Therapy', id, ymdInTZ(new Date())) });
   // A day away applies to a guest staying or coming (#695).
   const guests = useMemo(() => patients.filter((p) => (p.stays ?? []).some((st) => st.end_date.slice(0, 10) >= ymdInTZ(new Date()))).map((p) => ({ id: p.id, name: p.name })), [patients]); // eslint-disable-line react-hooks/exhaustive-deps
-  const timeOffScreen = useTimeOffScreen({ timeOffs, setTimeOffs, staff, staffNameById, roomNameById, therapyNameById, patientNameById, guests, todayKey, centreToday: ymdInTZ(new Date()), timezone: ADMIN_TZ, closingTime: centreHours.closing_time, timeSlots });
+  const timeOffScreen = useTimeOffScreen({ tell: newDay.tell, timeOffs, setTimeOffs, staff, staffNameById, roomNameById, therapyNameById, patientNameById, guests, todayKey, centreToday: ymdInTZ(new Date()), timezone: ADMIN_TZ, closingTime: centreHours.closing_time, timeSlots });
   const eventsScreen = useEventsScreen({ events, setEvents, roomsList, staff, staffNameById, q: listQuery });
   // The treatment card opens the resident card, which the Residents screen holds.
   const residentOpener = useRef<((id: string) => void) | null>(null);
@@ -688,6 +690,7 @@ const AdminDashboard = () => {
         // After closing on today the evening job is tomorrow's sheet (#459), so Print gives that day and says so.
         printDay={evening ? tomorrowKey : dayKeyMemo}
         print={(kind) => scheduleScreen.printSheet(kind, evening ? tomorrowKey : dayKeyMemo)}
+        share={canSharePdf ? (kind) => scheduleScreen.shareSheet(kind, evening ? tomorrowKey : dayKeyMemo) : undefined}
         // Still prints with problems open: the admin may be printing on purpose, so the sheet only says so (#134, #1030).
         printProblems={{ count: evening ? tomorrowFix : dayCheck.problems.filter((p) => p.problem_class === 'blocking').length, fix: () => { if (evening) setCurrentDate(dayDate(tomorrowKey)); setShowAttention(true); } }}
         hasGuestRooms={hasGuestRooms}
@@ -711,6 +714,7 @@ const AdminDashboard = () => {
 
             <AttentionSheet
         reloadItems={attention.reload}
+        tell={newDay.tell}
         roomOut={(id, reason) => timeOffScreen.openAdd({ type: 'Room', entity: id, mode: 'now', description: reason ? `Not usable: ${reason}` : 'Not usable' })}
         open={showAttention}
         onOpenChange={setShowAttention}
@@ -764,6 +768,7 @@ const AdminDashboard = () => {
       {therapiesScreen.dialogs}
 
       {timeOffScreen.dialogs}
+      {newDay.sheet}
       {/* What a delete takes with it, in words, before it happens (it cannot be undone). */}
       <BottomSheet open={!!confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(null)} title={confirmDelete ? `Delete ${confirmDelete.name || `this ${confirmDelete.kind}`}?` : ''}
         note="This cannot be undone."

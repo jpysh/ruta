@@ -25,14 +25,15 @@ FEEDBACK_KEY=$(sed -n 's/^FEEDBACK_KEY=//p' "$DATA/provisioner.env" 2>/dev/null 
 export BACKUP_DIR="$dir/backups" BEHIND_CLOUDFLARE=true HOSTED=true
 if [ "$slug" = demo ]; then export DEMO_MODE=true DEMO_RESET_MINUTES=60; fi
 case $cmd in
-  up)   rm -f "$DATA/.deleted/$slug"; APP_PORT=${3:?port} docker compose -p "ruta-$slug" up -d --build ;;
+  up)   APP_PORT=${3:?port} docker compose -p "ruta-$slug" up -d --build ;;
   down)   docker compose -p "ruta-$slug" down ;;
   stop)   docker compose -p "ruta-$slug" stop ;;
   start)  docker compose -p "ruta-$slug" start ;;
-  # The mark tells offsite.sh to remove this centre's off-site copies too (#1394).
-  delete) docker compose -p "ruta-$slug" down -v && rm -rf "$dir" && mkdir -p "$DATA/.deleted" && : > "$DATA/.deleted/$slug" ;;
+  # The mark tells offsite.sh to remove this centre's off-site copies too (#1394). It comes before rm, so
+  # an interrupted delete still leaves the request, and it stays: offsite.sh acts only on files older than it.
+  delete) docker compose -p "ruta-$slug" down -v && mkdir -p "$DATA/.deleted" && touch "$DATA/.deleted/$slug" && rm -rf "$dir" ;;
   reset-password) docker compose -p "ruta-$slug" exec -T app npx tsx server/src/scripts/resetPassword.ts "${ADMIN_EMAIL:?no ADMIN_EMAIL in $dir/env}" ;;
-  backup) f="$dir/backups/ayurcalm-$(date -u +%Y%m%d-%H%M).sql.gz"; docker compose -p "ruta-$slug" exec -T db pg_dump -U ayurcalm ayurcalm > "$f.sql" && gzip -c "$f.sql" > "$f" && rm "$f.sql" ;;
+  backup) f="$dir/backups/ayurcalm-$(date -u +%Y%m%d-%H%M).sql.gz"; docker compose -p "ruta-$slug" exec -T db pg_dump -U ayurcalm --clean --if-exists ayurcalm > "$f.sql" && gzip -c "$f.sql" > "$f" && rm "$f.sql" ;;
   paid)   docker compose -p "ruta-$slug" exec -T app npx tsx server/src/scripts/markPaid.ts "$3" "${4:-}" ;;
   timings) docker compose -p "ruta-$slug" exec -T db psql -U ayurcalm -d ayurcalm -Atc "select coalesce(extract(epoch from first_signin_at)::bigint::text, ''), coalesce(extract(epoch from first_sheet_at)::bigint::text, ''), coalesce((select string_agg(t::text, ',') from (select max(extract(epoch from p.printed_at))::bigint t from \"PrintedSheet\" p, \"Settings\" s where p.printed_at >= s.first_sheet_at group by (p.printed_at at time zone s.timezone)::date) d), '') from \"Settings\"" ;;
   *)    echo "up|down|stop|start|delete|backup|reset-password|paid|timings" >&2; exit 1 ;;

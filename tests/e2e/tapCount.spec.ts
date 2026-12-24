@@ -482,7 +482,8 @@ test('tap count for the daily jobs, against the phone design', async ({ page, re
       await tap(page.getByRole('button', { name: /^Show the day by/ }));
       await tap(page.getByRole('dialog').getByRole('button', { name: 'Therapist', exact: true }));
       await tap(activePanel(page).getByRole('button', { name: / on leave$/ }).first());
-      const note = page.locator('[data-sonner-toast]');
+      // The sheet that names whose day changed, or the toast when nobody's did (#1427).
+      const note = page.locator('[data-sonner-toast], [role=dialog]').filter({ hasText: 'on leave all day' });
       await expect(note).toContainText('on leave all day', { timeout: 20000 });
       await note.getByRole('button', { name: 'Undo' }).click();
       await activePanel(page).getByRole('button', { name: /^Show the day by/ }).click();
@@ -495,7 +496,7 @@ test('tap count for the daily jobs, against the phone design', async ({ page, re
       await tap(upcoming());
       await tap(page.getByRole('dialog').getByRole('button', { name: /^Something wrong/ }));
       await tap(page.getByRole('dialog').getByRole('button', { name: /is out of use/ }));
-      const note = page.locator('[data-sonner-toast]').filter({ hasText: 'out of use' });
+      const note = page.locator('[data-sonner-toast], [role=dialog]').filter({ hasText: /out of use (from|all day)/ });
       await expect(note).toBeVisible({ timeout: 20000 });
       await note.getByRole('button', { name: 'Undo' }).click();
     });
