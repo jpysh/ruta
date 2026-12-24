@@ -138,9 +138,10 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
     // A guest leaving today is past needing arrival notes.
     if (ymd(s.end_date) !== today && hoursIn(s) >= (rule('arrival_open').hours ?? 24) && !s.vitals && !s.concerns && !s.tests) add(rule('arrival_open'), s, 'Arrival notes not written', 'card');
     if (owesFormC(s.Patient.country, s) && !s.form_c_filed) add(rule('form_c'), s, formC(s), 'card');
-    // Guest papers (#1251): one line a guest, the first thing missing.
+    // Guest papers (#1251): one line a guest, the first thing missing. An ID is asked for from the day after arrival, or
+    // red on every new guest says nothing; a foreign guest's at once, since their Form C is due then.
     const visa = s.Patient.visa_valid_until;
-    const paper = !s.Patient.id_number?.trim() ? 'No ID number'
+    const paper = !s.Patient.id_number?.trim() && (isForeign(s.Patient.country) || ymd(s.start_date) < today) ? 'No ID number'
       : isForeign(s.Patient.country) && visa && visa < ymd(s.end_date) ? `Visa ends ${dayName(visa).replace(',', '')}, before they leave`
       : s.form_c_filed && s.form_c_end && ymd(s.form_c_end) !== ymd(s.end_date) ? `Stay changed to leave ${dayName(ymd(s.end_date)).replace(',', '')} after Form C was filed: tell the FRRO`
       : null;
