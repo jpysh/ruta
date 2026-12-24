@@ -5,9 +5,11 @@
  */
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { PrismaClient, type ProgramEvent } from '@prisma/client';
 import { activeEventsOnDay, coversRequiredEvent } from '../availability.js';
 import { loadProgramme, programme } from '../programme.js';
+import { generateProgrammeSheetPdf } from '../pdf/programmeSheetPdf.js';
 import { requireDemoData } from './demoGuard.js';
 
 const day = (d: string) => new Date(`2030-05-${d}T00:00:00.000Z`);
@@ -89,6 +91,10 @@ try {
   assert.equal((await raw('POST', '/program-events', body)).status, 201);
   const late = await loadProgramme(prisma, day('07'), day('07'));
   assert.deepEqual(late.events.find((e) => e.activity_name === `${TAG} circle`)?.patient_ids, [guest.id]);
+  // A centre whose guests have no treatments of their own prints the day by time, then who is in house.
+  const sheet = execFileSync('pdftotext', ['-raw', '-', '-'], { input: await generateProgrammeSheetPdf('2030-05-07', prisma, TAG) }).toString().replace(/\s+/g, ' ');
+  assert.ok(sheet.includes(`05:00–06:00 ${TAG} circle ${staff.name}`), `the sheet lacks the class or its leader: ${sheet.slice(0, 600)}`);
+  assert.ok(sheet.includes('Leaves · Day 7 of 7') && !sheet.includes('NO THERAPIST'), 'the sheet lacks who leaves today');
   // A longer stay moves the last day with it: nothing to repair.
   await prisma.patientStay.updateMany({ where: { patient_id: guest.id }, data: { end_date: day('08') } });
   assert.ok(!(await loadProgramme(prisma, day('07'), day('07'))).events.some((e) => e.activity_name === `${TAG} circle` && e.patient_ids.includes(guest.id)));

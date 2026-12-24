@@ -11,6 +11,8 @@ import { hoursOn, offOnDay, teamOf, toMinutes } from './availability.js';
 export async function staffWeek(start: string, prisma: PrismaClient) {
   const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${start}T00:00:00Z`) + i * 86400000));
   const ctxs = await Promise.all(days.map((d) => loadDay(d, prisma)));
+  // Guests who share a programme book no hours of anyone: a teacher with five classes is not "free all day".
+  const booksHours = ctxs[0].settings?.own_treatments !== false;
   const staff = ctxs[0].staff.filter((s) => s.is_active).sort((a, b) => a.name.localeCompare(b.name));
   const rows = staff.map((s) => {
     // One entry a day (#351): their hours, why they are away, and the minutes booked against the minutes in.
@@ -30,7 +32,7 @@ export async function staffWeek(start: string, prisma: PrismaClient) {
       let from = open, to = close;
       for (const o of [...offs].sort((a, b) => a.s - b.s)) if (o.s <= from && o.e > from) from = o.e;
       for (const o of [...offs].sort((a, b) => b.e - a.e)) if (o.e >= to && o.s < to) to = o.s;
-      return { state: out ? ('part' as const) : ('in' as const), start: hm(Math.min(from, to)), end: hm(to), ...(out ? { why: offs[0].label } : {}), booked, capacity: close - open - out };
+      return { state: out ? ('part' as const) : ('in' as const), start: hm(Math.min(from, to)), end: hm(to), ...(out ? { why: offs[0].label } : {}), booked, capacity: booksHours ? close - open - out : 0 };
     });
     return { id: s.id, name: s.name, role: s.role, days: days7 };
   });
@@ -42,7 +44,7 @@ export async function staffWeek(start: string, prisma: PrismaClient) {
     const offs = offOnDay(ctx.timeOff, 'room', r.id, ctx.day);
     const out = offs.some((o) => o.whole) ? close - open : offs.reduce((n, o) => n + Math.max(0, Math.min(close, o.e) - Math.max(open, o.s)), 0);
     const booked = ctx.appointments.filter((a) => a.room_id === r.id).reduce((n, a) => n + a.duration_minutes, 0);
-    return { booked, capacity: close - open - out };
+    return { booked, capacity: booksHours ? close - open - out : 0 };
   }) }));
   return { start, days: days.map((d) => d.toISOString().slice(0, 10)), rows, rooms, gaps: ctxs.map((ctx, i) => gapsOn(ctx, rows, i, staff, days[i])) };
 }
