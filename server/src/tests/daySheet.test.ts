@@ -223,6 +223,29 @@ async function main() {
     assert.match(fonts, /Helvetica-Bold/, 'The sheet uses no bold type');
     assert.match(fonts, /^Helvetica\s/m, 'The sheet uses no regular type');
 
+    // A quiet day prints larger, and still on one page; the full day above keeps its size (#1416).
+    const quietDay = '2030-01-18';
+    await prisma.appointment.create({
+      data: {
+        patient_id: firstResident.id, therapy_id: therapy.id, staff_id: therapists[0].id, room_id: room.id,
+        scheduled_date: new Date(`${quietDay}T00:00:00.000Z`), start_time: '10:00', duration_minutes: 60,
+        session_number: 1, total_sessions: 1, status: 'pending', assignment_type: 'manual',
+      },
+    });
+    const typeHeight = (pdf: Buffer) => {
+      writeFileSync(pdfPath, pdf);
+      const word = execFileSync('pdftotext', ['-bbox', pdfPath, '-']).toString().match(new RegExp(`yMin="([\\d.]+)" xMax="[\\d.]+" yMax="([\\d.]+)">${TAG}<`));
+      assert.ok(word, 'The resident is not on the sheet');
+      return Number(word[2]) - Number(word[1]);
+    };
+    const full = typeHeight(await generateDailySchedulePdf(DAY, prisma));
+    // The day sheet, and one therapist's own rota: the whole team's lists everyone, so it is only as large as they allow.
+    for (const quiet of [await generateDailySchedulePdf(quietDay, prisma), await generateTherapistRotaPdf(quietDay, prisma, therapists[0].id)]) {
+      const height = typeHeight(quiet);
+      assert.ok(height > full * 1.2, `A quiet day prints at ${height}, a full one at ${full}`);
+      assert.match(execFileSync('pdfinfo', [pdfPath]).toString(), /Pages:\s+1\n/, 'A quiet day runs past one page');
+    }
+
     console.log(`Day sheet: ${expected.length} people on ${pages} pages, all present, in order, no empty boxes.`);
   } finally {
     await tidy(prisma).catch(() => {});
