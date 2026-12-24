@@ -10,6 +10,7 @@
 5. Check who prescribed it and the diet, then tap **Book all**. **Undo** takes back the treatments and the diet together.
 
 **Good to know**
+- If the doctor chose a standard plan on their round, the sheet opens filled with it. Check it, then **Book all**. For a plan on paper, tap **Use a standard plan instead**.
 - A day with nothing booked shows as empty on the card. After a review with no week booked, the patient is listed in **Things to fix or decide**.
 - Days the patient should rest, or therapies the doctor ruled out, are left out of the plan.
 - The starters are examples. Change the days and save them as your own.
