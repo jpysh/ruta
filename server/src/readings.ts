@@ -23,6 +23,8 @@ const RANGES: Record<string, Range> = {
   // mmol/L and mg/dL are both in use, so nothing can be called unusual here.
   sugar: { low: 1, high: 2000, says: 'Blood sugar is one number, like 95.' },
 };
+/** What a reading is called in a sentence: "BP 85/50". */
+export const READING: Record<string, string> = { bp: 'BP', pulse: 'Pulse', weight: 'Weight', temp: 'Temperature', spo2: 'SpO₂', sugar: 'Blood sugar' };
 const BP = 'Blood pressure is two numbers, like 120/80.';
 
 /** The morning check (server/src/morningCheck.ts, src/components/MorningCheck.tsx): what is read, and how a guest may say they feel. */

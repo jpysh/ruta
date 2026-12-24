@@ -195,13 +195,13 @@ export default function MakeItMine() {
             {rooms.map((r, i) => (
               <div key={r.id} className="grid grid-cols-[auto_1fr] items-center gap-3">
                 <Tick label="" on={r.on} set={(on) => setRooms((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />
-                <input aria-label={`Room ${i + 1}`} className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={r.name} disabled={!r.on}
+                <input aria-label={`Room ${i + 1}`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.name} disabled={!r.on}
                   onChange={(e) => { const name = e.target.value; setRooms((all) => all.map((x, j) => (j === i ? { ...x, name } : x))); }} />
               </div>
             ))}
           </Group> : null}
           {seen ? <Group label="Consultation room" note="Where the doctor sees residents. Rename it as your centre calls it.">
-            <input aria-label="Consultation room" className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
+            <input aria-label="Consultation room" className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
           </Group> : null}
           {treats ? <>
           <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length}. Tick what you give; lengths and prices are in Settings.`}>
