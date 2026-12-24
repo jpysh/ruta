@@ -42,7 +42,7 @@ const Field = ({ label, note, error, children }: { label: string; note?: ReactNo
     <span className={lbl}>{label}</span>
     {note ? <span className={`-mt-1 mb-2 block font-normal ${noteText}`}>{note}</span> : null}
     {children}
-    {error ? <span role="alert" className="-mt-1 mb-3 block text-sm font-semibold text-destructive">{error}</span> : null}
+    {error ? <span role="alert" className="mb-3 mt-1 block text-sm font-semibold text-destructive">{error}</span> : null}
   </label>
 );
 
