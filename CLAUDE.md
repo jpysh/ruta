@@ -11,7 +11,7 @@ The project is in **alpha**, aiming to add one centre a week.
   Never `down -v`, remove volumes or prune on anything named `ruta-*`. Deleting a centre is the maintainer's job.
 - **Schema changes keep existing data.** Write a migration and run `bash scripts/migration-test.sh`.
 - Develop and test only on the local dev copy or a named throwaway stack, never on a live centre.
-- A merge to `main` reaches live centres at the next weekly release.
+- A merge to `main` reaches live centres at the next release. Releases are ad hoc (`docs/qa-plan.md`).
 - No alert or customer emails are sent. Do not build flows that depend on email.
 - The maintainer's Mac mini is a small shared server: stop every stack you start.
 
@@ -19,7 +19,10 @@ The project is in **alpha**, aiming to add one centre a week.
 
 Solo and non-technical; knows the centre and the product, does not read code. Decide technical
 questions yourself and say what you decided in plain English. Ask only about the business. Do the
-work rather than handing back steps. Verify against the running app and say what you looked at.
+work rather than handing back steps. Already decided, never ask again: merging reviewed work once checks pass, ad hoc
+releases after a passing release check, and removing this project's own finished worktrees and test leftovers.
+Nobody live is available to test: simulate the admin, and take clinical defaults from published sources. Still ask
+before deleting a centre's data, contacting anyone, or spending money. Verify against the running app and say what you looked at.
 
 ## Product rules
 

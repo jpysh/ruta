@@ -1,7 +1,7 @@
-# Tuesday walk (#1178)
+# Release walk (#1178)
 
-The prompt of the scheduled task "Weekly: Tuesday walk (AyurCalm)", Tuesdays 10:00 India time.
-Its approval is what Wednesday's 20:00 release ships; without it the week is skipped.
+Run before every release. The weekly schedule is off since 24 Dec 2026 (`docs/qa-plan.md`), so the steps below are
+followed in a session: use steps 1 to 5 and 7, then `update-now` in place of step 6.
 
 ---
 
