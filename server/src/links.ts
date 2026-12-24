@@ -18,7 +18,8 @@ import { dischargeOf, saveDischarge } from './discharge.js';
 import { owesDischarge, reviewGap } from './attention.js';
 import { planDiet } from './patientDiet.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
-import { checkReading, notDoneYet } from './readings.js';
+import { checkBody, morningList, saveCheck } from './morningCheck.js';
+import { checkReading, notDoneYet, READING } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 
 const prisma = new PrismaClient();
@@ -103,8 +104,8 @@ export async function whoToTell(batches: string[], dates: string[], prisma: Pris
   return { people, uncovered };
 }
 
-/** Kinds a person must see now (an SOS, a guest unwell): on the admin's day itself, not only counted. */
-const ALERTS = ['sos', 'unwell'];
+/** Kinds a person must see now (an SOS, a guest unwell, an unusual reading a therapist confirmed): on the admin's day itself, not only counted. */
+const ALERTS = ['sos', 'unwell', 'reading'];
 
 /**
  * An SOS or a guest unwell that nobody has marked seen: who, which guest, which room and since when.
@@ -119,40 +120,53 @@ export async function openAlerts(prisma: PrismaClient) {
   const today = centreClock(zone).date;
   const staff = new Map((await prisma.staff.findMany({ where: { id: { in: issues.map((i) => i.staff_id) } }, select: { id: true, name: true, phone: true } })).map((s) => [s.id, s]));
   const include = { Room: { select: { name: true } }, Patient: { select: { name: true } }, Therapy: { select: { name: true } } } as const;
+  // From the morning check: the guest is named by themself, in the room they sleep in.
+  const checked = new Map((await prisma.patient.findMany({ where: { id: { in: issues.flatMap((i) => i.patient_id ?? []) } }, select: { id: true, name: true, Stays: { where: { start_date: { lte: new Date(`${today}T00:00:00.000Z`) } }, orderBy: { start_date: 'desc' }, take: 1, select: { GuestRoom: { select: { name: true } } } } } })).map((p) => [p.id, p]));
   const alerts = await Promise.all(issues.map(async (i) => {
+    const slept = i.patient_id ? checked.get(i.patient_id) : undefined;
     const at = centreClock(zone, i.created_at);
     const named = i.appointment_id ? await prisma.appointment.findUnique({ where: { id: i.appointment_id }, include }) : null;
     const now = toMinutes(at.time);
-    const likely = i.appointment_id ? null : (await prisma.appointment.findMany({ where: { OR: [{ staff_id: i.staff_id }, { co_staff_ids: { has: i.staff_id } }], ...HAPPENING, scheduled_date: new Date(`${at.date}T00:00:00.000Z`) }, include }))
+    const likely = i.appointment_id || i.patient_id ? null : (await prisma.appointment.findMany({ where: { OR: [{ staff_id: i.staff_id }, { co_staff_ids: { has: i.staff_id } }], ...HAPPENING, scheduled_date: new Date(`${at.date}T00:00:00.000Z`) }, include }))
       .find((x) => toMinutes(x.start_time) <= now && now < toMinutes(x.start_time) + x.duration_minutes) ?? null;
     const a = named ?? likely;
     return {
       id: i.id, kind: i.kind, note: i.note, by: staff.get(i.staff_id)?.name ?? 'A therapist', phone: staff.get(i.staff_id)?.phone ?? null,
-      guest: a?.Patient.name ?? null, room: a?.Room?.name ?? null, treatment: a ? `${a.start_time} ${a.Therapy.name}` : null, likely: !!likely,
+      guest: slept?.name ?? a?.Patient.name ?? null, room: slept ? slept.Stays[0]?.GuestRoom?.name ?? null : a?.Room?.name ?? null, treatment: i.patient_id ? 'Morning check' : a ? `${a.start_time} ${a.Therapy.name}` : null, likely: !!likely,
       at: at.time, on: at.date === today ? null : dayName(at.date),
     };
   }));
   return alerts.sort((a, b) => Number(b.kind === 'sos') - Number(a.kind === 'sos'));
 }
 
-/** Guests said to be unwell today or yesterday, the newest report of each (yesterday's evening is this morning's round). */
+type Told = { kind: string; by: string; at: string; yesterday: boolean; note: string | null; time: Date };
+/**
+ * Guests said to be unwell, or with an unusual reading confirmed, today or yesterday (yesterday's evening is this
+ * morning's round): the newest "unwell" first, then every reading, so neither hides the other.
+ */
 async function unwellNow(zone: string, prisma: PrismaClient) {
   const today = centreClock(zone).date;
   const from = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
-  const issues = (await prisma.linkIssue.findMany({ where: { kind: 'unwell', appointment_id: { not: null }, created_at: { gte: new Date(Date.now() - 3 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
+  const issues = (await prisma.linkIssue.findMany({ where: { kind: { in: ['unwell', 'reading'] }, OR: [{ appointment_id: { not: null } }, { patient_id: { not: null } }], created_at: { gte: new Date(Date.now() - 3 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
     .filter((i) => centreClock(zone, i.created_at).date >= from);
   const [appts, staff] = await Promise.all([
-    prisma.appointment.findMany({ where: { id: { in: issues.map((i) => i.appointment_id!) } }, select: { id: true, patient_id: true } }),
+    prisma.appointment.findMany({ where: { id: { in: issues.flatMap((i) => i.appointment_id ?? []) } }, select: { id: true, patient_id: true } }),
     prisma.staff.findMany({ where: { id: { in: issues.map((i) => i.staff_id) } }, select: { id: true, name: true } }),
   ]);
-  const by = new Map<string, { by: string; at: string; yesterday: boolean; note: string | null; time: Date }>();
-  for (const i of issues) {
-    const patient = appts.find((a) => a.id === i.appointment_id)?.patient_id;
+  const told = new Map<string, Told[]>();
+  for (const i of [...issues.filter((x) => x.kind === 'unwell'), ...issues.filter((x) => x.kind === 'reading')]) {
+    const patient = i.patient_id ?? appts.find((a) => a.id === i.appointment_id)?.patient_id;
     const clock = centreClock(zone, i.created_at);
-    if (patient && !by.has(patient)) by.set(patient, { by: staff.find((s) => s.id === i.staff_id)?.name ?? 'a therapist', at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at });
+    const list = patient ? told.get(patient) ?? [] : [];
+    if (!patient || (i.kind === 'unwell' && list.length)) continue;
+    told.set(patient, [...list, { kind: i.kind, by: staff.find((s) => s.id === i.staff_id)?.name ?? 'a therapist', at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at }]);
   }
-  return by;
+  return told;
 }
+
+/** Whose link opens the morning check, where the centre has one: a doctor's, and that of anyone marked in Staff as doing it. */
+const checksMornings = async (who: Person, on: boolean | undefined) =>
+  !!on && who.kind !== 'patient' && (who.kind === 'doctor' || !!(await prisma.staff.findUnique({ where: { id: who.id }, select: { morning_check: true } }))?.morning_check);
 
 export const linkRouter = Router();
 
@@ -168,6 +182,8 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   // A guest not here yet opens on their first day, and is told when it is, not shown an empty today (#498).
   const next = who.kind === 'patient' ? await prisma.patientStay.findFirst({ where: { patient_id: who.id, end_date: { gte: new Date(`${today}T00:00:00.000Z`) } }, orderBy: { start_date: 'asc' } }) : null;
   const arrives = next && next.start_date.toISOString().slice(0, 10) > today ? next.start_date.toISOString().slice(0, 10) : null;
+  // A stay of one day is a visit: there is no leaving date to tell.
+  const leaves = arrives && next!.end_date > next!.start_date ? next!.end_date.toISOString().slice(0, 10) : null;
   // After closing, today is finished: the link opens on tomorrow as the admin's Day does (#662), unless a guest leaves today.
   const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
   const closed = clock.time >= (settings?.closing_time || '18:00') && !(who.kind === 'patient' && (!next || next.end_date.toISOString().slice(0, 10) <= today));
@@ -198,9 +214,13 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
     .map((b) => ({ ...b, s: Math.max(b.s, shift.s), e: Math.min(b.e, shift.e) })).filter((b) => b.s < b.e)
     .map((b) => `Not in ${hm(b.s)}–${hm(b.e)} · ${b.label}`) : [];
   let meals: { meal: string; text: string }[] = [];
+  // What the centre wrote for this guest around a treatment: on their page on a treatment day, as on the diet sheet.
+  let advice: { before: string | null; after: string | null } | null = null;
   let stayToday: { group_name: string | null } | null = null;
   if (who.kind === 'patient') {
     const patient = await prisma.patient.findUnique({ where: { id: who.id }, include: { Stays: { where: { start_date: { lte: day }, end_date: { gte: day } } } } });
+    const [before, after] = [patient?.before_treatment?.trim() || null, patient?.after_treatment?.trim() || null];
+    if (appts.length && (before || after)) advice = { before, after };
     if (patient?.Stays.length) {
       stayToday = patient.Stays[0];
       const diet = (await loadDietsForDay(day, prisma)).dietFor(patient, appts.length > 0);
@@ -227,17 +247,18 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const anyStay = who.kind === 'patient' && !stillHere ? await prisma.patientStay.findFirst({ where: { patient_id: who.id }, select: { id: true } }) : null;
   const details = who.kind === 'patient' && (stillHere || !anyStay) ? await prisma.patient.findUnique({ where: { id: who.id }, select: DETAILS }) : null;
   // What this person told the centre on the day shown, and whether anyone has seen it: said on the page, not only in a message that fades.
-  const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
-    .map((i) => ({ kind: i.kind, appointment_id: i.appointment_id, seen: i.seen, clock: centreClock(settings?.timezone || 'Asia/Kolkata', i.created_at) }))
+  const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, patient_id: null, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
+    .map((i) => ({ kind: i.kind, note: i.kind === 'reading' ? i.note : null, appointment_id: i.appointment_id, seen: i.seen, clock: centreClock(settings?.timezone || 'Asia/Kolkata', i.created_at) }))
     .filter((i) => i.clock.date === date).map(({ clock: c, ...i }) => ({ ...i, at: c.time }));
   res.json({
     who: { kind: who.kind, name: who.name },
+    morning_check: await checksMornings(who, settings?.morning_check),
     // The first number on the letterhead is the one to ring when it cannot wait.
     ...(who.kind === 'patient' ? {} : { said, phone: (settings?.letterhead as { phones?: string } | null)?.phones?.split(',')[0].trim() || null }),
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).
-    date, today, now: clock.time, arrives, off, away, meals, classes,
+    date, today, now: clock.time, arrives, leaves, advice, off, away, meals, classes,
     feedback: ended ? { given: (ended.feedback as { rating: string; note: string } | null) ?? null, visit: !ended.on_site } : null,
     items: appts.map((a) => {
       const record = (a.record || {}) as Record;
@@ -270,6 +291,8 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
   if (!a) { res.status(404).json({ error: 'Not one of your treatments.' }); return; }
   const record = { ...((a.record || {}) as Record) };
   let notes: string | null | undefined;
+  // Readings changed here, each with what to tell the admin and the doctor when it is unusual.
+  let readings: { name: string; tell: string | null }[] = [];
   if (who.kind === 'patient') {
     const body = z.object({ feedback: z.enum(['up', 'down']).nullable().optional(), feedback_note: text.optional() }).strict().parse(req.body);
     if (body.feedback !== undefined) { record.feedback = body.feedback ?? undefined; record.feedback_seen = false; }
@@ -291,6 +314,9 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
     // The phone asks first; a phone still on an older page is stopped here with the same words.
     const wrong = vitals.map(([, c]) => c.error ?? (body.sure ? undefined : c.ask)).find(Boolean);
     if (wrong) { res.status(400).json({ error: wrong }); return; }
+    // A doctor's own reading needs no telling, and one written up days later is history, not news.
+    const news = who.kind === 'therapist' && a.scheduled_date.getTime() > Date.now() - 2 * DAY_MS;
+    readings = vitals.filter(([k, c]) => c.value !== (record.vitals?.[k] ?? '')).map(([k, c]) => ({ name: READING[k] ?? k, tell: news && c.ask ? `${READING[k] ?? k} ${c.value}` : null }));
     if (vitals.length) record.vitals = { ...record.vitals, ...Object.fromEntries(vitals.map(([k, c]) => [k, c.value])) };
     if (body.room_ready !== undefined) record.room_ready = body.room_ready;
     if (body.done !== undefined) {
@@ -309,6 +335,11 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
     }
   }
   const updated = await prisma.appointment.update({ where: { id: a.id }, data: { record: record as Prisma.InputJsonValue, ...(notes !== undefined ? { notes } : {}) } });
+  for (const r of readings) {
+    // A reading corrected is no longer what the first one said.
+    await prisma.linkIssue.deleteMany({ where: { appointment_id: a.id, kind: 'reading', note: { startsWith: `${r.name} ` } } });
+    if (r.tell) await prisma.linkIssue.create({ data: { staff_id: who.id, kind: 'reading', note: r.tell, appointment_id: a.id } });
+  }
   res.json({ id: updated.id, record: updated.record, note: updated.notes });
 });
 
@@ -449,6 +480,24 @@ async function reviewChoices(stays: Prisma.PatientStayGetPayload<{ include: { Pa
   })));
 }
 
+async function checkerOf(req: Request, res: Response) {
+  const who = await personOf(String(req.params.token));
+  if (!who) { gone(res); return null; }
+  if (who.kind === 'patient' || !(await checksMornings(who, (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.morning_check))) { res.status(403).json({ error: 'The morning check is not on this link.' }); return null; }
+  return who;
+}
+linkRouter.get('/:token/morning', async (req: Request, res: Response) => {
+  const who = await checkerOf(req, res);
+  if (who) res.json(await morningList(who, prisma));
+});
+linkRouter.put('/:token/morning/:patientId', async (req: Request, res: Response) => {
+  const who = await checkerOf(req, res);
+  if (!who) return;
+  const out = await saveCheck(who, String(req.params.patientId), checkBody.parse(req.body), prisma);
+  if ('error' in out) { res.status(out.status).json({ error: out.error }); return; }
+  res.json(out.row);
+});
+
 linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   const who = await doctorOf(req, res);
   if (!who) return;
@@ -483,17 +532,21 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   // ponytail: one small query a patient in house; one query per kind for the whole round if a centre has hundreds in house.
   const given = await prisma.appointment.findMany({
     where: { patient_id: { in: round.map((r) => r.patient_id) }, scheduled_date: { gte: new Date(today.getTime() - 6 * DAY_MS), lte: today }, status: { notIn: ['cancelled', 'no_show'] }, Therapy: { is_consultation: false } },
-    select: { patient_id: true, Therapy: { select: { name: true } } },
+    select: { patient_id: true, scheduled_date: true, Therapy: { select: { name: true } } },
   });
   const diets = await loadDietsForDay(today, prisma);
   const patients = new Map(stays.map((s) => [s.patient_id, s.Patient]));
   const facts = new Map(await Promise.all(round.map(async (r) => {
     const counts = new Map<string, number>();
     for (const a of given) if (a.patient_id === r.patient_id) counts.set(a.Therapy.name, (counts.get(a.Therapy.name) ?? 0) + 1);
+    // The side of the plan the guest's own page shows: a treatment day eats differently from a rest day.
+    const treated = !!r.booked || given.some((a) => a.patient_id === r.patient_id && a.scheduled_date.getTime() === today.getTime());
+    const diet = diets.dietFor(patients.get(r.patient_id)!, treated);
     return [r.patient_id, {
       readings: (await lastReadings(r.patient_id, today, prisma)).map((x) => `${x.text} on ${dayName(x.date)}`),
       treatments: [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(', '),
-      diet: diets.dietFor(patients.get(r.patient_id)!, true).planName || null,
+      diet: diet.planName || null,
+      meals: mealOrder.filter((m) => diet.meals[m]).map((m) => `${mealLabel[m]}: ${diet.meals[m]}`),
     }] as const;
   })));
   // A plan the desk booked from a signed prescription since a doctor last saw the patient (#1436): marked until the next visit.
@@ -511,9 +564,9 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   const choices = await reviewChoices(stays.filter((s) => round.some((r) => r.patient_id === s.patient_id && (r.due || r.booked))), today, given);
   // Said to be unwell since a doctor last saw them: first on the round, until a doctor has (#1474).
   const sick = (id: string) => {
-    const u = unwell.get(id);
     const before = lastSeen.find((v) => v.entity_id === id)?._max.timestamp;
-    return u && (!before || u.time > before) ? { by: u.by, at: u.at, yesterday: u.yesterday, note: u.note } : null;
+    const [first, ...also] = (unwell.get(id) ?? []).filter((u) => !before || u.time > before).map(({ time: _, ...u }) => u);
+    return first ? { ...first, also } : null;
   };
   const turn = (r: (typeof round)[number]) => (sick(r.patient_id) ? -1 : r.due ? 0 : r.booked ? 1 : unseen.has(r.patient_id) ? 2 : 3);
   res.json(round.map((r) => ({ ...r, facts: facts.get(r.patient_id), booked_plan: unseen.get(r.patient_id) ?? null, unwell: sick(r.patient_id), choices: choices.get(r.patient_id) ?? null })).sort((a, b) => turn(a) - turn(b) || (a.booked?.start_time ?? '99').localeCompare(b.booked?.start_time ?? '99') || a.name.localeCompare(b.name)));
@@ -549,7 +602,7 @@ linkRouter.put('/:token/round/:patientId', async (req: Request, res: Response) =
     const changed = plan !== now;
     // Seen already today and nothing new to say: the first visit stands, unless the desk booked a plan since.
     const bookedSince = visits.length ? await prisma.auditLog.count({ where: { action: 'stay_plan', entity_type: 'patient', entity_id: id, timestamp: { gt: visits[0].timestamp } } }) : 0;
-    const unwellSince = visits.length && (unwell.get(id)?.time ?? 0) > visits[0].timestamp;
+    const unwellSince = visits.length && (unwell.get(id) ?? []).some((u) => u.time > visits[0].timestamp);
     if (changed || !visits.length || bookedSince || unwellSince) {
       const entry: RoundEntry = { date: todayISO, staff_id: who.id, by: who.name, changed, ...(changed ? { plan } : {}) };
       const from = 'was' in body ? body.was : now;

@@ -56,6 +56,7 @@ run scheduleInvariants "The demo schedule has no double bookings, today is prope
 run validation         "A half-filled form is refused politely, not crashed on, and nobody signed out can save, and staff cannot change a diet plan"
 run autoAssign         "Auto-booking a course respects gender, holidays, and times already past"
 run readings           "A blood pressure that cannot be is refused, an unusual one is asked about, and Done names the box still empty"
+run morningCheck       "The morning check lists every guest who slept here on the nurse's and the doctor's links, saves one each, and tells the admin and the doctor once about an unusual reading or a guest unwell"
 run links              "A private link shows a person their own day only, records on their own treatments, and stops working when reissued"
 run replanSimulation   "When a therapist is absent, their day moves to others without clashes, and Undo restores it"
 run dayCheckParity     "Verify flags exactly the treatments the app would refuse to save, co-therapists included"

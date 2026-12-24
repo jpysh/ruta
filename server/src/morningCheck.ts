@@ -78,8 +78,7 @@ export const checkBody = z.object({
   sure: z.boolean().optional(),
 }).strict();
 
-export async function saveCheck(who: { kind: string; id: string; name: string }, patientId: string, raw: unknown, prisma: PrismaClient) {
-  const body = checkBody.parse(raw);
+export async function saveCheck(who: { kind: string; id: string; name: string }, patientId: string, body: z.infer<typeof checkBody>, prisma: PrismaClient) {
   const { zone, date, today } = await clockOf(prisma);
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, ...dueCheck(today) } });
   if (!stay) return { status: 404, error: 'Not on this morning\'s list.' };
