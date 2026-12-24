@@ -15,6 +15,7 @@ import { checksOf, dueCheck } from './morningCheck.js';
 import { loadDietsForDay } from './dietResolution.js';
 import type { Facts } from './kinds/kind.js';
 import { firstFreeRoom, nightsEnd, outNight, roomOn, spans } from './guestRooms.js';
+import { inWords } from './words.js';
 
 const DAY_MS = 86400000;
 
@@ -138,7 +139,7 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   const formC = (s: { start_date: Date }) => { const due = formCDue(s.start_date); return `Form C ${due < today ? 'overdue since' : 'due by'} ${dayName(due).replace(',', '')}`; };
   for (const s of leftUnfiled) if (owesFormC(s.Patient.country, s)) add(rule('form_c'), s, formC(s), 'card');
   for (const s of stays) {
-    if (ymd(s.end_date) === today && !s.discharge && owesDischarge(s)) add(rule('leaves_today'), s, 'Leaves today, no discharge summary', 'summary', hourNow < 12 ? 'information' : undefined);
+    if (ymd(s.end_date) === today && !s.discharge && owesDischarge(s)) add(rule('leaves_today'), s, inWords('Leaves today, no discharge summary'), 'summary', hourNow < 12 ? 'information' : undefined);
     // The notes, not the arrival checklist: the words say which (#812).
     // A guest leaving today is past needing arrival notes.
     if (ymd(s.end_date) !== today && hoursIn(s) >= (rule('arrival_open').hours ?? 24) && !s.vitals && !s.concerns && !s.tests) add(rule('arrival_open'), s, 'Arrival notes not written', 'card');
@@ -243,7 +244,7 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   // What a guest told the centre on their leaving day (#509), for a week: good and fine in grey, not good counted.
   const told = await prisma.patientStay.findMany({ where: { feedback: { not: Prisma.DbNull }, end_date: { lte: day, gte: new Date(day.getTime() - 7 * DAY_MS) } }, include: { Patient: { select: { id: true, name: true } } } });
   for (const s of told) { const f = s.feedback as { rating: string; note: string }; add(rule(f.rating === 'poor' ? 'feedback_poor' : 'feedback'), s, `${RATING[f.rating] ?? f.rating}${f.note ? `: “${f.note}”` : ''}`, 'card'); }
-  for (const s of upcoming) if (!s.discharge && owesDischarge(s)) add(rule('leaves_tomorrow'), s, 'Leaves tomorrow, discharge summary not started', 'summary');
+  for (const s of upcoming) if (!s.discharge && owesDischarge(s)) add(rule('leaves_tomorrow'), s, inWords('Leaves tomorrow, discharge summary not started'), 'summary');
 
   const ctx = await loadDay(day, prisma);
   const away = staffDay(ctx).filter((d) => d.off).map((d) => ({ id: d.staff_id, name: ctx.staff.find((x) => x.id === d.staff_id)?.name ?? '', why: d.off }));

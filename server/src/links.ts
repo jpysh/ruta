@@ -21,6 +21,7 @@ import { BOOKED_PLAN, starterCourses } from './starters.js';
 import { checkBody, morningList, saveCheck } from './morningCheck.js';
 import { checkReading, notDoneYet, READING } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
+import { inWords } from './words.js';
 
 const prisma = new PrismaClient();
 const DAY_MS = 86400000;
@@ -131,7 +132,7 @@ export async function openAlerts(prisma: PrismaClient) {
       .find((x) => toMinutes(x.start_time) <= now && now < toMinutes(x.start_time) + x.duration_minutes) ?? null;
     const a = named ?? likely;
     return {
-      id: i.id, kind: i.kind, note: i.note, by: staff.get(i.staff_id)?.name ?? 'A therapist', phone: staff.get(i.staff_id)?.phone ?? null,
+      id: i.id, kind: i.kind, note: i.note, by: staff.get(i.staff_id)?.name ?? inWords('A therapist'), phone: staff.get(i.staff_id)?.phone ?? null,
       guest: slept?.name ?? a?.Patient.name ?? null, room: slept ? slept.Stays[0]?.GuestRoom?.name ?? null : a?.Room?.name ?? null, treatment: i.patient_id ? 'Morning check' : a ? `${a.start_time} ${a.Therapy.name}` : null, likely: !!likely,
       at: at.time, on: at.date === today ? null : dayName(at.date),
     };
@@ -159,7 +160,7 @@ async function unwellNow(zone: string, prisma: PrismaClient) {
     const clock = centreClock(zone, i.created_at);
     const list = patient ? told.get(patient) ?? [] : [];
     if (!patient || (i.kind === 'unwell' && list.length)) continue;
-    told.set(patient, [...list, { kind: i.kind, by: staff.find((s) => s.id === i.staff_id)?.name ?? 'a therapist', at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at }]);
+    told.set(patient, [...list, { kind: i.kind, by: staff.find((s) => s.id === i.staff_id)?.name ?? inWords('a therapist'), at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at }]);
   }
   return told;
 }
@@ -349,7 +350,7 @@ const field = z.string().trim().max(200);
 linkRouter.put('/:token/details', async (req: Request, res: Response) => {
   const who = await personOf(String(req.params.token));
   if (!who) return gone(res);
-  if (who.kind !== 'patient') { res.status(403).json({ error: 'Only a patient fills their own details.' }); return; }
+  if (who.kind !== 'patient') { res.status(403).json({ error: inWords('Only a patient fills their own details.') }); return; }
   const b = z.object({
     phone: field, email: field, address: z.string().trim().max(500), country: field, id_number: field, emergency_contact: field, emergency_phone: field, visa_number: field,
     date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')),
@@ -395,7 +396,7 @@ linkRouter.post('/:token/issues', async (req: Request, res: Response) => {
 async function doctorOf(req: Request, res: Response) {
   const who = await personOf(String(req.params.token));
   if (!who) { gone(res); return null; }
-  if (who.kind !== 'doctor') { res.status(403).json({ error: 'Only a doctor writes discharge summaries.' }); return null; }
+  if (who.kind !== 'doctor') { res.status(403).json({ error: inWords('Only a doctor writes discharge summaries.') }); return null; }
   return who;
 }
 linkRouter.get('/:token/discharges', async (req: Request, res: Response) => {
