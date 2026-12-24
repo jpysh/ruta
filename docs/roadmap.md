@@ -6,22 +6,15 @@ finishes a line. Last reviewed 24 Dec 2026.
 **Aim:** the easiest phone app for running a residential wellness centre: admin, therapist, doctor and guest, without training.
 
 ## Now
-| Work | Where |
-|---|---|
-| A group's own timetable, copied from an earlier group | Programmes, below |
-| Release 0.7.0: spa and fasting packs, the centre's own words, morning check, prescription photo | [releases](https://github.com/jpysh/ruta/releases) |
+Nothing in flight.
 
 ## Next, in order
-1. **Small faults seen in walks.** "No ID number" is red from the first minute: flag guests from abroad at once, others the day
-   after arrival. Head, foot and hand treatments in the library follow the same-gender rule. Letterhead gets its own row.
-   Current password asked once. One name for the booking slot. The therapist sheet prints on fewer pages.
+1. **Small faults seen in walks.** Printed paper takes 22 to 33 seconds to read when the photo is noisy.
    From the [three-roles walk](design/audit/2026-12-24-three-roles-walk.md): an open link does not reload when a time moves,
    nor mark the move; "Co-therapist not here" is listed last on the admin's day; a room is a bare name ("Ganesha"); a
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
-2. **Programmes:** classes by day of stay, and a centre whose guests share its classes and have no treatments of their own, are built, with a yoga and meditation starter pack; next is a group's own timetable copied from an earlier one ([decision](design/decisions/2026-12-24-programmes.md)).
-   A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
-   mostly empty sheet.
+2. **Programmes:** a group's own timetable, copied from an earlier group ([decision](design/decisions/2026-12-24-programmes.md)).
 3. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
    button that follows the stage.
 4. **Lighter days** as well as pausing; treatments given against promised.

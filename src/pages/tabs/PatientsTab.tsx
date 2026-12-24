@@ -356,7 +356,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const bar = d?.stay?.discharge ? <div className="mt-3"><ChecklistBar label={inWords("Discharge summary")} done={d.stay.discharge.done} total={d.stay.discharge.total} onClick={() => setChecklist(true)} /></div> : null;
   // Story s18 (#422): what a new patient needs, on the arrival days, each step opening its own line.
   const up = d?.stay ?? d?.coming ?? null;
-  const arriving = !!up && (up.day <= 3 || !up.vitals);
+  const arriving = !!up && (up.day <= 3 || (!noDoctor && !up.vitals));
   const steps = d && up && arriving ? ([
     ...(noDoctor ? [] : [['Consultation', !!(d.last_consultation || d.next_consultation), d.next_consultation ? visit(d.next_consultation, true) : d.last_consultation ? `Seen ${visit(d.last_consultation, false)}` : undefined, () => book({ id: d.id, name: d.name, consult: true })]]),
     ['Diet', !!d.plan_name, d.plan_name || undefined, () => changeMeals(d)],
@@ -437,7 +437,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             {d.feedback ? <TextRow label="Their stay">{`${({ good: "Very good", fine: "Fine", poor: "Not good" } as Record<string, string>)[d.feedback.rating] ?? d.feedback.rating}${d.feedback.note ? `: “${d.feedback.note}”` : ""}`}</TextRow> : null}
             {d.readings.length ? <TextRow label="Readings">{d.readings.map((r) => `${r.text} · ${dayText(r.date)}`).join("  ·  ")}</TextRow> : null}
             <TextRow label="Plan" faint={!d.doctor_plan} onClick={() => setPlan(d.doctor_plan || '')}>{d.doctor_plan || 'No plan written yet'}</TextRow>
-            {up && d.prescriptions !== undefined ? <ChangeLine label="Prescription" value={d.prescriptions ? `${d.prescriptions} ${d.prescriptions === 1 ? "page" : "pages"} kept` : "Add prescription"} faint={!d.prescriptions} onClick={() => setPaper(true)} /> : null}
+            {up && d.prescriptions !== undefined && (!noDoctor || d.prescriptions) ? <ChangeLine label="Prescription" value={d.prescriptions ? `${d.prescriptions} ${d.prescriptions === 1 ? "page" : "pages"} kept` : "Add prescription"} faint={!d.prescriptions} onClick={() => setPaper(true)} /> : null}
             <TextRow label="Not for them" faint={!limitsText(d.treatment_limits)} onClick={() => setLimitsOpen(true)}>{limitsText(d.treatment_limits) || 'Nothing ruled out'}</TextRow>
           </ListGroup>
           {/* Story 4: everything a patient may have is a row with an arrow, filled when it is decided; nothing is forced. Grouped by what the admin does with it: the stay they sell and plan, then the records they keep. */}
@@ -451,7 +451,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             ) : null}
           </ListGroup>
           {/* Arrival (#219): the first days, until the intake is written. Then the plan follows from the consultation. */}
-          {d.stay && (d.stay.day <= 3 || !d.stay.vitals) ? (
+          {/* No doctor, no vitals or tests to ask for; what is already written stays in sight. */}
+          {d.stay && (noDoctor ? d.stay.vitals || d.stay.concerns || d.stay.tests : d.stay.day <= 3 || !d.stay.vitals) ? (
             <ListGroup title="Arrival notes">
               <TextRow label="Vitals and what they came about" faint={!d.stay.vitals && !d.stay.concerns} onClick={() => setIntake(startIntake(d))}>{d.stay.vitals || d.stay.concerns ? [d.stay.vitals, d.stay.concerns].filter(Boolean).join(' · ') : 'Not written yet'}</TextRow>
               <TextRow label="External tests" faint={!d.stay.tests} onClick={() => setIntake(startIntake(d))}>{d.stay.tests || 'None recorded'}</TextRow>

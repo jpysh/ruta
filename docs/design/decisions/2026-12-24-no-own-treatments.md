@@ -13,7 +13,7 @@ At a yoga or silent retreat every guest does the same day. The app called an emp
 - **Links** show the day's classes, and "No classes on this day." when there are none.
 - **Staff and rooms** show hours only. "Free all day" was wrong for a teacher with five classes.
 - **Setup** still asks for teachers and rooms, as classes need both; both can be left out.
-- **A consultation on arrival** follows the other fact, "A doctor sees guests", as it already did.
+- **A consultation on arrival** follows the other fact, "A doctor sees guests", as it already did. With that one off, a guest's card also leaves out Prescription, vitals and external tests, unless something is already written there.
 
 ## Left out
 Counting class hours as a teacher's busy time. The rota already lists their classes.
