@@ -178,7 +178,7 @@ export function HelpSheet({ open, onOpenChange, centre, supportWhatsapp, trial, 
   };
 
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="Help and plan">
+    <BottomSheet open={open} onOpenChange={onOpenChange} title={trial && admin ? "Help and plan" : "Help"}>
       <ListGroup>
         {supportWhatsapp ? <Row title="Report a problem or an idea" facts="Straight to whoever looks after the app" trailing="›" onClick={() => setWords("")} /> : null}
         {admin && trial ? <Row title="Plan" facts={planHint(trial)} trailing="›" onClick={() => setPlan(true)} /> : null}

@@ -1,5 +1,5 @@
 declare module 'pdfkit';
-import { hoursOn, teamOf, offOnDay, overlaps } from '../availability.js';
+import { eventHitsDay, hoursOn, teamOf, offOnDay, overlaps } from '../availability.js';
 import PDFDocument from 'pdfkit';
 import { PrismaClient } from '@prisma/client';
 import { addHeader, notFixedLine, shortenWords, toMinutes, eventWindow } from './dailySchedulePdf.js';
@@ -7,7 +7,6 @@ import { addHeader, notFixedLine, shortenWords, toMinutes, eventWindow } from '.
 const MIDDAY = 12 * 60;
 const AFTERNOON_END = 16 * 60;
 
-const weekdayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
 
 /** A line inside a time cell. Treatment is bold; an event or an absence is not. */
 export type RotaLine = { t: string; text: string; bold: boolean; grey?: boolean; noTime?: boolean };
@@ -82,6 +81,11 @@ export const buildRota = (input: {
   const roomOut = (a: { room_id: string | null; start_time: string; duration_minutes: number }) => {
     const s = toMinutes(a.start_time);
     return !!a.room_id && offOnDay(timeOff, 'room', a.room_id, day).some((b) => overlaps(b.s, b.e, s, s + (a.duration_minutes || 0)));
+  };
+  // A partner who is off is said on the line of the one who is in, or two rows of one sheet disagree.
+  const partnerOff = (id: string, a: { start_time: string; duration_minutes: number }) => {
+    const s = toMinutes(a.start_time);
+    return hoursOn(input.staff.find((x) => x.id === id)?.weekly_schedule, day) === null || offOnDay(timeOff, 'staff', id, day).some((b) => overlaps(b.s, b.e, s, s + (a.duration_minutes || 0)));
   };
   const roomName = (a: { room_id: string | null; start_time: string; duration_minutes: number }) =>
     a.room_id ? `${roomById[a.room_id] || a.room_id}${roomOut(a) ? ' (out)' : ''}` : '';
@@ -164,7 +168,7 @@ export const buildRota = (input: {
       const inSlot = (t: string) => toMinutes(t) >= slot.start && toMinutes(t) < slot.end;
       const lines: RotaLine[] = [
         ...mine.filter((a) => inSlot(a.start_time)).flatMap((a) => {
-          const partners = teamOf(a).filter((id) => id !== s.id).map((id) => staffName.get(id) || id);
+          const partners = teamOf(a).filter((id) => id !== s.id).map((id) => `${staffName.get(id) || id}${partnerOff(id, a) ? ' (OFF: needs someone)' : ''}`);
           return [
             {
               t: a.start_time,
@@ -248,24 +252,22 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
   const day = new Date(dateISO);
-  const weekday = weekdayNames[day.getDay()];
 
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   const centreName = settings?.centre_name || process.env.CENTRE_NAME || 'Wellness Centre';
 
-  const [rooms, patients, therapies, staff, appts, eventsByDate, weeklyEvents, timeOff] = await Promise.all([
+  const [rooms, patients, therapies, staff, appts, allEvents, timeOff] = await Promise.all([
     prisma.therapyRoom.findMany(),
     prisma.patient.findMany(),
     prisma.therapy.findMany(),
     prisma.staff.findMany(staffId ? undefined : { where: { role } }),
     // A cancelled treatment is not on paper (#161); a no-show still is, marked (#94).
     prisma.appointment.findMany({ where: { scheduled_date: day, status: { not: 'cancelled' } } }),
-    prisma.programEvent.findMany({ where: { OR: [{ date: day }, { AND: [{ start_date: { lte: day } }, { end_date: { gte: day } }] }] } }),
-    prisma.programEvent.findMany({ where: { recurrence: 'weekly' } }),
+    prisma.programEvent.findMany(),
     prisma.timeOff.findMany({ where: { entity_type: { in: ['staff', 'room'] } } }),
   ]);
 
-  const events = [...eventsByDate, ...weeklyEvents.filter((e) => Array.isArray(e.weekdays) && e.weekdays.includes(weekday))];
+  const events = allEvents.filter((e) => eventHitsDay(e, day));
 
   const w = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const x = doc.page.margins.left;
