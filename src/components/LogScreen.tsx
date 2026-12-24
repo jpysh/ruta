@@ -1,15 +1,15 @@
 /**
  * The Log (#130): what changed in the last month, newest first, one sentence
- * each, under Today, Yesterday and dates. The newest change, when the app can
- * put it back, has Undo. Opened from Settings.
+ * each, under Today, Yesterday and dates. A change less than a day old that the
+ * app can put back has Undo. Opened from Settings.
  */
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import PageHead from "@/components/PageHead";
-import { Empty, EntryRow, dayText, ErrorLine, ListGroup, Loading, undoBatch } from "@/components/kit";
+import { Empty, EntryRow, dayText, ErrorLine, ListGroup, Loading, undoBatch, undoWrite } from "@/components/kit";
 
-type Entry = { id: string; at: string; who: "you" | "the app" | "the guest" | "the doctor"; text: string; undo: string | null; undone: boolean };
+type Entry = { id: string; at: string; who: "you" | "the app" | "the guest" | "the doctor"; text: string; undo: string | null; undone: boolean; how?: "rest" | "plan"; patient_id?: string };
 
 export function LogScreen({ timezone, refresh }: { timezone: string; refresh: () => Promise<void> }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -36,7 +36,11 @@ export function LogScreen({ timezone, refresh }: { timezone: string; refresh: ()
   }
 
   const undo = async (e: Entry) => {
-    if (await undoBatch(e.undo!, async () => { await refresh(); load(); })) toast("Put back as it was");
+    const after = async () => { await refresh(); load(); };
+    const done = e.how === "rest" ? undoWrite(() => fetch(`${API_BASE}/timeoff/${e.undo}`, { method: "DELETE" }), after)
+      : e.how === "plan" ? undoWrite(() => fetch(`${API_BASE}/patients/${e.patient_id}/next-week/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo_id: e.undo }) }), after)
+      : undoBatch(e.undo!, after);
+    if (await done) toast("Put back as it was");
   };
 
   return (
