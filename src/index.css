@@ -132,7 +132,7 @@
      its keyboard and screen-reader behaviour. */
   input[role="switch"] {
     appearance: none; flex: none; position: relative; width: 51px; min-width: 51px; height: 31px; min-height: 31px;
-    border-radius: 9999px; background: hsl(var(--input) / 0.45); cursor: pointer; transition: background 0.2s;
+    border-radius: 9999px; background: hsl(var(--input)); cursor: pointer; transition: background 0.2s;
   }
   input[role="switch"]::before {
     content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 9999px;

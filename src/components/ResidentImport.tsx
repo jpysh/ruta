@@ -88,12 +88,12 @@ export function ResidentRows({ rows, set }: { rows: Resident[]; set: Dispatch<Se
             <span className={`min-w-0 break-words ${noteText}`}>{[GENDER[r.gender], r.arriving && r.leaving ? `${dayYear(r.arriving)} – ${dayYear(r.leaving)}` : "No dates", r.phone].filter(Boolean).join(" · ")}</span>
             <Btn kind="quiet" inline className="flex-none text-sm" aria-label={`${open === i ? "Done" : "Change"} ${r.name}`} onClick={() => setOpen(open === i ? null : i)}>{open === i ? "Done" : "Change"}</Btn>
           </div>
-          {open === i || r.problems.includes("no_name") || r.problems.includes("invalid") ? <input aria-label="Name" {...properNoun} maxLength={80} className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" defaultValue={r.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== r.name) void fix(i, { name: e.target.value.trim() }); }} /> : null}
+          {open === i || r.problems.includes("no_name") || r.problems.includes("invalid") ? <input aria-label="Name" {...properNoun} maxLength={80} className="h-11 rounded-xl border border-input bg-background px-3 text-base" defaultValue={r.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== r.name) void fix(i, { name: e.target.value.trim() }); }} /> : null}
           {open === i || r.problems.includes("no_gender") ? <Seg<Resident["gender"]> options={[["female", "Woman"], ["male", "Man"]]} value={r.gender} onChange={(gender) => void fix(i, { gender })} /> : null}
           {open === i || r.problems.some((p) => p === "bad_date" || p === "leaving_past" || p === "leaving_before_arriving") ? (
             <div className="grid grid-cols-2 gap-2">
-              <input type="date" aria-label={`${r.name} arriving`} className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
-              <input type="date" aria-label={`${r.name} leaving`} className="h-11 rounded-xl border border-input/45 bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
+              <input type="date" aria-label={`${r.name} arriving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
+              <input type="date" aria-label={`${r.name} leaving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
             </div>
           ) : null}
           {open === i || r.problems.length ? <Btn kind="destructive" inline className="-ml-1 justify-self-start text-sm" onClick={() => { setOpen(null); set(rows.filter((_, j) => j !== i)); }}>Leave out</Btn> : null}

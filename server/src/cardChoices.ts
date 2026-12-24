@@ -624,6 +624,8 @@ export type WeekPlan = {
   consulted: boolean;
   /** Why a first plan does not start on the day of a consultation still ahead (#1461). */
   starts_why?: string;
+  /** Treatments already booked in these days, so a standard plan over them can say what stays (#1428). */
+  booked: { therapy_name: string; count: number }[];
   /** Therapies the doctor ruled out for this patient. */
   not_for: { therapy_id: string; why?: string }[];
 };
@@ -656,10 +658,11 @@ export function block(n: number, load: number[]): number[] {
  * where the guard allows, else the nearest free time. It covers the next seven
  * days, or with `days` up to 28 (#1428), never past the day before leaving; a
  * review stays every seventh day. `swaps` replaces a line's therapy; `only` keeps
- * just the ticked lines. Proposing and booking both call this, so the sheet never
+ * just the ticked lines; `fresh` leaves this week out, for a standard plan that takes
+ * its place mid-stay. Proposing and booking both call this, so the sheet never
  * shows what Book all would refuse.
  */
-export async function planNextWeek(patientId: string, reviewISO: string, prisma: PrismaClient, opts: { swaps?: Record<string, string>; only?: string[]; review?: boolean; sessions?: Record<string, number>; days?: number } = {}): Promise<WeekPlan | null> {
+export async function planNextWeek(patientId: string, reviewISO: string, prisma: PrismaClient, opts: { swaps?: Record<string, string>; only?: string[]; review?: boolean; sessions?: Record<string, number>; days?: number; fresh?: boolean } = {}): Promise<WeekPlan | null> {
   const review = new Date(`${reviewISO}T00:00:00.000Z`);
   const patient = await prisma.patient.findUnique({ where: { id: patientId } });
   if (!patient) return null;
@@ -738,6 +741,8 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     e.dates.add(isoOf(a.scheduled_date));
     byTherapy.set(a.therapy_id, e);
   }
+  // A standard plan instead of this week: its counts decide, not this week's weekdays. What is booked already stays booked.
+  if (opts.fresh) byTherapy.clear();
   const consult = [...past].reverse().find((a) => a.Therapy?.is_consultation);
   type Pref = { staff_id: string | null; room_id: string | null };
   type Building = WeekLine & { _pref: Pref; _dates: string[]; /** Placed by a count, so a day can give way to another. */ _moves?: boolean };
@@ -756,7 +761,9 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
   const prep = Math.max(0, ...starting.filter((x) => x.t.before_purification).map((x) => x.n));
   const load = open.map(() => 0);
   for (const { id, t, n } of starting) {
-    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: settings?.opening_time || '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: null, room_id: null }, _dates: [] };
+    // One they already have keeps its hour, therapist and room.
+    const usual = [...past].reverse().find((a) => a.therapy_id === t.id);
+    const l: Building = { from_therapy_id: id, therapy_id: t.id, therapy_name: t.name, start_time: usual?.start_time ?? settings?.opening_time ?? '09:00', staff_name: '', sessions: [], missing: [], skipped: [], moved: [], _pref: { staff_id: usual?.staff_id ?? null, room_id: usual?.room_id ?? null }, _dates: [] };
     const had = once.find((a) => a.therapy_id === t.id);
     if (t.once_per_course && had) l.missing.push({ date: open[0] ?? first, why: `Given once a stay, and theirs is on ${dayLabel(had.scheduled_date)}` });
     else if (t.once_per_course) l._dates = open.length ? [open[Math.min(t.is_purification ? prep : 0, open.length - 1)]] : [];
@@ -829,7 +836,7 @@ export async function planNextWeek(patientId: string, reviewISO: string, prisma:
     from: first, to, starts_why, brief: patient.doctor_plan ?? null,
     review: reviews.find((r) => r.date === reviewDates[0]) ?? null, review_missing: reviewsMissing.find((r) => r.date === reviewDates[0])?.why, reviews, reviews_missing: reviewsMissing,
     days_left: Math.max(0, Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1),
-    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], consulted: !!consult || settings?.doctor_sees_guests === false,
+    days_off: [...days].flatMap(([date, c]) => (c.off ? [{ date, why: c.off }] : [])), not_for: limits?.not_for ?? [], booked: [...new Set(ahead.map((a) => a.Therapy.name))].map((therapy_name) => ({ therapy_name, count: ahead.filter((a) => a.Therapy.name === therapy_name).length })), consulted: !!consult || settings?.doctor_sees_guests === false,
     lines: lines.map(({ _pref, _dates, _moves, ...l }) => ({ ...l, start_time: l.sessions[0]?.start_time || l.start_time, staff_name: l.sessions[0] ? nameOfStaff(l.sessions[0].staff_id, l.sessions[0].co_staff_ids) : nameOfStaff(_pref.staff_id || '', []) })),
   };
 }
