@@ -33,7 +33,8 @@ import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
 import { firstFreeRoom, guestRoomRefusal, guestRoomsFor, lockStays, moveRooms, nightsEnd, ownStayOverlap, roomOn, strangerRoommates } from './guestRooms.js';
 import { checkResidentRows, patientSchema, staySchema } from './residentImport.js';
-import { listIn, oneAtATime, passportIn, readable } from './readPicture.js';
+import { couldBe } from './prescription.js';
+import { bareJpeg, isPdf, listIn, MAX_PAGES, oneAtATime, pagesOf, paperIn, passportIn, readable } from './readPicture.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
@@ -669,7 +670,9 @@ app.get('/patients/:id/day', async (req: Request, res: Response) => {
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date);
   const out = await residentDay(String(req.params.id), date, prisma);
   if (!out) { res.status(404).json({ error: 'Patient not found' }); return; }
-  res.json(out);
+  // Which pages there are is the admin's to know, like the pages themselves (#1428).
+  const prescriptions = req.user?.role === 'admin' ? await prisma.prescriptionPage.count({ where: { patient_id: out.id, stay_id: (out.stay ?? out.coming)?.id ?? '' } }) : undefined;
+  res.json({ ...out, prescriptions });
 });
 
 // Arrival (#219): the first reading, what they came about, tests asked for.
@@ -1411,6 +1414,67 @@ for (const [path, photos, guard] of [
     res.json({ ok: true });
   });
 }
+/**
+ * The doctor's paper, kept with the stay (#1428). Admin only, on every verb: a therapist's account, a private link and
+ * the public API never reach it. A photo is kept without what the phone wrote in it; a PDF as pictures of its pages.
+ */
+const MOST_KEPT = 20;
+app.get('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: Response) => {
+  const pages = await prisma.prescriptionPage.findMany({ where: { patient_id: String(req.params.id) }, select: { id: true, stay_id: true, added_by: true, created_at: true }, orderBy: { created_at: 'asc' } });
+  res.json(pages);
+});
+app.post('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: Response) => {
+  const { stay } = z.object({ stay: z.string().uuid() }).parse(req.query);
+  const patient_id = String(req.params.id);
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  if (!isPdf(file) && file.length > 3_000_000) { res.status(413).json({ error: 'That photo is too large: 3 MB at most.' }); return; }
+  if (!(await prisma.patientStay.count({ where: { id: stay, patient_id } }))) { res.status(404).json({ error: 'Stay not found' }); return; }
+  const got = isPdf(file) ? await oneAtATime(() => pagesOf(file)).catch(() => undefined) : { done: [bareJpeg(file)].filter((x) => x !== null) };
+  if (got === null) { res.status(409).json({ reason: 'BUSY', error: 'Another file is being read. Try again in a moment.' }); return; }
+  if (typeof got?.done === 'number' && got.done > MAX_PAGES) { res.status(400).json({ error: `That PDF has ${got.done} pages. ${MAX_PAGES} at most.` }); return; }
+  const pages = Array.isArray(got?.done) ? got.done : [];
+  if (!pages.length) { res.status(422).json({ error: 'That file could not be opened.' }); return; }
+  if ((await prisma.prescriptionPage.count({ where: { patient_id, stay_id: stay } })) + pages.length > MOST_KEPT) { res.status(409).json({ error: `${MOST_KEPT} pages are kept for one stay. Remove one first.` }); return; }
+  const added_by = req.user?.name || req.user?.email || 'the admin';
+  const ids = pages.map(() => randomUUID());
+  // A moment apart, so the pages of one PDF stay in order.
+  const now = Date.now();
+  await prisma.prescriptionPage.createMany({ data: pages.map((image, i) => ({ id: ids[i], patient_id, stay_id: stay, image, added_by, created_at: new Date(now + i) })) });
+  res.status(201).json({ ids });
+});
+/** What a printed one says, for the sheet to fill and a person to check (#1428). Saves nothing, says nothing in the logs. */
+app.post('/patients/:id/prescriptions/read', requireAdmin, async (req: Request, res: Response) => {
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const [patient, therapies, diets] = await Promise.all([
+    prisma.patient.findUnique({ where: { id: String(req.params.id) }, select: { name: true } }),
+    prisma.therapy.findMany({ where: { is_active: true, is_consultation: false }, select: { id: true, name: true, once_per_course: true, before_purification: true } }),
+    // A purification's diets are dated by its course, never by a paper.
+    prisma.dietTemplate.findMany({ where: { is_active: true, OR: [{ purpose: null }, { purpose: 'everyday' }] }, select: { id: true, name: true } }),
+  ]);
+  if (!patient) { res.status(404).json({ error: 'Patient not found' }); return; }
+  const read = await oneAtATime(() => paperIn(file, therapies.map((t) => ({ id: t.id, name: t.name, by_doctor: t.once_per_course || t.before_purification })), diets)).catch(() => undefined);
+  if (read === null) { res.status(409).json({ reason: 'BUSY', error: 'Another file is being read. Try again in a moment.' }); return; }
+  if (!read) { res.status(422).json({ error: 'That could not be read.' }); return; }
+  const { named, ...paper } = read.done;
+  res.json({ ...paper, not_theirs: named && !couldBe(named, patient.name) ? named : null });
+});
+app.get('/patients/:id/prescriptions/:page', requireAdmin, async (req: Request, res: Response) => {
+  const page = await prisma.prescriptionPage.findFirst({ where: { id: String(req.params.page), patient_id: String(req.params.id) } });
+  if (!page) { res.status(404).json({ error: 'No page kept.' }); return; }
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(Buffer.from(page.image));
+});
+app.delete('/patients/:id/prescriptions/:page', requireAdmin, async (req: Request, res: Response) => {
+  const { count } = await prisma.prescriptionPage.deleteMany({ where: { id: String(req.params.page), patient_id: String(req.params.id) } });
+  if (!count) { res.status(404).json({ error: 'No page kept.' }); return; }
+  res.json({ ok: true });
+});
 app.post('/patients/:id/link', requireAdmin, async (req: Request, res: Response) => {
   const p = await prisma.patient.findUniqueOrThrow({ where: { id: String(req.params.id) } });
   const token = p.link_token && req.query.renew !== '1' && !(await linkLapsed(p.id, prisma)) ? p.link_token : (await prisma.patient.update({ where: { id: p.id }, data: { link_token: newLinkToken() } })).link_token;

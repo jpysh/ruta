@@ -20,25 +20,24 @@ finishes a line. Last reviewed 24 Dec 2026.
    nor mark the move; "Co-therapist not here" is listed last on the admin's day; a room is a bare name ("Ganesha"); a
    guest cannot message until reception's number is set; a discharge summary stays "Draft" after signing; details fields
    lack autofill hints; no therapy says what to wear until the centre writes it.
-2. **A doctor's standard plan picked mid-stay** fills Plan next week, instead of the admin swapping therapies by hand.
-3. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
+2. **Words by centre** (guest, teacher, departure) and the spa pack. Ayurveda examples still show in the therapy form,
    letterhead, first setup, discharge medicines and the shared link's title.
-4. **Prescription photo** kept with the stay, printed ones filled in for checking ([plan](design/audit/2026-12-24-prescriptions-plan.md), #1428).
-5. **Fasting pack** ([decision](design/decisions/2026-12-24-fasting.md)). Diet by day and the
+3. **Fasting pack** ([decision](design/decisions/2026-12-24-fasting.md)). Diet by day and the
    [morning check](design/decisions/2026-12-24-morning-check.md) are done.
-6. **Programmes:** one timetable by day number for yoga, surf, fitness, stress, sleep, group and silent retreats.
+4. **Programmes:** classes by day of stay, for yoga, surf, fitness, sleep and silent retreats ([decision](design/decisions/2026-12-24-programmes.md)).
    A centre without treatments still sees "no therapist is in", "Nothing booked" in red, a consultation on arrival, and a
    mostly empty sheet.
-7. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
+5. **From the best apps:** a free hour lists who has nothing that day; Search opens with arrivals and departures; one stay
    button that follows the stage.
-8. **Lighter days** as well as pausing; treatments given against promised.
+6. **Lighter days** as well as pausing; treatments given against promised.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.
 
 ## Waits for real users
 Off-site backup keys (#1394, #267). Notifications (#1329). Help bot (#1275). AI connector (#100). Screens that need a scroll (#1350).
-Pools and saunas shared by several guests. Reading worn, real passports.
+Pools and saunas shared by several guests. Reading worn, real passports. Reading real printed prescriptions
+(#1428): 34 of 38 lines right on made-up ones. A medicine list. Hourly backups that hold photos once a day, not 48 times.
 
 ## Settled, do not reopen
 No doctor will review: published sources decide. No self-booking, payments, marketing, payroll or GST. No plant medicine,
