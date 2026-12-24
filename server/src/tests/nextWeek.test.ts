@@ -133,6 +133,18 @@ async function main() {
     const noConsult = await raw('POST', `/patients/${fresh.id}/next-week`, { date: REVIEW, review: false, lines: [{ from_therapy_id: consult.id, therapy_id: consult.id }] });
     assert.equal((await noConsult.json()).count, 0, 'a consultation is never a line of the week');
 
+    // A first consultation still ahead (#1461): the plan starts that day, after the doctor, or says why not.
+    const due = async (name: string, at_: string) => {
+      const x = await call('POST', '/patients', { name: `${TAG} ${name}`, gender: 'female', stay: { start_date: day(-1), end_date: day(12) } });
+      await book(consult.id, REVIEW, at_, doc.id, croom.id, 30).then((c) => prisma.appointment.update({ where: { id: c.id }, data: { patient_id: x.id } }));
+      return call('GET', `/patients/${x.id}/next-week?date=${REVIEW}&start=${kati.id}:7`);
+    };
+    const early = await due('Early', '09:00');
+    assert.equal(early.from, REVIEW); assert.equal(early.to, day(6), 'still seven days');
+    assert.ok(early.lines[0].sessions[0].date === REVIEW && early.lines[0].sessions[0].start_time >= '09:30', 'after the consultation');
+    const lateOne = await due('Late', '23:00');
+    assert.equal(lateOne.from, day(1)); assert.match(lateOne.starts_why, /nothing fits after the consultation/);
+
     console.log('Plan next week: this week repeats a week on at its times, a swap changes one line, and Book all books every line and the review or nothing; a once-a-course therapy and the Snehapana before it are left out, and a second one is asked about.');
   } finally {
     await tidy(prisma).catch(() => {});
