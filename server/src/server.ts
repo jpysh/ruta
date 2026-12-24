@@ -33,7 +33,8 @@ import { attentionFor, changesSchema } from './attention.js';
 import { indiaHolidays } from './indiaHolidays.js';
 import { firstFreeRoom, guestRoomRefusal, guestRoomsFor, lockStays, moveRooms, nightsEnd, ownStayOverlap, roomOn, strangerRoommates } from './guestRooms.js';
 import { checkResidentRows, patientSchema, staySchema } from './residentImport.js';
-import { bareJpeg, isPdf, listIn, MAX_PAGES, oneAtATime, pagesOf, passportIn, readable } from './readPicture.js';
+import { couldBe } from './prescription.js';
+import { bareJpeg, isPdf, listIn, MAX_PAGES, oneAtATime, pagesOf, paperIn, passportIn, readable } from './readPicture.js';
 
 if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/ayurcalm_dev?schema=public';
@@ -1440,6 +1441,24 @@ app.post('/patients/:id/prescriptions', requireAdmin, async (req: Request, res: 
   const now = Date.now();
   await prisma.prescriptionPage.createMany({ data: pages.map((image, i) => ({ id: ids[i], patient_id, stay_id: stay, image, added_by, created_at: new Date(now + i) })) });
   res.status(201).json({ ids });
+});
+/** What a printed one says, for the sheet to fill and a person to check (#1428). Saves nothing, says nothing in the logs. */
+app.post('/patients/:id/prescriptions/read', requireAdmin, async (req: Request, res: Response) => {
+  if (!(req.body instanceof Buffer)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const file = Buffer.from(req.body);
+  if (!readable(file)) { res.status(400).json({ error: 'Send a photo or a PDF.' }); return; }
+  const [patient, therapies, diets] = await Promise.all([
+    prisma.patient.findUnique({ where: { id: String(req.params.id) }, select: { name: true } }),
+    prisma.therapy.findMany({ where: { is_active: true, is_consultation: false }, select: { id: true, name: true, once_per_course: true, before_purification: true } }),
+    // A purification's diets are dated by its course, never by a paper.
+    prisma.dietTemplate.findMany({ where: { is_active: true, OR: [{ purpose: null }, { purpose: 'everyday' }] }, select: { id: true, name: true } }),
+  ]);
+  if (!patient) { res.status(404).json({ error: 'Patient not found' }); return; }
+  const read = await oneAtATime(() => paperIn(file, therapies.map((t) => ({ id: t.id, name: t.name, by_doctor: t.once_per_course || t.before_purification })), diets)).catch(() => undefined);
+  if (read === null) { res.status(409).json({ reason: 'BUSY', error: 'Another file is being read. Try again in a moment.' }); return; }
+  if (!read) { res.status(422).json({ error: 'That could not be read.' }); return; }
+  const { named, ...paper } = read.done;
+  res.json({ ...paper, not_theirs: named && !couldBe(named, patient.name) ? named : null });
 });
 app.get('/patients/:id/prescriptions/:page', requireAdmin, async (req: Request, res: Response) => {
   const page = await prisma.prescriptionPage.findFirst({ where: { id: String(req.params.page), patient_id: String(req.params.id) } });
