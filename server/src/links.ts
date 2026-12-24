@@ -346,7 +346,7 @@ async function reviewChoices(stays: Prisma.PatientStayGetPayload<{ include: { Pa
     for (const a of given) if (a.patient_id === s.patient_id) had.set(a.Therapy.name, (had.get(a.Therapy.name) ?? 0) + 1);
     const not = new Set(((s.Patient.treatment_limits as TreatmentLimits | null)?.not_for ?? []).map((n) => n.therapy_id));
     const listed = (lines: [string, number][]) => lines.map(([n, c]) => `${n} ×${c}`).join(', ');
-    const { purification } = await planDiet(s.patient_id, from, null, prisma);
+    const { purification } = await planDiet(s.patient_id, from, today.toISOString().slice(0, 10), null, prisma);
     // Treatment days left: tomorrow to the day before leaving. A longer plan is offered only when it is the shortest of its name.
     const left = Math.round((s.end_date.getTime() - today.getTime()) / DAY_MS) - 1;
     const fits = left < 1 ? [] : starters.filter((c) => !c.blocked.length && (c.days <= left || c.days === Math.min(...starters.filter((x) => x.name === c.name).map((x) => x.days))));
