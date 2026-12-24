@@ -19,3 +19,4 @@
 - The leaving day is left empty, and a review with the doctor is booked every seventh day.
 - The patient's food limits always come before the diet plan. A purification diet is never replaced.
 - The doctor sees what was booked, who prescribed it and who entered it on their round, and can change the plan there.
+- To keep the doctor's paper, tap **Prescription** on the patient's card, then **Take a photo** or **Choose a file**. Only admins see it.
