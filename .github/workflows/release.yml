@@ -28,3 +28,10 @@ jobs:
       # --wait returns when the container is healthy; the first seed can still be running.
       - run: until curl -sf http://localhost:8080/api/health >/dev/null; do sleep 3; done
       - run: npx playwright test --reporter=line --shard=${{ matrix.part }}/4
+      # What the page showed at each step: without it, a test that failed once cannot be explained.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-${{ matrix.part }}
+          path: test-results
+          retention-days: 7

@@ -580,10 +580,22 @@ export async function freeHours(dayISO: string, prisma: PrismaClient, at = new D
   const therapies = ctx.therapies.filter((t) => t.is_active && !t.is_consultation).sort((a, b) => a.duration_minutes - b.duration_minutes);
   const close = toM(ctx.settings?.closing_time || '18:00');
   const from = Math.max(toM(ctx.settings?.opening_time || '09:00'), dayISO === clock.date ? toM(clock.time) : 0);
+  // Of the guest, the therapist and the room depend only on the gender, so a full hour is worked out once and not for
+  // every guest: with one therapist in it took nine seconds, and the whole centre waited.
+  const centre = new Map<string, boolean>();
+  const fits = (t: number, x: Ctx['therapies'][number], id: string) => {
+    const key = `${t} ${x.id} ${ctx.patients.find((p) => p.id === id)?.gender}`;
+    const known = centre.get(key);
+    if (known === false) return false;
+    const bare: Candidate = { scheduled_date: day, start_time: hm(t), duration_minutes: x.duration_minutes, staff_id: null, co_staff_ids: [], room_id: null, patient_id: id, therapy_id: x.id };
+    if (findConflict(bare, ctx)) return false;
+    if (known === undefined) centre.set(key, !!assign(ctx, day, t, x, id));
+    return centre.get(key)!;
+  };
   const out: { hour: string; patients: string[] }[] = [];
   for (let h = Math.floor(from / 60) * 60; h < close; h += 60) {
     const starts = [0, 15, 30, 45].map((m) => h + m).filter((t) => t >= from);
-    const patients = guests.filter((id) => starts.some((t) => therapies.some((x) => t + x.duration_minutes <= close && assign(ctx, day, t, x, id))));
+    const patients = guests.filter((id) => starts.some((t) => therapies.some((x) => t + x.duration_minutes <= close && fits(t, x, id))));
     if (patients.length) out.push({ hour: hm(h), patients });
   }
   return out;
