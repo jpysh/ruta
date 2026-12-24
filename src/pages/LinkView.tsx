@@ -25,7 +25,9 @@ const ASK: [keyof Details, string, string?][] = [["phone", "Your phone", "tel"],
 // Only a foreign guest is asked for a visa (#576); the server's isForeign says the same.
 const foreign = (c: string | null | undefined) => !!c?.trim() && !/^(india|indian|bharat|in)$/i.test(c.trim());
 const asked = (d: Details) => ASK.filter(([k]) => !k.startsWith("visa") || foreign(d.country));
-type Said = { kind: string; appointment_id: string | null; seen: boolean; at: string };
+/** One thing said about a guest: unwell, or an unusual reading the therapist confirmed. */
+type Told = { kind: string; by: string; at: string; yesterday: boolean; note: string | null };
+type Said = { kind: string; note?: string | null; appointment_id: string | null; seen: boolean; at: string };
 type Day = { said?: Said[]; phone?: string | null; details?: Details; who: { kind: "therapist" | "doctor" | "patient"; name: string }; centre: string; date: string; today: string; now: string; arrives?: string | null; feedback?: { given: { rating: string; note: string } | null; visit?: boolean } | null; off?: string | null; away?: string[]; meals?: { meal: string; text: string }[]; classes?: { name: string; start_time: string; end_time: string; room: string | null }[]; items: Item[] };
 
 const VITAL: Record<string, string> = { bp: "BP", pulse: "Pulse", weight: "Weight (kg)", temp: "Temperature", spo2: "SpO₂", sugar: "Blood sugar" };
@@ -70,7 +72,7 @@ export default function LinkView() {
   const [discharge, setDischarge] = useState<DischargeView | null>(null);
   const isDoctor = day?.who.kind === "doctor";
   // The morning round (#423, #1436): everyone in house, reviews due first; the plan written here is what the admin books from.
-  type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: { by: string; at: string; yesterday: boolean; note: string | null; looked?: boolean } | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
+  type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: (Told & { also?: Told[]; looked?: boolean }) | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
   // null until read; false when it could not be: an unread round must never say nobody is in house.
   const [round, setRound] = useState<RoundRow[] | null | false>(null);
   const [seeing, setSeeing] = useState<RoundRow | null>(null);
@@ -142,6 +144,8 @@ export default function LinkView() {
     setDay((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...patch } : x)) });
     const res = await fetch(`${API_BASE}/public/link/${token}/appointments/${item.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) { toast.error((res && [400, 409].includes(res.status) && (await res.json().catch(() => null))?.error) || "Not saved. Check the connection and try again."); load(); }
+    // The admin and the doctor have been told: the card says so.
+    else if (body.vitals) load();
   };
   // Why Done was not taken, under the box that was tapped, until the treatment is right.
   const [stopped, setStopped] = useState<string | null>(null);
@@ -188,10 +192,10 @@ export default function LinkView() {
   const staff = day.who.kind !== "patient";
   // What they told the centre stays on the page, with whether anyone has seen it (#1474).
   const said = (appointment: string | null) => (day.said ?? []).filter((i) => i.appointment_id === appointment).map((i) => {
-    const alert = ["sos", "unwell"].includes(i.kind) && !i.seen;
-    const what = i.kind === "sos" ? "SOS" : ISSUES.find(([k]) => k === i.kind)?.[1] ?? i.kind;
+    const alert = ["sos", "unwell", "reading"].includes(i.kind) && !i.seen;
+    const what = i.kind === "sos" ? "SOS" : i.kind === "reading" ? `Unusual reading, ${i.note}` : ISSUES.find(([k]) => k === i.kind)?.[1] ?? i.kind;
     return (
-      <Callout key={`${i.kind}${i.at}`} tone={alert ? "alert" : "plain"} title={`${what} · sent ${i.at}`}
+      <Callout key={`${i.kind}${i.note}${i.at}`} tone={alert ? "alert" : "plain"} title={`${what} · sent ${i.at}`}
         actions={alert && day.phone ? <LinkBtn inline kind="destructive" target={undefined} href={`tel:${day.phone.replace(/[^+\d]/g, "")}`}>Call the centre</LinkBtn> : null}>
         {i.seen ? "The centre has seen it." : alert ? `On the admin's screen, not marked seen yet. ${ifUrgent}` : "On the admin's list, not marked seen yet."}
       </Callout>
@@ -206,10 +210,11 @@ export default function LinkView() {
   const settled = (r: RoundRow) => !!r.seen && !r.booked_plan && !sick(r);
   // Said to be unwell and no doctor since: opened before it can be "no change".
   const sick = (r: RoundRow) => !!r.unwell && !r.unwell.looked;
-  const unwellLine = (r: RoundRow) => `Unwell ${r.unwell!.yesterday ? "yesterday" : "today"}, said by ${r.unwell!.by} ${r.unwell!.at}`;
+  const toldLine = (u: Told) => (u.kind === "reading" ? `${u.note}${u.yesterday ? " yesterday" : ""} at ${u.at}, saved by ${u.by}` : `Unwell ${u.yesterday ? "yesterday" : "today"}, said by ${u.by} ${u.at}`);
+  const toldAll = (r: RoundRow) => [r.unwell!, ...(r.unwell!.also ?? [])];
   const roundRow = (r: RoundRow) => (
     <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); setPicked(""); }}
-      facts={<>{sick(r) ? <span className="block font-semibold text-destructive">{unwellLine(r)}{r.unwell!.note ? ` · ${r.unwell!.note}` : ""}</span> : null}{r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
+      facts={<>{sick(r) ? toldAll(r).map((u, i) => <span key={i} className="block font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</span>) : null}{r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
         : `Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}{r.booked_plan ? <span className="block font-semibold text-notice">New: plan booked {dayText(r.booked_plan.on)}</span> : null}</>}
       trailing={settled(r) || theirs(r) || sick(r) ? "›" : undefined}
       action={settled(r) || theirs(r) || sick(r) ? undefined : <Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>} />
@@ -244,7 +249,7 @@ export default function LinkView() {
         <section className="mt-3" aria-label="Round">
           {/* What needs the doctor's decision comes first (#990); another doctor's guest is muted, there to know, not to see. */}
           {round ? (<>
-            {roundGroup("Unwell, see first", round.filter((r) => r.unwell))}
+            {roundGroup("See first", round.filter((r) => r.unwell))}
             {roundGroup("Reviews due, not booked", round.filter((r) => r.due && !r.unwell))}
             {roundGroup("Reviews booked today", round.filter((r) => r.booked && !r.unwell))}
             {roundGroup("Everyone else in house", round.filter((r) => !r.due && !r.booked && !r.unwell))}
@@ -345,7 +350,7 @@ export default function LinkView() {
         note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
           {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
-          {sick(seeing) ? <Callout tone="alert" title={unwellLine(seeing)}>{seeing.unwell!.note}</Callout> : null}
+          {sick(seeing) ? <div className="grid gap-2">{toldAll(seeing).map((u, i) => <Callout key={i} tone="alert" title={toldLine(u)}>{u.kind === "reading" ? "Unusual. The therapist confirmed it." : u.note}</Callout>)}</div> : null}
           {seeing.booked_plan ? <Callout tone="notice" title={`Booked by the centre ${dayText(seeing.booked_plan.on)}, since a doctor last saw them`}>{seeing.booked_plan.text.replace(/^Booked plan: /, "")}</Callout> : null}
           <ListGroup><TextRow label={seeing.last ? `Last note · ${dayText(seeing.last.date)}` : "Last note"} faint={!seeing.last}>{seeing.last?.note || "No note yet: a first review."}</TextRow></ListGroup>
           {seeing.facts ? (
