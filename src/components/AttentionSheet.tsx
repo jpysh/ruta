@@ -119,9 +119,11 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   const urgent = problems.filter((p) => p.urgent && !dismissed.includes(p.id));
   const notes = problems.filter((p) => p.problem_class === "worth_knowing" && p.kind !== "IDLE_RESIDENT" && !p.urgent && !dismissed.includes(p.id) && !(dayOver && p.kind === "CONSULTED"));
   const patientAll = items.filter((i) => i.section === "Patients" && i.kind === "action");
-  const GROUPED = ["no_diet", "arrival_open", "round_plan"];
+  const GROUPED = ["round_plan", "no_diet", "arrival_open"];
   const groups = GROUPED.map((r) => ({ rule: r, list: patientAll.filter((i) => i.rule === r) })).filter((g) => g.list.length >= (g.rule === "round_plan" ? 2 : 3) && !shown.includes(g.rule));
-  const patientAct = patientAll.filter((i) => !groups.some((g) => g.rule === i.rule));
+  // A plan the doctor changed (#1436) keeps its own row, first, so one tap opens the week to book, whatever else that patient needs.
+  const planRows = groups.some((g) => g.rule === "round_plan") ? [] : patientAll.filter((i) => i.rule === "round_plan");
+  const patientAct = patientAll.filter((i) => i.rule !== "round_plan" && !groups.some((g) => g.rule === i.rule));
   const patientRows = Object.values(patientAct.reduce<Record<string, AttentionItem[]>>((by, i) => { (by[i.patient_id ?? i.who] ??= []).push(i); return by; }, {}));
   const teamAct = items.filter((i) => i.section === "Team" && i.kind === "action");
   const didForYou = replans.filter((b) => !dismissed.includes(b.batch_id));
@@ -130,7 +132,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   // What a guest said on leaving, when it was good or fine (#509): grey, under Patients.
   const offToday = teamInfo.filter((i) => i.rule === "on_leave");
   const patientInfo = items.filter((i) => i.kind === "information" && i.section === "Patients");
-  const empty = act.length + urgent.length + notes.length + didForYou.length + patientAct.length + groups.length + patientInfo.length + teamAct.length + teamInfo.length + (tomorrow?.count ?? 0) + (coming?.length ?? 0) === 0;
+  const empty = act.length + urgent.length + notes.length + didForYou.length + patientAct.length + planRows.length + groups.length + patientInfo.length + teamAct.length + teamInfo.length + (tomorrow?.count ?? 0) + (coming?.length ?? 0) === 0;
 
   // Nothing left: say so, then get out of the way, as the design does. Not
   // while an Undo is showing: with the pill gone it could not be reached again.
@@ -296,7 +298,9 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
         </ListGroup> : null,
       }, {
         name: "Patients", count: new Set(patientAll.map((i) => i.patient_id ?? i.id)).size,
-        body: patientRows.length + patientInfo.length + groups.length ? <ListGroup>{groups.map((g) => {
+        body: patientRows.length + planRows.length + patientInfo.length + groups.length ? <ListGroup>{planRows.map((i) => (
+          <Row key={i.id} title={i.who} facts={i.what} trailing={i.action === "week" ? "Plan next week ›" : "Open card ›"} onClick={() => onItem(i)} />
+        ))}{groups.map((g) => {
           const n = new Set(g.list.map((i) => i.patient_id)).size;
           const showBtn = <button type="button" className={tb()} onClick={() => setShown([...shown, g.rule])}>Show the {n}</button>;
           const by = [...new Set(g.list.map((i) => i.by))];
@@ -311,8 +315,8 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
             {showBtn}
           </>, true) : item(g.rule, `Arrival notes not written · ${n} guests`, null, showBtn);
         })}{patientRows.map((g) => {
-          // Two things for one patient are one row; their card reaches both, unless one tap answers both.
-          const i = g.some((x) => x.action !== g[0].action || x.move) && g.length > 1 ? { ...g[0], action: "card" as const, move: undefined } : g[0];
+          // Two things for one patient are one row; their card reaches both.
+          const i = g.length > 1 ? { ...g[0], action: "card" as const, move: undefined } : g[0];
           return <Row key={i.id} title={i.who} facts={g.map((x) => x.what).join(" · ")} trailing={i.move ? `Move to ${i.move.room_name} ›` : { card: "Open card ›", diet: "Choose diet ›", summary: "Summary ›", followup: "Follow up ›", move: "Open card ›", week: "Plan next week ›" }[i.action ?? "card"]} onClick={() => onItem(i)} />;
         })}{patientInfo.map((i) => <Row key={i.id} title={i.who} facts={i.what} trailing="Open card ›" onClick={() => onItem(i)} />)}</ListGroup> : null,
       }, {

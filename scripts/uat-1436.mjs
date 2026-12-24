@@ -14,11 +14,12 @@ const doctor = staff.find((s) => s.role === 'doctor');
 const link = (await (await fetch(`${APP}/api/staff/${doctor.id}/link`, { method: 'POST', headers: auth, body: '{}' })).json()).token;
 const { today } = await (await fetch(`${APP}/api/public/link/${link}`)).json();
 const round = async () => (await fetch(`${APP}/api/public/link/${link}/round`)).json();
-const b = await chromium.launch();
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const page = async (big) => {
   const ctx = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   await ctx.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
   if (big) await ctx.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
+  ctx.setDefaultTimeout(8000);
   return ctx.newPage();
 };
 const shot = async (p, name) => { await p.waitForTimeout(700); await p.screenshot({ path: `${OUT}/${name}.png` }); const cut = await p.evaluate(cutText); console.log(name, 'cut text:', JSON.stringify(cut), 'sideways:', await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)); };
@@ -29,14 +30,15 @@ try {
   console.log('in house on the round:', (await round()).length, 'seen before:', (await round()).filter((r) => r.seen).length);
   await shot(p, '1-round');
   // A tap is a click on a button on screen; nothing else is pressed.
+  const already = (await round()).filter((r) => r.seen && !r.seen.changed).length; const before = (await round()).filter((r) => r.seen).length;
   let taps = 0; const t0 = Date.now();
   for (; taps < 10; taps++) {
     await p.getByRole('button', { name: /^Seen, no change: / }).first().tap();
-    await p.waitForFunction((n) => (document.querySelector('section[aria-label="Round"]').textContent.match(/✓ Seen/g) || []).length === n, taps + 1);
+    await p.waitForFunction((n) => (document.querySelector('section[aria-label="Round"]').textContent.match(/✓ Seen/g) || []).length === n, already + taps + 1);
   }
   const seen = (await round()).filter((r) => r.seen);
-  console.log(`taps: ${taps}, visits kept: ${seen.length}, by ${[...new Set(seen.map((r) => r.seen.by))]}, ${Date.now() - t0} ms`);
-  if (seen.length !== 10) throw new Error('ten taps were not ten visits');
+  console.log(`taps: ${taps}, visits kept: ${seen.length - before}, by ${[...new Set(seen.map((r) => r.seen.by))]}, ${Date.now() - t0} ms`);
+  if (seen.length - before !== 10) throw new Error('ten taps were not ten visits');
   await shot(p, '2-ten-seen');
   await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(600);
   console.log('after Undo:', (await round()).filter((r) => r.seen).length);
@@ -53,10 +55,11 @@ try {
   const l = await page(true); await open(l); await shot(l, '5-round-200');
   await l.getByRole('button', { name: /^Seen, no change: / }).first().scrollIntoViewIfNeeded(); await shot(l, '6-round-200-rows');
   // The admin's side: one row, then the week to book from the doctor's words.
-  const a = await page(); await a.goto(`${APP}/admin/schedule`); await a.waitForTimeout(2500);
-  await a.getByRole('button', { name: /need|to fix|things/i }).first().tap();
-  const row = a.getByText(/changed 2 plans/); await row.scrollIntoViewIfNeeded(); await shot(a, '7-admin-one-row');
-  await a.getByRole('button', { name: 'Show the 2' }).tap();
+  const a = await page(); await a.goto(`${APP}/`); await a.waitForTimeout(2500);
+  await a.getByRole('button', { name: 'Menu', exact: true }).tap(); await a.waitForTimeout(700);
+  await a.getByRole('dialog').last().getByRole('button', { name: /need you/ }).tap(); await a.waitForTimeout(1500);
+  const row = a.getByText(/changed \d+ plans/); await row.scrollIntoViewIfNeeded(); await shot(a, '7-admin-one-row');
+  await a.getByRole('button', { name: /^Show the \d+$/ }).tap();
   const one = a.getByRole('button', { name: /changed the plan/ }).first(); await one.scrollIntoViewIfNeeded(); await shot(a, '8-admin-each');
   await one.tap(); await a.waitForTimeout(1500); await shot(a, '9-admin-book');
 } finally { await b.close(); }
