@@ -58,6 +58,9 @@ export function FromFile({ onText }: { onText: (text: string) => unknown }) {
   );
 }
 
+/** A list just read: what needs fixing first, for it was off a phone's screen under the good rows (#1426). Only then, never after a fix, so a row stays under the finger. */
+export const redFirst = (rows: Resident[]) => [...rows.filter((r) => r.problems.length), ...rows.filter((r) => !r.problems.length)];
+
 const GENDER: Record<string, string> = { female: "Woman", male: "Man", other: "Other" };
 
 /** Rows as they came; one that does not fit is red and fixed where it stands, and any other opens with Change. Only the admin leaves one out. */
@@ -103,6 +106,8 @@ export function ResidentRows({ rows, set }: { rows: Resident[]; set: Dispatch<Se
 export function ResidentsFromSheet({ open, onClose, onAdded, onUndone, group }: { open: boolean; onClose: () => void; onAdded: (created: unknown[]) => void; /** Undo took these away again. */ onUndone?: (ids: string[]) => void; /** The organiser's list (#1196): a name without dates comes for the group's. */ group?: { name: string; start_date: string; end_date: string } }) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Resident[]>([]);
+  // Rows read anew may stand elsewhere: the one open for Change is closed, not swapped for its neighbour.
+  const [lists, setLists] = useState(0);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   // Saved from this list so far: a second try after a refusal belongs to the same Undo.
@@ -119,7 +124,9 @@ export function ResidentsFromSheet({ open, onClose, onAdded, onUndone, group }: 
     setWhy("");
     let got = t.trim() ? await checkResidents(t) : [];
     if (group && got.some((r) => !r.arriving && !r.leaving)) got = await checkResidents(asTable(got.map((r) => (!r.arriving && !r.leaving ? { ...r, arriving: group.start_date, leaving: group.end_date } : r))));
-    if (mine === asked.current) setRows((was) => (file ? [...was, ...got] : got));
+    if (mine !== asked.current) return;
+    setRows((was) => redFirst(file ? [...was, ...got] : got));
+    setLists((n) => n + 1);
   };
   const ready = rows.length > 0 && rows.every((r) => !r.problems.length);
   // One toast and one Undo for the whole list, once its sheet is away. What is still in the list stays in it.
@@ -160,7 +167,7 @@ export function ResidentsFromSheet({ open, onClose, onAdded, onUndone, group }: 
       <Area label="Message or list" rows={4} {...properNoun} placeholder={"Maria Lopez F 2 Jan to 16 Jan +34 612 345 678"} value={text} onChange={(e) => void read(e.target.value)} />
       <FromFile onText={(t) => read(t, true)} />
       {why ? <p role="alert" className="mt-3 text-sm font-semibold text-destructive">{why}</p> : null}
-      {rows.length ? <ResidentRows rows={rows} set={setRows} /> : null}
+      {rows.length ? <ResidentRows key={lists} rows={rows} set={setRows} /> : null}
     </BottomSheet>
   );
 }

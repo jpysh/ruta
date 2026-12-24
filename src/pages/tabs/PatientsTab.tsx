@@ -677,6 +677,14 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     }
   };
 
+  // Put away with something typed, it is kept and one tap opens it again, as New patient does (#1425).
+  const closeDetails = () => {
+    const p = infoPatient, d = infoDraft;
+    setInfoPatient(null);
+    // The dates are the stays', not typed here.
+    if (!p || !d || (Object.keys(d) as (keyof PatientRow)[]).every((k) => ['actualStart', 'actualEnd', 'stays'].includes(k) || (d[k] ?? '') === (p[k] ?? ''))) return;
+    toast(`${p.name.split(' ')[0]}'s details are not saved yet`, { action: { label: 'Open', onClick: () => { void showPatientInfo(p); setInfoDraft(d); } } });
+  };
   const saveDetails = async () => {
     if (!infoDraft) return;
     const d = infoDraft;
@@ -814,7 +822,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         </More>
       </BottomSheet>
       {/* Filled over time (story 4): every field is editable at once, one Save, and the history of treatments and stays under it. */}
-      <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) setInfoPatient(null); }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
+      <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) closeDetails(); }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
         foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} ok={birthOk(infoDraft?.dob || '') && birthOk(infoDraft?.passportUntil || '')} />}>
         {infoPatient && infoDraft ? (<>
           <Text label="Name" {...properNoun} value={infoDraft.name} onChange={(e) => setInfoDraft({ ...infoDraft, name: e.target.value })} />
@@ -837,7 +845,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
           <Text label="Email (optional)" type="email" inputMode="email" value={infoDraft.email || ''} onChange={(e) => setInfoDraft({ ...infoDraft, email: e.target.value })} />
           <Text label="Medical notes (optional)" value={infoDraft.medicalNotes || ''} onChange={(e) => setInfoDraft({ ...infoDraft, medicalNotes: e.target.value })} />
           <ListGroup title="Stays" count={infoStays?.length}>
-            {infoStays === null ? <Loading rows={1} /> : infoStays.length ? infoStays.map((st) => <Row key={st.id} title={`${stayDay(st.start_date)} to ${stayDay(st.end_date)}`} facts={`${st.duration_days} days`} onClick={() => { setStayFor({ patient: infoPatient, target: { id: st.id, start: st.start_date.slice(0, 10), end: st.end_date.slice(0, 10), package: null, accommodation: null } }); setInfoPatient(null); }} />) : <Empty text="No stays yet." />}
+            {infoStays === null ? <Loading rows={1} /> : infoStays.length ? infoStays.map((st) => <Row key={st.id} title={`${stayDay(st.start_date)} to ${stayDay(st.end_date)}`} facts={`${st.duration_days} days`} onClick={() => { setStayFor({ patient: infoPatient, target: { id: st.id, start: st.start_date.slice(0, 10), end: st.end_date.slice(0, 10), package: null, accommodation: null } }); closeDetails(); }} />) : <Empty text="No stays yet." />}
           </ListGroup>
           {/* Nearest to today first: that is what is asked about; the rest is one tap away. */}
           <ListGroup title="Treatments" count={infoAppointments?.length}>
