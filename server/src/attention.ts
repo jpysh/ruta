@@ -12,7 +12,7 @@ import { centreClock } from './availability.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { loadDay, staffDay } from './appointmentGuard.js';
 import { loadDietsForDay } from './dietResolution.js';
-import { kindOf } from './kinds/index.js';
+import type { Facts } from './kinds/kind.js';
 import { firstFreeRoom, nightsEnd, outNight, roomOn, spans } from './guestRooms.js';
 
 const DAY_MS = 86400000;
@@ -32,25 +32,27 @@ export type Rule = {
   from?: string;
   /** A rule whose data does not exist yet: it shows, and raises nothing. */
   waiting?: string;
+  /** The fact about the centre it rests on (#1453): off to start with where that is not so. */
+  needs?: keyof Facts;
 };
 
 export const RULES: Rule[] = [
   { id: 'day', section: 'Day', kind: 'action', locked: true, on: true, name: 'A therapist is not in, a room is out, or treatments clash' },
   // Grey before midday (#983): the summary is written during the leaving day, so a morning count is noise.
-  { id: 'leaves_today', section: 'Patients', kind: 'action', on: true, name: 'Leaves today and has no discharge summary' },
+  { id: 'leaves_today', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Leaves today and has no discharge summary' },
   // Off by default (#983): true of nearly every guest every day, so it turned the pill red on a normal day.
-  { id: 'arrival_open', section: 'Patients', kind: 'action', on: false, hours: 24, from: 'of arriving', name: 'Arrival notes not written' },
-  { id: 'no_diet', section: 'Patients', kind: 'action', on: true, hours: 24, from: 'of arriving', name: 'No diet plan' },
+  { id: 'arrival_open', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: false, hours: 24, from: 'of arriving', name: 'Arrival notes not written' },
+  { id: 'no_diet', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, hours: 24, from: 'of arriving', name: 'No diet plan' },
   { id: 'room_out', section: 'Patients', kind: 'action', on: true, name: "A guest's room is out of use" },
   { id: 'no_room', section: 'Patients', kind: 'action', on: true, name: 'Staying tonight with no guest room' },
   { id: 'form_c', section: 'Patients', kind: 'action', on: true, name: 'Form C for a foreign guest, due a day after arriving' },
   { id: 'papers', section: 'Patients', kind: 'action', on: true, name: 'Papers: no ID number, a visa ending before the stay, or a stay extended after Form C' },
-  { id: 'follow_up', section: 'Patients', kind: 'action', on: true, name: 'Follow-up due after discharge' },
-  { id: 'review_due', section: 'Patients', kind: 'action', on: true, name: "A doctor's review is due and not booked" },
-  { id: 'round_plan', section: 'Patients', kind: 'action', on: true, name: 'The doctor changed a plan on the round' },
-  { id: 'next_week', section: 'Patients', kind: 'action', on: true, name: 'Reviewed, and the week after the review is not booked' },
-  { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
-  { id: 'vitals', section: 'Team', kind: 'action', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
+  { id: 'follow_up', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Follow-up due after discharge' },
+  { id: 'review_due', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: "A doctor's review is due and not booked" },
+  { id: 'round_plan', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'The doctor changed a plan on the round' },
+  { id: 'next_week', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: true, name: 'Reviewed, and the week after the review is not booked' },
+  { id: 'leaves_tomorrow', section: 'Patients', kind: 'action', needs: 'doctor_sees_guests', on: false, name: 'Leaves tomorrow and the discharge summary is not started' },
+  { id: 'vitals', section: 'Team', kind: 'action', needs: 'own_treatments', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
   { id: 'feedback', section: 'Patients', kind: 'information', on: true, name: 'A guest said their stay was good or fine' },
   { id: 'feedback_poor', section: 'Patients', kind: 'action', on: true, name: 'A guest said their stay was not good' },
   { id: 'on_leave', section: 'Team', kind: 'information', on: true, name: 'Who is on leave today' },
@@ -111,8 +113,8 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   // A day asked for that is not today reads at midday, so the answer does not depend on the hour.
   const timeNow = today === clock.date ? clock.time.slice(0, 5) : '12:00';
   const hourNow = Number(timeNow.slice(0, 2));
-  // The defaults, as this kind of centre starts, then the admin's changes.
-  const defaults = changed(RULES, kindOf(settings?.centre_kind).rules);
+  // The defaults, as the facts about this centre have them, then the admin's changes.
+  const defaults = RULES.map((r) => ({ ...r, on: r.on && !(r.needs && settings?.[r.needs] === false) }));
   const rules = changed(defaults, settings?.attention_rules);
   const rule = (id: string) => rules.find((r) => r.id === id)!;
 

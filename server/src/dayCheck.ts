@@ -362,7 +362,8 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
   // On a closed day nothing booked is the point, not a failure.
   const closure = closureOn(ctx.settings, ctx.timeOff, day);
   const shutToday = closure !== null;
-  for (const stay of shutToday ? [] : stays) {
+  // Nor where guests have no treatments of their own (#1453).
+  for (const stay of shutToday || ctx.settings?.own_treatments === false ? [] : stays) {
     if (booked.has(stay.patient_id)) continue;
     // Someone on a group's programme, or named on a class, has something to do that day (#1452).
     if (events.some((e) => !e.is_optional && eventHitsDay(e, day) && ((e.patients_scope === 'group' && !!stay.group_name && e.group_name === stay.group_name) || (e.patients_scope === 'custom' && e.patient_ids.includes(stay.patient_id))))) continue;

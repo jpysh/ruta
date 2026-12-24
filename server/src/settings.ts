@@ -68,6 +68,8 @@ const settingsSchema = z.object({
   patient_support_whatsapp: z.string().trim().regex(/^\d{8,15}$/, 'Use international format with no + or leading zero, e.g. 420777558262').or(z.literal('')).nullish(),
   setup_complete: z.boolean().optional(),
   centre_kind: z.enum(KIND_IDS).optional(),
+  own_treatments: z.boolean().optional(),
+  doctor_sees_guests: z.boolean().optional(),
   enforce_gender_match: z.boolean().optional(),
   max_treatments_per_day: z.number().int().min(1).max(12).optional(),
   show_footer: z.boolean().optional(),
@@ -161,7 +163,7 @@ settingsRouter.put('/setup-reviewed', requireAdmin, async (req: Request, res: Re
 /** The kinds of centre to pick from (#1453), each with what Make it mine lists for it. */
 settingsRouter.get('/kinds', async (_req: Request, res: Response) => {
   res.json(Object.entries(KINDS).map(([id, k]) => ({
-    id, label: k.label, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
+    id, label: k.label, ...k.facts, rooms: k.rooms.map((r) => r.name), classes: k.classes.map(({ name, start, end }) => ({ name, start, end })),
     therapies: k.therapies.filter((t) => !t.consultation).map((t) => ({ name: t.name, common: k.common.includes(t.name) })),
   })));
 });
@@ -185,16 +187,17 @@ settingsRouter.post('/make-it-mine', requireAdmin, async (req: Request, res: Res
   const body = z.object({
     centre_name: name,
     kind: z.enum(KIND_IDS).default(EXAMPLE_KIND),
-    team: z.array(z.object({ name, gender: z.enum(['male', 'female']), doctor: z.boolean() })).min(1).max(60),
+    team: z.array(z.object({ name, gender: z.enum(['male', 'female']), doctor: z.boolean() })).max(60),
     // The example's rooms and therapies by id; another kind's by their name in its list.
-    rooms: z.array(z.object({ id: name, name })).min(1).max(60),
+    rooms: z.array(z.object({ id: name, name })).max(60),
     consult_room: name.default('OPD'),
     therapy_ids: z.array(name).max(200),
     classes: z.array(name).max(50).default([]),
     new_therapies: z.array(name).max(100).default([]),
     opening_time: timeString.optional(),
     closing_time: timeString.optional(),
-  }).refine((b) => b.therapy_ids.length + b.new_therapies.length > 0, 'Keep at least one therapy.')
+  }).refine((b) => !KINDS[b.kind].facts.own_treatments || b.therapy_ids.length + b.new_therapies.length > 0, 'Keep at least one therapy.')
+    .refine((b) => !KINDS[b.kind].facts.own_treatments || (b.rooms.length > 0 && b.team.length > 0), 'Keep at least one treatment room and one person in the team.')
     .refine((b) => !b.opening_time === !b.closing_time && (!b.opening_time || toMinutes(b.closing_time!) > toMinutes(b.opening_time)), 'Closing time must be after opening time').parse(req.body);
   await prisma.$transaction((tx) => makeItMine(tx, body), { timeout: 120000 });
   res.json({ ok: true });
@@ -211,7 +214,7 @@ export async function resetDemo() {
   await clearDemoData();
   // A rule or a kind one demo visitor changed would change what the next one is shown (#389).
   await prisma.$transaction((tx) => setKind(tx, EXAMPLE_KIND));
-  await prisma.settings.update({ where: { id: SINGLETON_ID }, data: { attention_rules: Prisma.DbNull } });
+  await prisma.settings.update({ where: { id: SINGLETON_ID }, data: { attention_rules: Prisma.DbNull, ...KINDS[EXAMPLE_KIND].facts } });
   // The seed is the same script a new install runs; it only fills an empty database.
   const seed = fileURLToPath(new URL('../src/seed.ts', import.meta.url));
   await promisify(execFile)('npx', ['tsx', seed], { cwd: dirname(dirname(seed)), timeout: 10 * 60 * 1000 });

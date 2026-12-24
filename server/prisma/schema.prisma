@@ -470,6 +470,9 @@ model Settings {
   demo_data                Boolean  @default(false)
   /// What kind of centre (#1453): which starter lists it is offered (src/kinds). No rule about a booking reads it.
   centre_kind              String   @default("ayurveda")
+  /// Two plain facts, set by the kind and changeable in Settings. Reminders and setup read these, never the kind's name; no rule about a booking reads either.
+  own_treatments           Boolean  @default(true)
+  doctor_sees_guests       Boolean  @default(true)
   /// Product support for the people running this software (admins and staff).
   /// International format, no plus sign or leading zero (e.g. 420777558262).
   support_whatsapp         String?

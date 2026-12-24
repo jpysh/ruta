@@ -3,7 +3,6 @@
  * from, all of them changeable afterwards. One file per kind holds them, so a new kind
  * is a data file. No rule about a booking ever asks what kind a centre is.
  */
-import type { Changes } from '../attention.js';
 
 export type LibraryTherapy = {
   name: string; description: string; minutes: number; staff: number;
@@ -18,6 +17,9 @@ export type Starter = { name: string; days: number; diet?: string; lines: [strin
 
 /** Weekly, every day unless `days` names them. An optional one may be missed for a treatment. */
 export type StarterClass = { name: string; start: string; end: string; optional?: boolean; notes?: string; days?: string[] };
+
+/** Guests have their own treatments; a doctor sees guests. */
+export type Facts = { own_treatments: boolean; doctor_sees_guests: boolean };
 
 export type Kind = {
   /** As the admin picks it. */
@@ -34,8 +36,8 @@ export type Kind = {
   classes: StarterClass[];
   /** Whether it gives purifications and works with doshas: their switches and lines show only then. */
   purification: boolean;
-  /** Reminders that start differently from attention.ts's defaults. */
-  rules: Changes;
+  /** The plain facts this kind starts with (Settings can change them). What the app does follows these, never the kind's name. */
+  facts: Facts;
 };
 
 export const T = (name: string, description: string, minutes: number, staff: number, amenities: string[], products: string[], gender = false): LibraryTherapy =>
