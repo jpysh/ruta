@@ -42,3 +42,23 @@ test('a dead link names the centre', async ({ page }) => {
   await expect(page.getByText('This link is no longer valid')).toBeVisible();
   await expect(page.getByRole('heading')).not.toHaveText('');
 });
+
+test('an open page reads itself again on coming back: a moved treatment says so, and no signal is not a dead link', async ({ page }) => {
+  const day = (start_time: string) => ({
+    who: { kind: 'patient', name: 'Asha' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', arrives: null,
+    items: [{ id: 'a', start_time, duration_minutes: 60, status: 'confirmed', therapy: 'Abhyanga', description: null, room: 'Ganesha', with: ['Lata'] }],
+  });
+  let answer: ReturnType<typeof day> | null = day('10:00');
+  await page.route('**/api/public/link/**', (r) => (answer ? r.fulfill({ json: answer }) : r.abort()));
+  await page.clock.install();
+  await page.goto('/l/anylinkanylinkanylinkany');
+  await expect(page.getByText('in Ganesha · with Lata')).toBeVisible();
+  const back = async () => { await page.clock.fastForward(6000); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); };
+  answer = day('11:30');
+  await back();
+  await expect(page.getByText('Moved, it was 10:00')).toBeVisible();
+  answer = null;
+  await back();
+  await expect(page.getByText('11:30–12:30 · Abhyanga')).toBeVisible();
+  await expect(page.getByText('no longer valid')).toHaveCount(0);
+});

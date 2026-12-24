@@ -330,7 +330,7 @@ export async function checkDay(day: Date, prisma: PrismaClient, opts: CheckOptio
   const issues = await prisma.linkIssue.findMany({ where: { seen: false, OR: [{ appointment_id: { in: appointments.map((a) => a.id) } }, { appointment_id: null, created_at: { gte: new Date(day.getTime() - 86400000), lt: new Date(day.getTime() + 2 * 86400000) } }] }, orderBy: { created_at: 'asc' } });
   const ISSUE: Record<string, string> = { room: 'Room not usable', co_therapist: inWords('Co-therapist not here'), patient_absent: inWords('Patient not here'), permission: 'Needs permission', note: 'A note', sos: 'SOS: needs help now', missing: 'Something is missing', unwell: 'Guest unwell', reading: 'Unusual reading' };
   // These wait on the admin before the treatment can go ahead (#978): counted and first, like an SOS.
-  const COUNTS = ['sos', 'missing', 'unwell', 'reading'];
+  const COUNTS = ['sos', 'missing', 'co_therapist', 'unwell', 'reading'];
   for (const i of issues) {
     const a = i.appointment_id ? appointments.find((x) => x.id === i.appointment_id) : null;
     // The morning check names the guest itself.
