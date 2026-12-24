@@ -135,7 +135,9 @@ else
 fi
 
 # A browser walk, run from the checkout against the stack: it needs Chromium
-# (npx playwright install chromium) on the machine running this.
+# on the machine running this. Playwright pins one version of it, so an update of
+# Playwright without this line stopped a release (v0.6.0); nothing is fetched when it is there.
+npx playwright install chromium >"$log" 2>&1 || sed 's/^/        /' "$log" | tail -5
 if E2E_BASE_URL="http://localhost:$PORT" npx playwright test absenceReplan >"$log" 2>&1; then
   echo "  PASS  In the browser: a therapist marked off shows in the pill's sheet, its fix clears the day, and Undo puts the day back"
   passed=$((passed + 1))
