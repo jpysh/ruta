@@ -6,6 +6,9 @@ import { EXAMPLE, starterHouses } from './catalogueSeed.js';
 export const EXAMPLE_ADDRESS = 'Near the golf course, Ranikhet, Uttarakhand';
 export const exampleLogo = () => `data:image/png;base64,${readFileSync(new URL('../assets/demo-logo.png', import.meta.url)).toString('base64')}`;
 
+/** Nothing was deleted: this centre's data is its own, not the example's. */
+export class NotExample extends Error {}
+
 /** What an admin may keep when clearing the demo (#108). Residents and bookings always go. */
 export const KEEPABLE = ['therapies', 'rooms', 'team', 'events'] as const;
 export type Keep = (typeof KEEPABLE)[number];
@@ -21,6 +24,8 @@ export type Keep = (typeof KEEPABLE)[number];
  */
 export async function wipeDemo(tx: Prisma.TransactionClient, keep: Keep[] = []) {
   const kept = (k: Keep) => keep.includes(k);
+  // Only the example is ever deleted. The mark goes first, so a second tap or an old tab waits on this row and finds a real centre.
+  if (!(await tx.settings.updateMany({ where: { demo_data: true }, data: { demo_data: false } })).count) throw new NotExample();
   const appointments = await tx.appointment.deleteMany({});
   await tx.dietPlanSegment.deleteMany({});
   await tx.dietPlan.deleteMany({});
@@ -51,7 +56,7 @@ export async function wipeDemo(tx: Prisma.TransactionClient, keep: Keep[] = []) 
   const staff = kept('team') ? { count: 0 } : await tx.staff.deleteMany({});
   await tx.auditLog.deleteMany({});
   // The demo centre's letterhead is not the real centre's.
-  await tx.settings.updateMany({ data: { demo_data: false, letterhead: Prisma.DbNull } });
+  await tx.settings.updateMany({ data: { letterhead: Prisma.DbNull } });
   // An address or logo the admin has already put in their place stays.
   await tx.settings.updateMany({ where: { address: EXAMPLE_ADDRESS }, data: { address: null } });
   await tx.settings.updateMany({ where: { logo: exampleLogo() }, data: { logo: null } });

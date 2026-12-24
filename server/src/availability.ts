@@ -202,8 +202,12 @@ export const offOnDay = (rows: OffRow[], type: 'staff' | 'room' | 'therapy' | 'p
     });
 
 /** How the kitchen and the meals sheet say a guest is out (#695): "AWAY all day" or "AWAY 09:00–13:00", or null. Their meals still count. */
+/** A whole day off treatments, set from the patient's card (#1328). The doctor can still be booked. */
+export const NO_TREATMENTS = 'No treatments';
+
 export const awayLabel = (rows: OffRow[], patientId: string, day: Date): string | null => {
-  const off = offOnDay(rows, 'patient', patientId, day);
+  // A guest resting (#1328) is in the house and eats; only the treatments stop.
+  const off = offOnDay(rows.filter((r) => (r as { description?: string | null }).description !== NO_TREATMENTS), 'patient', patientId, day);
   if (!off.length) return null;
   if (off.some((b) => b.whole)) return 'AWAY all day';
   const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;

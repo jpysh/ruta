@@ -6,7 +6,7 @@
 - **What the app does follows plain facts**, each changeable in Settings: guests have their own treatments; a doctor sees guests; groups arrive together for a fixed programme. A new kind is then a data file, not code. None changes what a booking may do.
 - An existing centre is Ayurveda and sees no difference.
 - One app, one database, one set of rules. A kind is a list of data and words, never a branch in the scheduler.
-- Order: naturopathy, then fasting, then small destination spas. Yoga last, when classes carry a timetable with places.
+- Order: naturopathy, small destination spas, fasting, then shared programmes such as yoga, once classes carry a timetable with places.
 - Nothing medical is invented: a pack holds treatments published by such centres, with example prices marked as examples.
 
 ## What the facts cover

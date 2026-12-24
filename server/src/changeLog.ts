@@ -1,13 +1,13 @@
 /**
  * The Log (#130): every change of the last 30 days, newest first, one sentence
  * each, read from the audit log that Undo and each treatment's History already
- * use. Only the newest batch can be undone from here, with the Undo that exists.
+ * use. A change less than a day old that the app can put back has that Undo.
  */
 import type { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { describer } from './history.js';
 
-export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest' | 'the doctor'; text: string; undo: string | null; undone: boolean };
+export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the guest' | 'the doctor'; text: string; undo: string | null; undone: boolean; how?: 'rest' | 'plan'; patient_id?: string };
 
 type Snap = Record<string, unknown>;
 type Batch = { writes?: { appointment_id: string; before: Snap; after: Snap }[] };
@@ -24,6 +24,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       OR: [
         { action: { in: ['update', 'delete', 'replan', 'dayfix', 'replan_undone'] }, entity_type: { in: ['appointment', 'patient', 'staff'] } },
         { action: 'write' },
+        { action: { in: ['stay_plan', 'stay_plan_undone'] } },
         // A plan the doctor changed on the round (#1436); a visit with no change is on the record, not in this list.
         { action: 'round', new_value: { path: ['changed'], equals: true } },
         { action: { in: ['did_not_arrive', 'did_not_arrive_undone'] } },
@@ -52,12 +53,25 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
 
   // An edit to a treatment deleted since says nothing the deletion's own line
   // does not: its record holds only the fields it changed, not whose it was.
-  const shown = rows.filter((r) => !(r.action === 'update' && r.entity_type === 'appointment' && !apptById.has(r.entity_id)));
+  // A guest's day off treatments (#1328) is one line: the moves it made are part of it.
+  const restRows = new Map(rows.flatMap((r) => {
+    const w = r.action === 'write' ? (r.new_value as Wrote | null) : null;
+    return w?.method === 'POST' && w.body?.description === 'No treatments' && w.made ? [[r.id, w.made] as const] : [];
+  }));
+  const rests = new Set(restRows.values());
+  const ofRest = (r: (typeof rows)[number]) => (r.action === 'dayfix' || r.action === 'replan' || r.action === 'replan_undone') && rests.has((r.old_value as { time_off_id?: string } | null)?.time_off_id ?? '');
+  const shown = rows.filter((r) => !(r.action === 'update' && r.entity_type === 'appointment' && !apptById.has(r.entity_id)) && !ofRest(r));
+  const still = new Set((await prisma.timeOff.findMany({ where: { id: { in: [...rests] } }, select: { id: true } })).map((t) => t.id));
+  const recent = (r: (typeof rows)[number]) => Date.now() - r.timestamp.getTime() < 86400000;
   const out: LogEntry[] = shown.map((r) => {
-    const undone = r.action === 'replan_undone';
-    const batch = r.action === 'replan' || r.action === 'dayfix' || undone;
+    const rest = restRows.get(r.id);
+    const undone = r.action === 'replan_undone' || r.action === 'stay_plan_undone' || (!!rest && !still.has(rest));
+    const batch = r.action === 'replan' || r.action === 'dayfix' || r.action === 'replan_undone';
     let text = '';
-    if (r.action === 'write') {
+    if (r.action.startsWith('stay_plan')) {
+      const kept = (r.old_value || {}) as { ids?: string[]; date?: string; to?: string };
+      text = `${plural(kept.ids?.length ?? 0, 'treatment')} booked for ${name(patients, r.entity_id) || 'a patient'}${kept.date ? `, ${day(kept.date)}${kept.to && kept.to !== kept.date ? ` to ${day(kept.to)}` : ''}` : ''}`;
+    } else if (r.action === 'write') {
       text = wrote((r.new_value || {}) as Wrote, { patients, staff, rooms, therapies }, whose);
     } else if (r.action === 'round') {
       text = `${(r.new_value as { by?: string } | null)?.by || 'The doctor'} changed ${name(patients, r.entity_id) || 'a patient'}'s plan on the round`;
@@ -87,16 +101,18 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
         ? `${whose(one.appointment_id)}: ${describe(one.before, one.after).join('; ') || 'changed'} (the day's check)`
         : `${plural(writes.length, 'change')} from the day's check`;
     }
+    const can = !recent(r) || undone ? null
+      : r.action === 'replan' || r.action === 'dayfix' ? { undo: r.id }
+      : r.action === 'stay_plan' ? { undo: r.id, how: 'plan' as const, patient_id: r.entity_id }
+      : rest ? { undo: rest, how: 'rest' as const } : null;
     return {
       id: r.id, at: r.timestamp.toISOString(),
       who: batch ? 'the app' : r.admin_id === 'guest' ? 'the guest' : r.action === 'round' ? 'the doctor' : 'you',
       text: `${text}${undone ? ' (undone)' : ''}`,
       undo: null, undone,
+      ...can,
     };
   });
-  // Undo on the newest change only, and only when it is a batch the app can put back.
-  const newest = shown[0];
-  if (newest && (newest.action === 'replan' || newest.action === 'dayfix')) out[0].undo = newest.id;
   return out;
 }
 
@@ -108,7 +124,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
  * A delete keeps the row's name, read before it goes (#435), so the line says what went.
  * ponytail: keeps what was sent, not what it replaced; add before-values per route when Undo needs them.
  */
-const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/(replan|replan\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
+const OWN_ROW = [/^(PUT|DELETE) \/(appointments|patients)\/[^/]+$/, /^POST \/patients\/[^/]+\/next-week(\/undo)?$/, /^POST \/(replan|replan\/undo|replan\/tell|day-check\/move-closed|stays\/did-not-arrive|stays\/did-not-arrive\/undo|day-check|day-check\/accept|patients\/read|client-errors|staff\/[^/]+\/hours-check)$/];
 const SECRET = /password|token|secret|signature|logo/i;
 const scrub = (v: unknown) => (Buffer.isBuffer(v) || v == null ? null : JSON.parse(JSON.stringify(v, (k, x) => (SECRET.test(k) ? undefined : typeof x === 'string' && x.length > 500 ? `${x.slice(0, 500)}…` : x))));
 
@@ -122,7 +138,7 @@ async function removing(prisma: PrismaClient, kind: string, id: string): Promise
   if (kind === 'program-events') return prisma.programEvent.findUnique(where).then((e) => e && { name: e.activity_name });
   if (kind === 'timeoff' || kind === 'holidays') {
     const t = await prisma.timeOff.findUnique(where);
-    return t && { entity_id: t.entity_id, name: t.entity_id ? undefined : t.description || t.date?.toISOString().slice(0, 10), start_date: (t.start_date ?? t.date)?.toISOString(), end_date: t.end_date?.toISOString() };
+    return t && { entity_id: t.entity_id, description: t.description ?? undefined, name: t.entity_id ? undefined : t.description || t.date?.toISOString().slice(0, 10), start_date: (t.start_date ?? t.date)?.toISOString(), end_date: t.end_date?.toISOString() };
   }
   return null;
 }
@@ -175,7 +191,7 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
   }
   if (kind === 'patients' && sub) {
     const who = named(id) || 'A patient';
-    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': (w.path || '').endsWith('/undo') ? `${who}'s booked plan undone` : typeof b.days === 'number' && b.days > 7 ? `${b.days >= 28 ? 'Up to 28' : b.days} days booked for ${who}` : `Next week booked for ${who}` };
+    const what: Record<string, string> = { stays: `${who}'s stay changed`, diet: `${who}'s diet changed`, link: `${who}'s private link renewed, the old one stopped`, 'next-week': `Next week booked for ${who}` };
     const [, , , , , tail] = (w.path || '').split('/');
     if (sub === 'stays' && tail === 'form-c') return `${who}'s Form C marked ${b.filed === false ? 'not filed' : 'filed'}`;
     if (sub === 'stays' && !tail) {
@@ -204,6 +220,8 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
   }
   if (kind === 'timeoff' || kind === 'holidays') {
     const of = named(b.entity_id);
+    const on = b.date ?? b.start_date;
+    if (b.description === 'No treatments' && typeof on === 'string') return w.method === 'DELETE' ? `${of}: treatments allowed again on ${day(on)}` : `No treatments for ${of} on ${day(on)}`;
     const what = of ? ` for ${of}` : typeof b.name === 'string' ? ` ${b.name}` : '';
     // Leave without its dates said nothing about when (#479).
     const from = b.start_date ?? b.date; const to = b.end_date;
