@@ -205,13 +205,14 @@ export default function DayList({ appointments, loaded = true, isToday, nowMinut
       const summary = `${left.length ? `${left.length} to go` : finished}${left[0] ? ` · next ${hm(left[0].st)}` : ""}`;
       return (
         <section key={g.label}>
-          <div className={`${sticky} justify-between text-sm font-bold`}>
+          {/* At large text the name keeps a line of its own: it was squeezed to nothing. */}
+          <div className={`${sticky} flex-wrap justify-between text-sm font-bold`}>
             {/* The heading's dot is the key to the stripe on every row. */}
-            <span className="flex items-center gap-2 min-w-0">
+            <span className="flex min-w-[min(100%,7rem)] flex-1 items-center gap-2">
               {view === "therapist" ? <i className="h-3 w-3 flex-none rounded-full" style={{ background: colourOf(g.id!) }} aria-hidden /> : null}
               <span className="truncate">{g.label}</span>
             </span>
-            <span className="flex items-baseline gap-2 font-medium text-muted-foreground whitespace-nowrap">
+            <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 font-medium text-muted-foreground">
               {summary}
               {view === "therapist" && onNotIn && left.length ? (
                 <Btn kind="quiet" inline aria-label={`${g.label} on leave`} onClick={() => onNotIn(g.id!, g.label)}>On leave</Btn>
