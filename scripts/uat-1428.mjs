@@ -30,7 +30,7 @@ try {
     await tap(plan);
     await sheet.getByRole('button', { name: 'Whole stay', exact: true }).waitFor(); await shot('1-opens-on-a-week');
     await tap(sheet.getByRole('button', { name: 'Whole stay', exact: true })); await shot('2-whole-stay');
-    await tap(sheet.getByRole('button', { name: /^Gentle detox, 13 days/ })); await shot('3-starter');
+    await tap(sheet.getByRole('button', { name: /^Rejuvenation, 13 days/ })); await shot('3-starter');
     await sheet.getByText('Prescribed by', { exact: true }).scrollIntoViewIfNeeded(); await shot('4-prescription');
     const wide = await p.evaluate(() => document.documentElement.scrollWidth); if (wide > 375) console.log('SIDEWAYS SCROLL', wide);
     await tap(sheet.getByRole('button', { name: /^Book all \d+/ }));
