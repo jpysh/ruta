@@ -7,6 +7,7 @@ import { BottomSheet, Btn, plural, Seg } from "@/components/kit";
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DoorClosed } from "lucide-react";
+import { useExample } from "@/lib/centreName";
 
 type Appt = {
   id: string;
@@ -67,6 +68,7 @@ const namesOf = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} an
 
 export default function DayList({ appointments, isToday, nowMinutes: NOW, view, setView, query, patients, roomsList, staff, therapyNameById, onOpen, onNotIn, headerAction, movedFrom = {}, roomCount, flags = {}, comings, closed, onEditClosed, onMoveClosed }: Props) {
   const [pickView, setPickView] = useState(false);
+  const example = useExample();
   // At 200% text the count and "By time" take two lines (#1160): the hour headers stick under it whatever its height.
   const countBar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -102,11 +104,12 @@ export default function DayList({ appointments, isToday, nowMinutes: NOW, view, 
     // the screen: the line stays in the top 60% whatever is above it.
     const y = (el: Element | null) => (el ? el.getBoundingClientRect().top + window.scrollY : null);
     // Before the first treatment or after the last, "now" is not on the day: open at the top, where the arrivals line and summary are (#951).
-    if (!rows.length || !isToday || NOW < Math.min(...rows.map((r) => r.st)) || NOW >= Math.max(...rows.map((r) => r.en))) { window.scrollTo({ top: 0 }); return; }
+    // The example centre opens at the top too: scrolled to now, a new admin never saw that it is an example, nor Make it mine (#1413).
+    if (example || !rows.length || !isToday || NOW < Math.min(...rows.map((r) => r.st)) || NOW >= Math.max(...rows.map((r) => r.en))) { window.scrollTo({ top: 0 }); return; }
     const first = y(document.querySelector("[data-now]")), line = y(document.getElementById("nowline"));
     const top = first ?? line;
     window.scrollTo({ top: top === null ? 0 : Math.max(0, top - 130, line === null ? 0 : line - window.innerHeight * 0.6) });
-  }, [view, q, isToday, appointments.length]);
+  }, [view, q, isToday, appointments.length, example]);
 
   const withText = (r: Row, except?: string) => {
     const others = r.team.filter((t) => t.id !== except).map((t) => t.name);

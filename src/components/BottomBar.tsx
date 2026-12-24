@@ -14,7 +14,6 @@ import { BottomSearch, BottomSheet, DateRow, dayText, Group, ListGroup, plural, 
 
 export const SCREENS = [
   ["patients", "Patients", "Who is staying"],
-  // Only when the centre has guest rooms: its hint is filled in then (#456).
   ["guestrooms", "Guest rooms", "Who sleeps where"],
   ["team", "Staff", "Who is in today"],
   ["rooms", "Rooms", "Where treatments happen"],
@@ -89,7 +88,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, print
         schedule: dayText(day),
         // The habit, said back (#1305): two mornings is the first that is a run.
         ...((streak.days ?? 0) >= 2 ? { streak: `Printed ${streak.days} mornings in a row` } : {}),
-        ...(guestRooms.length ? { guestrooms: `${guestRooms.filter((r) => r.free).length} free tonight` } : {}),
+        guestrooms: guestRooms.length ? `${guestRooms.filter((r) => r.free).length} free tonight` : "None added yet",
       });
     }).catch(() => setHints({}));
   }, [sheet, today, day, now]);
@@ -135,7 +134,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, print
         <div className="mt-3 pb-3">
           <div className="mb-1 pt-2 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">Go to</div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
-            {MENU.filter(([key]) => !(onDay && key === "schedule") && (key !== "guestrooms" || hints.guestrooms)).flatMap(([key, name]) => [
+            {MENU.filter(([key]) => !(onDay && key === "schedule")).flatMap(([key, name]) => [
               <Tile key={key} title={name} facts={hints[key]} onClick={() => { go(key); setSheet(null); }} />,
               key === "settings" && helpWa ? <Tile key="help" title="Help · WhatsApp" facts="Ask us anything" href={`https://wa.me/${helpWa}`} onClick={() => setSheet(null)} /> : null,
             ])}
