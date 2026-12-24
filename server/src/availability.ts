@@ -22,6 +22,7 @@ export type EventRow = {
   staff_id: string | null;
   staff_scope: string | null;
   staff_ids: string[];
+  room_id?: string | null;
 };
 
 export type Busy = { s: number; e: number; label: string };
@@ -36,10 +37,7 @@ export const coversRequiredEvent = (events: RequiredEventRow[], day: Date, s: nu
     // A group's shared programme (#1196) is required of that group only.
     const scope = row.patients_scope || 'all';
     if (!(scope === 'all' || (scope === 'group' && group && row.group_name === group)) || row.is_optional) return false;
-    const onDay = (row.date && row.date.toDateString() === day.toDateString())
-      || (row.start_date && row.end_date && row.start_date <= day && row.end_date >= day)
-      || (row.recurrence === 'weekly' && Array.isArray(row.weekdays) && row.weekdays.length > 0);
-    if (!onDay) return false;
+    if (!eventHitsDay(row, day)) return false;
     return s <= toMinutes(row.start_time) && e >= toMinutes(row.end_time);
   });
 
@@ -95,11 +93,15 @@ export const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: num
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
-/** Does this event run on this day? A single date, a date range, or a weekly recurrence. */
-export const eventHitsDay = (e: EventRow, day: Date) => {
+/**
+ * Does this event run on this day? A single date, a date range, or a weekly recurrence, whose range,
+ * when it has one, says from when to when: a Monday class until March is not every day until March (#1452).
+ */
+export const eventHitsDay = (e: Pick<EventRow, 'date' | 'start_date' | 'end_date' | 'recurrence' | 'weekdays'>, day: Date) => {
+  if (e.recurrence === 'weekly' && e.weekdays?.length)
+    return e.weekdays.includes(WEEKDAYS[day.getUTCDay()]) && (!e.start_date || e.start_date <= day) && (!e.end_date || e.end_date >= day);
   if (e.date && sameDay(e.date, day)) return true;
   if (e.start_date && e.end_date && e.start_date <= day && e.end_date >= day) return true;
-  if (e.recurrence === 'weekly' && Array.isArray(e.weekdays) && e.weekdays.includes(WEEKDAYS[day.getDay()])) return true;
   return false;
 };
 
@@ -150,6 +152,12 @@ export const staffEventBusy = (events: EventRow[], staffId: string, day: Date): 
     .filter((e) => eventAppliesToStaff(e, staffId))
     .map((e) => ({ s: toMinutes(e.start_time), e: toMinutes(e.end_time), label: e.activity_name }));
 
+/** The intervals a room is taken by classes on this day (#1452). */
+export const roomEventBusy = (events: EventRow[], roomId: string, day: Date): Busy[] =>
+  activeEventsOnDay(events, day)
+    .filter((e) => e.room_id === roomId)
+    .map((e) => ({ s: toMinutes(e.start_time), e: toMinutes(e.end_time), label: e.activity_name }));
+
 /** The event in the way of a booking, if there is one. */
 export const eventBlocking = (events: EventRow[], staffId: string, day: Date, start: number, end: number) =>
   staffEventBusy(events, staffId, day).find((b) => overlaps(b.s, b.e, start, end));
@@ -160,15 +168,15 @@ export const teamOf = (a: { staff_id: string | null; co_staff_ids?: string[] | n
 
 /**
  * Treatments an event would land on: a therapist it ties up is already treating
- * someone then. The guard refuses a treatment over an event; this is the same
+ * someone then, or its room is in use. The guard refuses a treatment over an event; this is the same
  * rule from the other side, so saving an event cannot double-book anyone.
  */
-export const eventClashes = <A extends { staff_id: string | null; co_staff_ids?: string[] | null; scheduled_date: Date; start_time: string; duration_minutes: number | null }>(
+export const eventClashes = <A extends { room_id?: string | null; staff_id: string | null; co_staff_ids?: string[] | null; scheduled_date: Date; start_time: string; duration_minutes: number | null }>(
   e: EventRow, appts: A[],
 ): A[] =>
   appts.filter((a) =>
     eventHitsDay(e, a.scheduled_date)
-    && teamOf(a).some((id) => eventAppliesToStaff(e, id))
+    && ((!!e.room_id && a.room_id === e.room_id) || teamOf(a).some((id) => eventAppliesToStaff(e, id)))
     && overlaps(toMinutes(e.start_time), toMinutes(e.end_time), toMinutes(a.start_time), toMinutes(a.start_time) + (a.duration_minutes || 0)));
 
 export type OffRow = {

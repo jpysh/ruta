@@ -15,7 +15,7 @@ import { AccommodationEditor, PackagesEditor } from "@/components/Catalogues";
 import { BackupsSheet, HelpSheet, PrintedSheet, ago, type Backups } from "@/components/SettingsMore";
 import { ChangeEmailCard, ChangePasswordCard, UsersSection } from "@/components/UsersSection";
 import PageHead from "@/components/PageHead";
-import type { Attention } from "@/lib/attention";
+import { needCount, type Attention } from "@/lib/attention";
 import { pair,
   Area, BottomSheet, ChecklistBar, Days, Dropdown, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
 
@@ -79,9 +79,22 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   const loadAccount = useCallback(() => { fetch(`${API_BASE}/account`).then((r) => (r.ok ? r.json() : null)).then(setAccount).catch(() => setAccount(null)).finally(accountChanged); }, [accountChanged]);
   useEffect(loadAccount, [loadAccount]);
   useEffect(() => {
-    fetch(`${API_BASE}/settings`).then((r) => r.json()).then(setSettings).catch(() => toast.error("Could not load settings"));
+    fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => { setSettings(s); saved.current = s; }).catch(() => toast.error("Could not load settings"));
   }, []);
-  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((s) => (s ? { ...s, [key]: value } : s));
+  // Only what was typed since the last save, so a sheet put away unsaved neither shows as saved nor goes out with another sheet's Save.
+  const saved = useRef<Settings | null>(null);
+  const typed = useRef<Partial<Settings>>({});
+  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => { typed.current = { ...typed.current, [key]: value }; setSettings((s) => (s ? { ...s, [key]: value } : s)); };
+  const putAway = (which: Sheet) => {
+    setSheet(null);
+    const was = saved.current, mine = typed.current;
+    typed.current = {};
+    if (!was || !Object.entries(mine).some(([k, v]) => JSON.stringify(v ?? "") !== JSON.stringify(was[k as keyof Settings] ?? ""))) return;
+    const before = Object.fromEntries(Object.keys(mine).map((k) => [k, was[k as keyof Settings]]));
+    setSettings((s) => (s ? { ...s, ...before } : s));
+    setCurrency(was.currency ?? "Rs");
+    toast("Your changes are not saved", { action: { label: "Open", onClick: () => { typed.current = mine; setSettings((s) => (s ? { ...s, ...mine } : s)); setSheet(which); } } });
+  };
 
   const [backups, setBackups] = useState<Backups | null>(null);
   const [newVersion, setNewVersion] = useState<{ latest: string; line: string } | null>(null);
@@ -128,6 +141,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       if (!res.ok) { setRefused(data?.field ? { field: data.field, error: data.error } : null); toast.error(data?.error || "Could not save settings"); return; }
       setRefused(null);
       setSettings(data);
+      saved.current = data; typed.current = {};
       // The schedule grid is built from opening hours, so reload to apply them.
       const apply = () => window.location.reload();
       const out = data.outside_hours as { count: number; first_date: string | null } | undefined;
@@ -168,14 +182,14 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
   const rules = attention.rules;
   // What the Menu says: one row a patient (#370), so five patients with three things each are five, not fifteen (#526).
-  const raised = new Set(attention.items.filter((i) => i.kind === "action").map((i) => i.patient_id ?? i.id)).size + (rules.find((r) => r.id === "day")?.count ?? 0);
+  const raised = needCount(attention.items) + (rules.find((r) => r.id === "day")?.count ?? 0);
   const rulesFact = rules.length ? `${rules.filter((r) => r.on).length} of ${rules.length} on · ${raised ? `the Menu number shows ${raised} today` : "nothing on the Menu number today"}` : "What shows on the Menu number";
   const hoursFact = `${daysText(settings.working_days)} · ${settings.opening_time}–${settings.closing_time}`;
   const SETUP: { key: string; sheet: () => void; title: string; now: string }[] = [
     { key: "hours", title: "Opening hours", now: hoursFact, sheet: () => show("hours") },
     { key: "rules", title: "What needs you", now: rulesFact, sheet: showRules },
     { key: "centre", title: "Centre and letterhead", now: settings.centre_name, sheet: () => show("centre") },
-    { key: "catalogues", title: "Packages and accommodation", now: "The lists a patient's card picks from", sheet: () => show("catalogues") },
+    { key: "catalogues", title: "Packages and room prices", now: "The lists a patient's card picks from", sheet: () => show("catalogues") },
     { key: "people", title: "People with access", now: "Who can sign in", sheet: () => show("people") },
   ];
   const done = SETUP.filter((x) => settings.setup_reviewed.includes(x.key)).length;
@@ -207,7 +221,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         <Row title="Opening hours and holidays" facts={hoursFact} trailing="›" onClick={() => show("hours")} />
         {openScreen ? <Row title="Therapies" facts="What the centre offers" trailing="›" onClick={() => openScreen("therapies")} /> : null}
         {openScreen ? <Row title="Classes and events" facts="The daily round" trailing="›" onClick={() => openScreen("events")} /> : null}
-        {isAdmin ? <Row title="Packages and accommodation" facts="The lists a patient's card picks from" trailing="›" onClick={() => show("catalogues")} /> : null}
+        {isAdmin ? <Row title="Packages and room prices" facts="The lists a patient's card picks from" trailing="›" onClick={() => show("catalogues")} /> : null}
       </ListGroup>
 
       <ListGroup title="Safety">
@@ -218,7 +232,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       <ListGroup title="You and the app">
         <Row title="Your account" facts="Email and password" flag={account?.demo_password ? "Change the demo password" : undefined} trailing="›" onClick={() => setSheet("account")} />
         <Row title="Security" facts="How your centre's data is kept safe" trailing="›" onClick={() => window.open("https://github.com/jpysh/ruta/blob/main/SECURITY.md", "_blank", "noopener")} />
-        <Row title="Help and plan" facts={trial && isAdmin ? "Report a problem, your plan" : "Report a problem"} trailing="›" onClick={() => setSheet("help")} />
+        <Row title={trial && isAdmin ? "Help and plan" : "Help"} facts={trial && isAdmin ? "Report a problem, your plan" : "Report a problem"} trailing="›" onClick={() => setSheet("help")} />
       </ListGroup>
       {signOut ? <Btn kind="secondary" className="mt-4" onClick={signOut}>Sign out</Btn> : null}
       {!isAdmin ? <p className={`mt-3 ${noteText}`}>Settings are read-only for staff accounts. Ask an administrator to make changes.</p> : null}
@@ -232,7 +246,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
       </BottomSheet>
 
       {/* Centre, letterhead and the support numbers: one scroll, headed parts, one Save. */}
-      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Centre and letterhead" note="Printed at the top of every sheet, and on each discharge summary."
+      <BottomSheet open={sheet === "centre"} onOpenChange={(o) => { if (!o) putAway("centre"); }} title="Centre and letterhead" note="Printed at the top of every sheet, and on each discharge summary."
         foot={isAdmin ? <SheetFoot busy={saving} save={save} label="Save" /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <Text label="Centre name" id="centre_name" error={why("centre_name")} value={settings.centre_name} onChange={(e) => update("centre_name", e.target.value)} />
@@ -282,7 +296,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         </fieldset>
       </BottomSheet>
 
-      <BottomSheet open={sheet === "hours"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Opening hours and holidays" note="The times the day shows, and the days that can be booked."
+      <BottomSheet open={sheet === "hours"} onOpenChange={(o) => { if (!o) putAway("hours"); }} title="Opening hours and holidays" note="The times the day shows, and the days that can be booked."
         foot={isAdmin ? <SheetFoot busy={saving} save={save} /> : undefined}>
         <fieldset disabled={!isAdmin} className="m-0 min-w-0 border-0 p-0">
           <div className={pair}>
@@ -304,7 +318,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
         {isAdmin ? <div className="mt-3"><ListGroup><Row title="Centre closed days" facts="Public holidays and the centre's own days" trailing="›" onClick={() => { setSheet(null); openHolidays(); }} /></ListGroup></div> : null}
       </BottomSheet>
 
-      <BottomSheet open={sheet === "catalogues"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Packages and accommodation" note="The lists a patient's card picks from. Reference only: nothing here bills.">
+      <BottomSheet open={sheet === "catalogues"} onOpenChange={(o) => { if (!o) setSheet(null); }} title="Packages and room prices" note="The lists a patient's card picks from. Reference only: nothing here bills.">
         <SectionHead>Packages</SectionHead>
         <PackagesEditor />
         <SectionHead>Accommodation</SectionHead>
@@ -326,7 +340,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
 
       <BackupsSheet open={sheet === "backups"} onOpenChange={(o) => { if (!o) setSheet(null); }} backups={backups} />
       <PrintedSheet open={sheet === "printed"} onOpenChange={(o) => { if (!o) setSheet(null); }} />
-      <HelpSheet open={sheet === "help"} onOpenChange={(o) => { if (!o) setSheet(null); }} centre={settings.centre_name} supportWhatsapp={settings.support_whatsapp} trial={trial} demo={settings.demo_data} admin={isAdmin}
+      <HelpSheet open={sheet === "help"} onOpenChange={(o) => { if (!o) putAway("help"); }} centre={settings.centre_name} supportWhatsapp={settings.support_whatsapp} trial={trial} demo={settings.demo_data} admin={isAdmin}
         showFooter={settings.show_footer !== false} setShowFooter={(v) => update("show_footer", v)} saveFooter={save} />
     </div>
   );

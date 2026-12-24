@@ -81,7 +81,7 @@ if (!failed) await run('make it mine', async () => {
   const s = await api('/settings');
   assert.deepEqual([s.opening_time, s.closing_time], ['07:00', '19:00']);
   const q = await open('/admin/settings');
-  await q.getByRole('button', { name: /^Packages and accommodation/ }).first().click();
+  await q.getByRole('button', { name: /^Packages and/ }).first().click();
   await q.getByText('Standard rooms').waitFor({ timeout: 5000 });
   await q.getByText('Standard rooms').scrollIntoViewIfNeeded(); await shot(q, '9-accommodation');
 });

@@ -1,6 +1,6 @@
 declare module 'pdfkit';
 import { roomOn } from '../guestRooms.js';
-import { teamOf, offOnDay, overlaps } from '../availability.js';
+import { eventHitsDay, teamOf, offOnDay, overlaps } from '../availability.js';
 import PDFDocument from 'pdfkit';
 import { loadDietsForDay, mealLabel, mealOrder } from '../dietResolution.js';
 import { PrismaClient } from '@prisma/client';
@@ -67,15 +67,14 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   const centreName = settings?.centre_name || process.env.CENTRE_NAME || 'Wellness Centre';
 
-  const [rooms, patients, therapies, staff, appts, eventsByDate, weeklyEvents, diets, staysToday, timeOff] = await Promise.all([
+  const [rooms, patients, therapies, staff, appts, allEvents, diets, staysToday, timeOff] = await Promise.all([
     prisma.therapyRoom.findMany(),
     prisma.patient.findMany(),
     prisma.therapy.findMany(),
     prisma.staff.findMany(),
     // A cancelled treatment is not on paper (#161); a no-show still is, marked (#94).
     prisma.appointment.findMany({ where: { scheduled_date: day, status: { not: 'cancelled' } } }),
-    prisma.programEvent.findMany({ where: { OR: [{ date: day }, { AND: [{ start_date: { lte: day } }, { end_date: { gte: day } }] }] } }),
-    prisma.programEvent.findMany({ where: { recurrence: 'weekly' } }),
+    prisma.programEvent.findMany(),
     loadDietsForDay(day, prisma),
     prisma.patientStay.findMany({ where: { start_date: { lte: day }, end_date: { gte: day } }, include: { GuestRoom: { select: { name: true } }, EarlierRooms: { include: { GuestRoom: { select: { name: true } } } } } }),
     prisma.timeOff.findMany({ where: { entity_type: { in: ['staff', 'room'] } } }),
@@ -97,10 +96,7 @@ export async function generateDailySchedulePdf(dateISO: string, prisma: PrismaCl
     return !!a.room_id && offOnDay(timeOff, 'room', a.room_id, day).some((b) => overlaps(b.s, b.e, s, s + (a.duration_minutes || 0)));
   };
 
-  const weekdayNames = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'] as const;
-  const weekday = weekdayNames[day.getDay()];
-  const filteredWeekly = weeklyEvents.filter((e) => Array.isArray(e.weekdays) && e.weekdays.includes(weekday));
-  const allEventsRaw = [...eventsByDate, ...filteredWeekly];
+  const allEventsRaw = allEvents.filter((e) => eventHitsDay(e, day));
   // Everything on the day prints, whatever the hours: a booking the sheet
   // leaves out is one a therapist never sees.
   const eventsWindow = allEventsRaw.filter((e) => e.patients_scope !== 'none');
