@@ -1694,7 +1694,7 @@ app.delete('/dietplans/segments/:id', async (req: Request, res: Response) => {
 
 // Program Events (Daily Program)
 app.get('/program-events', async (req: Request, res: Response) => {
-  const date = req.query.date as string | undefined;
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}/).optional().parse(req.query.date || undefined);
   if (!date) {
     const all = await prisma.programEvent.findMany();
     res.json(all);
