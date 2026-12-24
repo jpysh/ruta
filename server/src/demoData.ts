@@ -92,7 +92,7 @@ export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
     const listed = pack.therapies.filter((t) => t.consultation || body.therapy_ids.includes(t.name));
     const made = await Promise.all(listed.map((t) => tx.therapy.create({ data: {
       name: t.name, description: t.description, duration_minutes: t.minutes, staff_required: t.staff, required_amenities: t.amenities, products: t.products,
-      requires_gender_match: t.gender, is_consultation: !!t.consultation, once_per_course: !!t.once, is_purification: !!t.purification, before_purification: !!t.before, vitals: t.consultation ? ['bp', 'pulse', 'weight'] : ['bp'],
+      requires_gender_match: t.gender, is_consultation: !!t.consultation, once_per_course: !!t.once, is_purification: !!t.purification, before_purification: !!t.before, vitals: t.consultation ? ['bp', 'pulse', 'weight'] : pack.facts.doctor_sees_guests ? ['bp'] : [],
     } })));
     const rooms = await Promise.all(body.rooms.map(async (r) => ({ id: (await tx.therapyRoom.create({ data: { name: r.name, amenities: pack.rooms.find((x) => x.name === r.id)?.amenities ?? [], weekly_schedule: {} } })).id, name: r.name })));
     body = { ...body, rooms, therapy_ids: made.map((t) => t.id) };
