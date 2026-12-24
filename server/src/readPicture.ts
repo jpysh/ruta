@@ -29,7 +29,7 @@ export function jpegSize(b: Buffer): [number, number] | null {
   }
   return null;
 }
-const isPdf = (b: Buffer) => b.subarray(0, 5).toString('latin1') === '%PDF-';
+export const isPdf = (b: Buffer) => b.subarray(0, 5).toString('latin1') === '%PDF-';
 /** What this can read: a JPEG the phone has shrunk, or a PDF. */
 export const readable = (b: unknown): b is Buffer => {
   if (!(b instanceof Buffer)) return false;
@@ -37,6 +37,38 @@ export const readable = (b: unknown): b is Buffer => {
   const size = jpegSize(b);
   return !!size && size.every((n) => n > 0 && n <= 4000);
 };
+
+/** The picture without what the phone wrote beside it: place, time, model (APP1 to APP15 and comments). Null when it is not a whole JPEG. */
+export function bareJpeg(b: Buffer): Buffer | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  const keep = [b.subarray(0, 2)];
+  for (let i = 2; i + 4 <= b.length;) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    const end = i + 2 + b.readUInt16BE(i + 2);
+    if (end > b.length) return null;
+    if (m === 0xda) {
+      // The picture itself, to its first end mark and no further: a phone may hide a second photo, with its own data, after the first.
+      const stop = b.indexOf(Buffer.from([0xff, 0xd9]), end);
+      return stop < 0 ? null : Buffer.concat([...keep, b.subarray(i, stop + 2)]);
+    }
+    if (!((m >= 0xe1 && m <= 0xef) || m === 0xfe)) keep.push(b.subarray(i, end));
+    i = end;
+  }
+  return null;
+}
+
+/** The most pages one PDF may add. */
+export const MAX_PAGES = 5;
+/** A PDF's pages as JPEGs, or how many it has when that is too many. Drawn afresh, so nothing hidden in the file is kept. */
+export async function pagesOf(file: Buffer): Promise<Buffer[] | number> {
+  const pages = Number(/^Pages:\s+(\d+)/m.exec((await run('pdfinfo', ['-'], file)).toString('utf8'))?.[1] ?? 0);
+  if (pages < 1 || pages > MAX_PAGES) return pages;
+  const out: Buffer[] = [];
+  for (let n = 1; n <= pages; n++) out.push(await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=70', '-f', `${n}`, '-l', `${n}`, '-scale-to', '1600', '-'], file));
+  return out;
+}
 
 let busy = false;
 /** Runs it unless another picture is being read: then null, and the phone asks again. */

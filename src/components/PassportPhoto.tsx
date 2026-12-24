@@ -14,14 +14,14 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
 }
 
 /** Camera or the phone's own pictures, each named: a guest often sends the photo on WhatsApp (#1425), and some Android phones offer only one of the two when not told. */
-export function PhotoChoice({ onPick, disabled, primary }: { onPick: (f: File) => void; disabled?: boolean; /** The one thing the sheet is for. */ primary?: boolean }) {
+export function PhotoChoice({ onPick, disabled, primary, pdf }: { /** A PDF may be chosen too. */ pdf?: boolean; onPick: (f: File) => void; disabled?: boolean; /** The one thing the sheet is for. */ primary?: boolean }) {
   const camera = useRef<HTMLInputElement>(null), pictures = useRef<HTMLInputElement>(null);
   const input = { type: "file", accept: "image/*", className: "hidden", onChange: (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onPick(f); } };
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
-      <input ref={camera} aria-label="Take a photo" capture="environment" {...input} /><input ref={pictures} aria-label="Choose a photo" {...input} />
+      <input ref={camera} aria-label="Take a photo" capture="environment" {...input} /><input ref={pictures} aria-label={pdf ? "Choose a file" : "Choose a photo"} {...input} accept={pdf ? "image/*,application/pdf" : input.accept} />
       <Btn kind={primary ? "primary" : "secondary"} disabled={disabled} onClick={() => camera.current?.click()}>Take a photo</Btn>
-      <Btn disabled={disabled} onClick={() => pictures.current?.click()}>Choose a photo</Btn>
+      <Btn disabled={disabled} onClick={() => pictures.current?.click()}>{pdf ? "Choose a file" : "Choose a photo"}</Btn>
     </div>
   );
 }
@@ -37,7 +37,7 @@ export async function squarePhoto(file: File): Promise<Blob> {
 }
 
 /** A photo the server keeps, as an address an <img> can show; `null` while it loads or when there is none. */
-function useKept(path: string, kept: string | null) {
+export function useKept(path: string, kept: string | null) {
   const [src, setSrc] = useState<string | null>(null);
   const [none, setNone] = useState(false);
   useEffect(() => {
