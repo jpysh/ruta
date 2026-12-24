@@ -1,9 +1,10 @@
 import * as SheetPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-/** The one sheet the app has: it rises from the bottom (kit.tsx's BottomSheet). Close stays for a screen reader and the keyboard, drawn nowhere: the design's sheets have a grab handle. */
+/** The one sheet the app has: it rises from the bottom (kit.tsx's BottomSheet). Close is drawn at the top right, 44px: a handle that cannot be dragged said nothing (#1425). */
 const Sheet = SheetPrimitive.Root;
 
 const SheetOverlay = React.forwardRef<
@@ -12,7 +13,7 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-black/40 duration-200 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
     )}
     {...props}
@@ -30,14 +31,16 @@ const SheetContent = React.forwardRef<
     <SheetPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 gap-4 border-t bg-background p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+        "fixed inset-x-0 bottom-0 z-50 gap-4 border-t bg-background p-6 shadow-lg transition ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=open]:duration-200 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className,
       )}
       {...props}
     >
       {children}
-      {/* Pinned to the top: left after the content, its 44px made every sheet scroll a little past its foot. */}
-      <SheetPrimitive.Close className="sr-only top-0">Close</SheetPrimitive.Close>
+      {/* Last in the order, so the keyboard reaches the sheet's own controls first; pinned beside the title. */}
+      <SheetPrimitive.Close aria-label="Close" className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active:bg-secondary">
+        <X aria-hidden className="h-5 w-5" />
+      </SheetPrimitive.Close>
     </SheetPrimitive.Content>
   </SheetPrimitive.Portal>
 ));

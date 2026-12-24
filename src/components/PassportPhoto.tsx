@@ -1,7 +1,7 @@
 /** The photo of a guest's passport or ID (#510): shrunk on the phone, read from beside Form C. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/apiBase";
-import { Loading } from "@/components/kit";
+import { Btn, Loading } from "@/components/kit";
 
 /** A JPEG of about 1200 px on its long side, so a phone's 4 MB camera file leaves as about 200 kb. */
 export async function shrinkPhoto(file: File): Promise<Blob> {
@@ -11,6 +11,19 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", 0.8));
+}
+
+/** Camera or the phone's own pictures, each named: a guest often sends the photo on WhatsApp (#1425), and some Android phones offer only one of the two when not told. */
+export function PhotoChoice({ onPick, disabled, primary }: { onPick: (f: File) => void; disabled?: boolean; /** The one thing the sheet is for. */ primary?: boolean }) {
+  const camera = useRef<HTMLInputElement>(null), pictures = useRef<HTMLInputElement>(null);
+  const input = { type: "file", accept: "image/*", className: "hidden", onChange: (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onPick(f); } };
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
+      <input ref={camera} aria-label="Take a photo" capture="environment" {...input} /><input ref={pictures} aria-label="Choose a photo" {...input} />
+      <Btn kind={primary ? "primary" : "secondary"} disabled={disabled} onClick={() => camera.current?.click()}>Take a photo</Btn>
+      <Btn disabled={disabled} onClick={() => pictures.current?.click()}>Choose a photo</Btn>
+    </div>
+  );
 }
 
 /** The kept photo; `kept` changes when it is retaken, so the picture follows. */

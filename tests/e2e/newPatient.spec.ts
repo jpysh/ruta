@@ -136,3 +136,33 @@ test('Share their link stays open until Back', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\/admin\/team/);
 });
+
+/** #1425: a tap beside the sheet threw away everything typed. It is kept until Add or Discard. */
+test('a half-typed patient survives a stray tap, and Discard clears them', async ({ page }) => {
+  await signIn(page);
+  const open = () => page.getByRole('button', { name: 'New patient', exact: true }).click();
+  await open();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Name', { exact: true }).fill('E2E Half Typed');
+  await sheet.getByRole('button', { name: 'Female', exact: true }).click();
+  await page.mouse.click(180, 20);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('E2E Half Typed is kept, not added yet')).toBeVisible();
+  await open();
+  await expect(sheet.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('E2E Half Typed');
+  await expect(sheet.getByRole('button', { name: 'Female', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // A typed date of birth: half a date cannot be saved, a whole one shows the age.
+  await sheet.getByRole('button', { name: /More details/ }).click();
+  const birth = sheet.getByLabel('Date of birth (optional)');
+  await birth.pressSequentially('0703');
+  await expect(sheet.getByRole('button', { name: 'Finish the date of birth first' })).toBeDisabled();
+  await birth.pressSequentially('1984');
+  await expect(birth).toHaveValue('07/03/1984');
+  await expect(sheet.getByText(/^\d+ years old$/)).toBeVisible();
+  await sheet.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await open();
+  await expect(sheet.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

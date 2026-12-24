@@ -12,8 +12,8 @@ import DischargeForm, { type DischargeView } from "@/components/DischargeForm";
 import { API_TOKEN, fetchJsonWithTimeout, type ApiAppointment, type ApiStay, type Patient as PatientRow, type UiStaff } from "./shared";
 import { GroupSheet, HoldSheet, fetchGroups, type Group as Booking } from "@/components/GroupSheet";
 import PageHead from "@/components/PageHead";
-import { PhotoImg, shrinkPhoto } from "@/components/PassportPhoto";
-import { chip, saveError, Area, ChangeLine, TextRow, ChecklistBar, DateRow, datePair, Empty, Foot, Group, ListGroup, LineSelect, Loading, More, Picker, Row, Seg, Switch, Text, dayText, dayYear, noteText, money, Btn, LinkBtn, NightChips, refusalHelp } from "@/components/kit";
+import { PhotoChoice, PhotoImg, shrinkPhoto } from "@/components/PassportPhoto";
+import { chip, saveError, BirthField, birthOk, properNoun, Area, ChangeLine, TextRow, ChecklistBar, DateRow, datePair, Empty, Foot, Group, ListGroup, LineSelect, Loading, More, Picker, Row, Seg, Switch, Text, dayText, dayYear, noteText, money, Btn, LinkBtn, NightChips, refusalHelp } from "@/components/kit";
 import { AccommodationSheet, DietSheet, DischargeSheet, NextWeekSheet, PackageSheet, StaySheet, takenBy, type CardStay, type GuestRoomNight, type StayTarget } from "@/components/CardSheets";
 import { marked } from "@/components/SearchScreen";
 import { confirmSheet } from "@/components/ConfirmSheet";
@@ -31,7 +31,11 @@ const byNearest = (today: string) => (a: { scheduled_date: string; start_time: s
 const stayDay = (iso?: string) => (iso ? dayText(iso) : '');
 /** One day reads once: a day patient's visit is not 'Fri 9 Oct to Fri 9 Oct' (#720). */
 const stayRange = (s: { start_date: string; end_date: string }) => s.start_date.slice(0, 10) === s.end_date.slice(0, 10) ? stayDay(s.start_date) : `${stayDay(s.start_date)} to ${stayDay(s.end_date)}`;
-const blankNew = () => ({ name: '', gender: '' as '' | 'Female' | 'Male' | 'Other', arriving: '', leaving: '', onSite: true, companion: false, group: '', phone: '', emergencyContact: '', emergencyPhone: '', address: '', country: '', idNumber: '', registrationNumber: '', foodLimits: '' });
+/** `seed` is a name the booking sheet filled in, which nobody typed here. */
+const blankNew = () => ({ seed: '', dob: '', name: '', gender: '' as '' | 'Female' | 'Male' | 'Other', arriving: '', leaving: '', onSite: true, companion: false, group: '', phone: '', emergencyContact: '', emergencyPhone: '', address: '', country: '', idNumber: '', registrationNumber: '', foodLimits: '' });
+type NewPatient = ReturnType<typeof blankNew>;
+/** Something the admin put in, so it is worth keeping; the dates are ours. */
+const typed = (n: NewPatient) => n.name.trim() !== n.seed || !!n.gender || n.companion || !n.onSite || [n.dob, n.group, n.phone, n.emergencyContact, n.emergencyPhone, n.address, n.country, n.idNumber, n.registrationNumber, n.foodLimits].some((v) => v.trim());
 type Slot = { date: string; start_time: string; staff_id: string; staff_name: string; room_id: string; room_name: string };
 const clock = (timeZone: string) => new Date().toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -257,11 +261,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
   const [checklist, setChecklist] = useState(false);
   const [week, setWeek] = useState(false);
   const [formC, setFormC] = useState(false);
-  // The passport photo (#510): the phone's camera, shrunk before it leaves.
+  // The passport photo (#510): from the camera or the phone's pictures, shrunk before it leaves.
   const [photoOpen, setPhotoOpen] = useState(false);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const keepPhoto = async (file: File | undefined) => {
-    if (!file || !d) return;
+  const keepPhoto = async (file: File) => {
+    if (!d) return;
     try {
       const image = await shrinkPhoto(file);
       const res = await fetch(`${API_BASE}/patients/${d.id}/passport-photo`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: image });
@@ -407,11 +410,10 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             {d.follow_up ? <ChangeLine label="Follow-up" value={d.follow_up.done ? `Done ${dayText(d.follow_up.done)}` : `Due ${dayText(d.follow_up.due)}`} onClick={() => setFollowUp(true)} /> : null}
             {d.form_c ? <ChangeLine label="Form C" value={d.form_c.filed ? `Filed ${dayText(d.form_c.filed)}` : `${d.form_c.due < today ? 'Overdue since' : 'Due by'} ${dayText(d.form_c.due)}${d.form_c.fields.some(([, v]) => !v) ? ` · ${d.form_c.fields.filter(([, v]) => !v).length} missing` : ''}`} onClick={() => setFormC(true)} /> : null}
             <ChangeLine label="Details" value={detailsHint(d.id)} faint onClick={() => details(d.id)} />
-            <ChangeLine label="Passport photo" value={d.passport_photo ? `Kept ${dayText(d.passport_photo)}` : "Take a photo"} faint={!d.passport_photo} onClick={() => (d.passport_photo ? setPhotoOpen(true) : photoInput.current?.click())} />
+            <ChangeLine label="Passport photo" value={d.passport_photo ? `Kept ${dayText(d.passport_photo)}` : "Add a photo"} faint={!d.passport_photo} onClick={() => setPhotoOpen(true)} />
             {/* Before they come the link is how they fill in their own details (#489); once here it is their day. */}
             <ChangeLine label="Private link" value={d.coming ? "Send for their details" : "Share their day"} onClick={() => link.share('patients', d.id, d.name)} />
           </ListGroup>
-          <input ref={photoInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { void keepPhoto(e.target.files?.[0]); e.target.value = ""; }} />
           {d.stay ? <div className="mt-3">{out(d.id)}</div> : null}
           {d.archived ? <Btn className="mt-6" onClick={restore}>Restore {d.name}</Btn> : <Btn kind="destructive" className="mt-6" onClick={remove}>Remove {d.name}</Btn>}
         </div>
@@ -446,8 +448,8 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
             : <Row key={label} title={label} flag="Not recorded" onClick={() => { setFormC(false); details(d.id); }} />)}
         </ListGroup>
       </BottomSheet>
-      <BottomSheet open={photoOpen && !!d?.passport_photo} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it."
-        foot={<div className="grid gap-2"><Btn kind="primary" onClick={() => photoInput.current?.click()}>Take another</Btn><Btn onClick={dropPhoto}>Remove it</Btn></div>}>
+      <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note="Kept with the patient. Only you see it."
+        foot={<div className="grid gap-2"><PhotoChoice primary onPick={(f) => void keepPhoto(f)} />{d?.passport_photo ? <Btn kind="destructive" onClick={dropPhoto}>Remove it</Btn> : null}</div>}>
         {d?.passport_photo ? <PhotoImg id={d.id} kept={d.passport_photo} /> : null}
       </BottomSheet>
       <BottomSheet open={arrival && !!steps} onOpenChange={setArrival} title={`Arrival · ${d?.name.split(' ')[0] ?? ''}`} note="What a new patient needs. Nothing here blocks a booking.">
@@ -496,6 +498,10 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   const [showAddPatient, setShowAddPatient] = useState(false);
   const [fromSheet, setFromSheet] = useState(false);
   const [newPatient, setNewPatient] = useState(blankNew);
+  // What is typed stays until Add or Discard (#1425): a stray tap, Back or Close only puts the sheet away.
+  // Someone else started meanwhile (from a booking) never mixes with them: the first one waits here.
+  const [waiting, setWaiting] = useState<NewPatient[]>([]);
+  const doneWithNew = () => { setNewPatient(waiting[waiting.length - 1] ?? blankNew()); setWaiting(waiting.slice(0, -1)); setGuestRoom(''); setConsult(0); setInline(null); };
   // Started from the booking sheet (#330): the name is filled in, no consultation is pre-booked, and the person goes back to the booking.
   const [inline, setInline] = useState<((p: { id: string; name: string }) => void) | null>(null);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -526,7 +532,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   const [changing, setChanging] = useState(false);
   useEffect(() => {
     if (!showAddPatient || !newPatient.arriving) return;
-    setConsult(0); setChanging(false);
+    setConsult((c) => (c === 'later' ? c : 0)); setChanging(false);
     fetchJsonWithTimeout<{ slots: Slot[]; why?: string }>(`${API_BASE}/consultations/next?date=${newPatient.arriving}${newPatient.arriving === today ? `&now=${clock(timezone)}` : ''}`)
       .then((r) => { setSlots((r.slots || []).filter((x) => x.date <= newPatient.leaving)); setWhy(r.why || ''); }).catch(() => setSlots([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -547,7 +553,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
       body: JSON.stringify({
         name: n.name.trim(), gender: n.gender.toLowerCase(), on_site: n.onSite, companion: n.onSite && n.companion, group_name: n.group.trim() || undefined,
         phone: blank(n.phone), emergency_contact: blank(n.emergencyContact), emergency_phone: blank(n.emergencyPhone),
-        address: blank(n.address), country: blank(n.country), id_number: blank(n.idNumber), registration_number: blank(n.registrationNumber), food_limits: blank(n.foodLimits),
+        address: blank(n.address), country: blank(n.country), id_number: blank(n.idNumber), date_of_birth: blank(n.dob), registration_number: blank(n.registrationNumber), food_limits: blank(n.foodLimits),
         stay: { start_date: n.arriving, end_date: n.leaving }, guest_room_id: n.onSite && guestRoom ? guestRoom : undefined,
         consultation: visit ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined,
       }),
@@ -572,8 +578,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     });
     if (created.warning) toast.warning(created.warning);
     setShowAddPatient(false);
-    setNewPatient(blankNew());
-    if (inline) { inline({ id: created.id, name: created.name }); setInline(null); return; }
+    doneWithNew();
+    if (inline) { inline({ id: created.id, name: created.name }); return; }
     // They stay on the list: the next arrival is one tap on + away, and the card is one tap on the toast (#935).
   };
 
@@ -617,7 +623,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     const d = infoDraft;
     const res = await fetch(`${API_BASE}/patients/${d.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(API_TOKEN ? { 'x-api-key': API_TOKEN } : {}) }, body: JSON.stringify({
       name: d.name.trim() || undefined, phone: d.phone, email: d.email, emergency_contact: d.emergencyContact, emergency_phone: d.emergencyPhone,
-      address: d.address, country: d.country, id_number: d.idNumber, visa_number: d.visaNumber || null, visa_valid_until: d.visaValidUntil || null, registration_number: d.registrationNumber, medical_notes: d.medicalNotes, date_of_birth: d.dob || undefined,
+      address: d.address, country: d.country, id_number: d.idNumber, visa_number: d.visaNumber || null, visa_valid_until: d.visaValidUntil || null, registration_number: d.registrationNumber, medical_notes: d.medicalNotes, date_of_birth: d.dob,
     }) });
     if (!res.ok) { toast.error('That was not saved. Try again.'); return; }
     setPatients((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d, name: d.name.trim() || x.name } : x)));
@@ -676,11 +682,12 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         details={(id) => { const row = patients.find((x) => String(x.id) === id); setCardId(null); if (row) showPatientInfo(row); }} />
 
       <ResidentsFromSheet open={fromSheet} onClose={() => setFromSheet(false)} onAdded={(created) => setPatients((prev) => [...prev, ...created.map((c) => toRow(c as Parameters<typeof toRow>[0]))])} />
-      <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (!open) { setNewPatient(blankNew()); setInline(null); setGuestRoom(''); } }} title="New patient" note="Only name and gender are needed. Everything else can wait."
-        foot={<Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving} onClick={saveNewPatient}>{!newPatient.name.trim() ? "Type a name first" : !newPatient.gender ? "Choose a gender first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : "Add patient"}</Btn>}>
+      <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title="New patient" note="Only name and gender are needed. Everything else can wait."
+        foot={<div className="grid gap-1"><Btn kind="primary" disabled={!newPatient.name.trim() || !newPatient.gender || newPatient.leaving < newPatient.arriving || !birthOk(newPatient.dob)} onClick={saveNewPatient}>{!newPatient.name.trim() ? "Type a name first" : !newPatient.gender ? "Choose a gender first" : newPatient.leaving < newPatient.arriving ? "Leaving is before arriving" : !birthOk(newPatient.dob) ? "Finish the date of birth first" : "Add patient"}</Btn>
+          {typed(newPatient) ? <Btn kind="destructive" onClick={() => { doneWithNew(); setShowAddPatient(false); }}>Discard</Btn> : null}</div>}>
         {inline ? null : <Btn kind="quiet" inline className="-ml-1" onClick={() => { setShowAddPatient(false); setFromSheet(true); }}>Many at once? From a spreadsheet ›</Btn>}
         {/* A long name wraps rather than scrolling out of sight; a pasted line break becomes a space (#1132). */}
-        <Area label="Name" className="resize-none" rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
+        <Area label="Name" className="resize-none" {...properNoun} rows={Math.min(3, Math.ceil(newPatient.name.length / 30) || 1)} autoComplete="off" maxLength={80} note={newPatient.name.length >= 80 ? "That's the most it can hold" : newPatient.name.length >= 70 ? `${newPatient.name.length} of 80 letters` : undefined} value={newPatient.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value.replace(/\s*\n\s*/g, ' ') })} />
         {/* Nothing chosen to start with (#283): a list that opened on Male made every resident one until corrected. */}
         <Group label="Gender" note={newPatient.name.trim() && !newPatient.gender ? "Choose one to add them." : undefined}>
           <Seg options={[["Female", "Female"], ["Male", "Male"], ["Other", "Other"]]} value={newPatient.gender} onChange={(gender) => setNewPatient({ ...newPatient, gender })} />
@@ -727,34 +734,35 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         <More hint="phone, passport… (optional)">
           <Text label="Food limits (optional)" placeholder="No dairy, diabetic, Jain…" autoComplete="off" value={newPatient.foodLimits} onChange={(e) => setNewPatient({ ...newPatient, foodLimits: e.target.value })} />
           <Text label="Phone (optional)" type="tel" inputMode="tel" autoComplete="off" value={newPatient.phone} onChange={(e) => setNewPatient({ ...newPatient, phone: e.target.value })} />
-          <Text label="Emergency contact (optional)" autoComplete="off" value={newPatient.emergencyContact} onChange={(e) => setNewPatient({ ...newPatient, emergencyContact: e.target.value })} />
+          <Text label="Emergency contact (optional)" {...properNoun} autoComplete="off" value={newPatient.emergencyContact} onChange={(e) => setNewPatient({ ...newPatient, emergencyContact: e.target.value })} />
           <Text label="Emergency phone (optional)" type="tel" inputMode="tel" autoComplete="off" value={newPatient.emergencyPhone} onChange={(e) => setNewPatient({ ...newPatient, emergencyPhone: e.target.value })} />
-          <Text label="Address (optional)" autoComplete="off" value={newPatient.address} onChange={(e) => setNewPatient({ ...newPatient, address: e.target.value })} />
-          <Text label="Country (optional)" autoComplete="off" value={newPatient.country} onChange={(e) => setNewPatient({ ...newPatient, country: e.target.value })} />
-          <Text label="Passport or ID (optional)" autoComplete="off" value={newPatient.idNumber} onChange={(e) => setNewPatient({ ...newPatient, idNumber: e.target.value })} />
+          <Text label="Address (optional)" {...properNoun} autoComplete="off" value={newPatient.address} onChange={(e) => setNewPatient({ ...newPatient, address: e.target.value })} />
+          <Text label="Country (optional)" {...properNoun} autoComplete="off" value={newPatient.country} onChange={(e) => setNewPatient({ ...newPatient, country: e.target.value })} />
+          <Text label="Passport or ID (optional)" {...properNoun} autoCapitalize="characters" autoComplete="off" value={newPatient.idNumber} onChange={(e) => setNewPatient({ ...newPatient, idNumber: e.target.value })} />
+          <BirthField label="Date of birth (optional)" today={today} value={newPatient.dob} onChange={(dob) => setNewPatient({ ...newPatient, dob })} />
           <Text label="Registration number (optional)" autoComplete="off" value={newPatient.registrationNumber} onChange={(e) => setNewPatient({ ...newPatient, registrationNumber: e.target.value })} />
         </More>
       </BottomSheet>
       {/* Filled over time (story 4): every field is editable at once, one Save, and the history of treatments and stays under it. */}
       <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) setInfoPatient(null); }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
-        foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} />}>
+        foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} ok={birthOk(infoDraft?.dob || '')} />}>
         {infoPatient && infoDraft ? (<>
-          <Text label="Name" value={infoDraft.name} onChange={(e) => setInfoDraft({ ...infoDraft, name: e.target.value })} />
+          <Text label="Name" {...properNoun} value={infoDraft.name} onChange={(e) => setInfoDraft({ ...infoDraft, name: e.target.value })} />
           <Text label="Phone (optional)" type="tel" inputMode="tel" value={infoDraft.phone || ''} onChange={(e) => setInfoDraft({ ...infoDraft, phone: e.target.value })} />
-          <Text label="Emergency contact (optional)" value={infoDraft.emergencyContact || ''} onChange={(e) => setInfoDraft({ ...infoDraft, emergencyContact: e.target.value })} />
+          <Text label="Emergency contact (optional)" {...properNoun} value={infoDraft.emergencyContact || ''} onChange={(e) => setInfoDraft({ ...infoDraft, emergencyContact: e.target.value })} />
           <Text label="Emergency phone (optional)" type="tel" inputMode="tel" value={infoDraft.emergencyPhone || ''} onChange={(e) => setInfoDraft({ ...infoDraft, emergencyPhone: e.target.value })} />
-          <Text label="Address (optional)" value={infoDraft.address || ''} onChange={(e) => setInfoDraft({ ...infoDraft, address: e.target.value })} />
-          <Text label="Country (optional)" value={infoDraft.country || ''} onChange={(e) => setInfoDraft({ ...infoDraft, country: e.target.value })} />
+          <Text label="Address (optional)" {...properNoun} value={infoDraft.address || ''} onChange={(e) => setInfoDraft({ ...infoDraft, address: e.target.value })} />
+          <Text label="Country (optional)" {...properNoun} value={infoDraft.country || ''} onChange={(e) => setInfoDraft({ ...infoDraft, country: e.target.value })} />
           {/* The number is typed from the kept photo, so the photo sits beside it (#610). */}
           <PhotoImg id={String(infoPatient.id)} kept="details" small quiet />
-          <Text label="Passport or ID (optional)" value={infoDraft.idNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, idNumber: e.target.value })} />
+          <Text label="Passport or ID (optional)" {...properNoun} autoCapitalize="characters" value={infoDraft.idNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, idNumber: e.target.value })} />
           {/* For Form C (#415): asked only of a guest from outside India. */}
           {infoDraft.country?.trim() && !/^(india|indian|bharat|in)$/i.test(infoDraft.country.trim()) ? (<>
             <Text label="Visa number (optional)" value={infoDraft.visaNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, visaNumber: e.target.value })} />
             <DateRow label="Visa valid until (optional)" value={infoDraft.visaValidUntil || ''} onChange={(v) => setInfoDraft({ ...infoDraft, visaValidUntil: v })} />
           </>) : null}
           <Text label="Registration number (optional)" value={infoDraft.registrationNumber || ''} onChange={(e) => setInfoDraft({ ...infoDraft, registrationNumber: e.target.value })} />
-          <DateRow label="Date of birth (optional)" value={infoDraft.dob || ''} onChange={(v) => setInfoDraft({ ...infoDraft, dob: v })} />
+          <BirthField label="Date of birth (optional)" today={today} value={infoDraft.dob || ''} onChange={(dob) => setInfoDraft({ ...infoDraft, dob })} />
           <Text label="Email (optional)" type="email" inputMode="email" value={infoDraft.email || ''} onChange={(e) => setInfoDraft({ ...infoDraft, email: e.target.value })} />
           <Text label="Medical notes (optional)" value={infoDraft.medicalNotes || ''} onChange={(e) => setInfoDraft({ ...infoDraft, medicalNotes: e.target.value })} />
           <ListGroup title="Stays" count={infoStays?.length}>
@@ -771,7 +779,13 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   );
 
   return { tab, dialogs, openResident: setCardId, openFollowUp: (id: string) => { setStartOn('followup'); setCardId(id); }, openWeek: (id: string) => { setStartOn('week'); setCardId(id); }, openMeals: setDietFor, openAdd: (from?: { name?: string; arriving: string; leaving?: string; room?: string; done?: (p: { id: string; name: string }) => void }) => {
-    if (from) { setNewPatient({ ...blankNew(), name: from.name ?? '', arriving: from.arriving, leaving: from.leaving ?? addDays(from.arriving, 13) }); if (from.done) setInline(() => from.done); }
+    if (from) {
+      const dates = { arriving: from.arriving, leaving: from.leaving ?? addDays(from.arriving, 13) };
+      // The same person, half typed: carry on with them. Anyone else starts clean, and the first one waits.
+      if (typed(newPatient) && (!from.name || from.name === newPatient.name)) setNewPatient({ ...newPatient, ...dates });
+      else { if (typed(newPatient)) setWaiting([...waiting, newPatient]); setNewPatient({ ...blankNew(), seed: from.name?.trim() ?? '', name: from.name ?? '', ...dates }); }
+      if (from.done) setInline(() => from.done);
+    }
     // From Guest rooms (#456): the room tapped stays chosen while it is free for the dates.
     if (from?.room) setGuestRoom(from.room);
     setShowAddPatient(true);
