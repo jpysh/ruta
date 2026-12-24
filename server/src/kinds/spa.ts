@@ -72,4 +72,4 @@ const classes: StarterClass[] = [
   { name: 'Dinner', start: '19:00', end: '20:00' },
 ];
 
-export const spa: Kind = { label: 'Spa', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: false } };
+export const spa: Kind = { label: 'Spa', therapies, common, rooms, diets, packages, starters, classes, purification: false, facts: { own_treatments: true, doctor_sees_guests: false, morning_check: false } };
