@@ -9,6 +9,7 @@ import { kindOf } from './kinds/index.js';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { centreClock, centreClosed } from './availability.js';
+import { checksOf } from './morningCheck.js';
 
 const DAY_MS = 86400000;
 const line = z.string().trim().max(200).default('');
@@ -59,7 +60,7 @@ export type Letterhead = z.infer<typeof letterheadSchema>;
 export const letterheadOf = (json: unknown): Letterhead => letterheadSchema.parse(json ?? {});
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
-const lastBp = (record: unknown) => ((record || {}) as { vitals?: { bp?: string } }).vitals?.bp || '';
+const readingIn = (record: unknown, key: 'bp' | 'weight') => ((record || {}) as { vitals?: { bp?: string; weight?: string } }).vitals?.[key]?.trim() || '';
 
 /** The first free-text reading on arrival looks like "BP 130/85, pulse 72, weight 68 kg". */
 const fromVitals = (vitals: string | null, key: 'bp' | 'weight') => {
@@ -83,13 +84,16 @@ export async function dischargeOf(stayId: string, prisma: PrismaClient, now = ne
     prisma.timeOff.findMany({ where: { entity_type: 'center' } }),
     prisma.appointment.findMany({ where: { patient_id: stay.patient_id, scheduled_date: { gte: stay.start_date, lte: stay.end_date }, status: 'no_show' }, select: { scheduled_date: true } }),
   ]);
+  const clock = centreClock(settingsRow?.timezone || 'Asia/Kolkata', now);
   const table = Array.from({ length: days }, (_, i) => {
     const date = ymd(new Date(stay.start_date.getTime() + i * DAY_MS));
     const those = appts.filter((a) => ymd(a.scheduled_date) === date);
     return {
       date, day: i + 1,
+      /** Not come yet by the centre's clock: the paper is signed, so it never lists a treatment ahead as given. */
+      ahead: date > clock.date,
       items: those.map((a) => ({ name: a.Therapy.name, consultation: a.Therapy.is_consultation })),
-      bp: those.map((a) => lastBp(a.record)).filter(Boolean).pop() || '',
+      bp: those.map((a) => readingIn(a.record, 'bp')).filter(Boolean).pop() || '',
       note: those.length ? '' : centreClosed(settingsRow, closures, new Date(`${date}T00:00:00Z`)) ? 'Centre closed' : missed.some((a) => ymd(a.scheduled_date) === date) ? 'Did not come' : '',
     };
   });
@@ -97,16 +101,21 @@ export async function dischargeOf(stayId: string, prisma: PrismaClient, now = ne
   const stored = (stay.discharge || {}) as Partial<Discharge>;
   // A paper that is signed must not carry a time nobody recorded: the real time of leaving is
   // the centre's clock when the draft is made on the leaving day, otherwise left for the doctor.
-  const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
-  const clock = centreClock(settings?.timezone || 'Asia/Kolkata', now);
   const leavingNow = ymd(stay.end_date) === clock.date;
 
-  const recordedBp = table.map((r) => r.bp).filter(Boolean);
+  // The newest reading inside the stay, whether it was taken at a treatment or on the morning check; else the one on arrival.
+  const checks = (await checksOf([stay.patient_id], prisma, { until: ymd(stay.end_date) })).filter((c) => c.date >= ymd(stay.start_date));
+  const newest = (key: 'bp' | 'weight') => [
+    ...appts.map((a) => ({ at: `${ymd(a.scheduled_date)} ${a.start_time}`, value: readingIn(a.record, key) })),
+    ...checks.map((c) => ({ at: `${c.date} ${centreClock(settingsRow?.timezone || 'Asia/Kolkata', c.timestamp).time}`, value: c.readings[key]?.trim() || '' })),
+  ].filter((r) => r.value).sort((a, b) => a.at.localeCompare(b.at)).pop()?.value || '';
+  const weighed = newest('weight');
+  const bp = newest('bp') || fromVitals(stay.vitals, 'bp');
+  const weight = weighed ? (/kg/i.test(weighed) ? weighed : `${weighed} kg`) : fromVitals(stay.vitals, 'weight');
   const draft: Discharge = {
     ...dischargeSchema.parse({
       discharged_time: leavingNow ? clock.time : '',
-      bp: recordedBp[recordedBp.length - 1] || fromVitals(stay.vitals, 'bp'),
-      weight: fromVitals(stay.vitals, 'weight'),
+      bp, weight,
       discharge_type: 'Normal',
       condition: '',
       reason: stay.concerns || '',
@@ -125,6 +134,8 @@ export async function dischargeOf(stayId: string, prisma: PrismaClient, now = ne
   draft.country = stored.country || p0.country || '';
   draft.passport = stored.passport || p0.id_number || '';
   draft.registration_no = stored.registration_no || p0.registration_number || '';
+  // A final summary stays as the centre left it.
+  if (!stored.final) { draft.bp = stored.bp || bp; draft.weight = stored.weight || weight; }
   const doctor = draft.doctor_id ? await prisma.staff.findUnique({ where: { id: draft.doctor_id }, select: { id: true, name: true, qualification: true, reg_no: true, signature: true, phone: true } }) : null;
   const p = stay.Patient;
   const age = p.date_of_birth ? Math.floor((stay.end_date.getTime() - p.date_of_birth.getTime()) / (365.25 * DAY_MS)) : null;
@@ -132,7 +143,7 @@ export async function dischargeOf(stayId: string, prisma: PrismaClient, now = ne
   return {
     ready,
     /** The dosha line is for a centre that works with it, or a summary that already has one (#1453). */
-    dosha: kindOf(settings?.centre_kind).purification || !!draft.dosha,
+    dosha: kindOf(settingsRow?.centre_kind).purification || !!draft.dosha,
     stay_id: stay.id, patient_id: p.id, saved: !!stay.discharge,
     name: p.name, gender: p.gender, age, phone: p.phone, email: p.email,
     from: ymd(stay.start_date), to: ymd(stay.end_date), days,

@@ -89,14 +89,14 @@ export default function LinkView() {
   const [opened, setOpened] = useState<string[]>([]);
   useEffect(() => { if (day) setOpened((o) => [...new Set([...o, ...inHand(day)])]); }, [day]);
   const [gone, setGone] = useState(false);
-  const [raise, setRaise] = useState<{ appointment_id?: string } | null>(null);
+  const [raise, setRaise] = useState<{ appointment_id?: string; /** A guest on the doctor's round, named without a treatment. */ patient_id?: string; name?: string } | null>(null);
   const [issueNote, setIssueNote] = useState("");
   // A doctor writes the discharge summaries of patients leaving around today (#194).
   const [leaving, setLeaving] = useState<{ stay_id: string; name: string; to: string; saved: boolean; final: boolean }[]>([]);
   const [discharge, setDischarge] = useState<DischargeView | null>(null);
   const isDoctor = day?.who.kind === "doctor";
   // The morning round (#423, #1436): everyone in house, reviews due first; the plan written here is what the admin books from.
-  type RoundRow = { patient_id: string; name: string; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: (Told & { also?: Told[]; looked?: boolean }) | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { readings: string[]; treatments: string; diet: string | null } };
+  type RoundRow = { patient_id: string; name: string; room?: string | null; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: (Told & { also?: Told[]; looked?: boolean }) | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { about?: string[]; readings: string[]; treatments: string; diet: string | null } };
   // null until read; false when it could not be: an unread round must never say nobody is in house.
   const [round, setRound] = useState<RoundRow[] | null | false>(null);
   const [seeing, setSeeing] = useState<(RoundRow & { facts?: { meals?: string[] } }) | null>(null);
@@ -114,7 +114,9 @@ export default function LinkView() {
   const newerNote = useRef<HTMLDivElement>(null);
   useEffect(() => { if (newer) newerNote.current?.scrollIntoView({ block: "center" }); }, [newer]);
   const [busy, setBusy] = useState(false);
-  const loadRound = useCallback(() => { fetch(`${API_BASE}/public/link/${token}/round`).then((r) => (r.ok ? r.json() : false)).then(setRound).catch(() => setRound(false)); }, [token]);
+  const loadRound = useCallback(() => { fetch(`${API_BASE}/public/link/${token}/round`).then((r) => (r.ok ? r.json() : false)).catch(() => false as const)
+    // Read again on coming back: with no signal, the list on screen stays.
+    .then((next: RoundRow[] | false) => setRound((old) => next || old || false)); }, [token]);
   useEffect(() => { if (isDoctor) loadRound(); }, [isDoctor, loadRound]);
   // One visit, saved or taken back. The row changes where it stands: a list that jumped would put the next tap on the wrong patient.
   const visit = async (r: RoundRow, body: { seen: boolean } | { plan: string; was: string | null }) => {
@@ -183,11 +185,11 @@ export default function LinkView() {
   useEffect(() => { load(); }, [load]);
   // Read again on coming back to it: a phone keeps the page open for days, with the old times.
   useEffect(() => {
-    const again = () => { if (document.visibilityState === "visible" && Date.now() - loadedAt.current > 5000) load(); };
+    const again = () => { if (document.visibilityState === "visible" && Date.now() - loadedAt.current > 5000) { load(); if (isDoctor) loadRound(); } };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
     return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
-  }, [load]);
+  }, [load, loadRound, isDoctor]);
 
   const save = async (item: Item, body: Record<string, unknown>, patch: Partial<Item>) => {
     setDay((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...patch } : x)) });
@@ -232,7 +234,7 @@ export default function LinkView() {
   // Only what is true: it shows on a screen, and nobody's phone rings (#1474).
   const ifUrgent = day?.phone ? `If it is urgent, call ${day.phone}.` : "If it is urgent, call the centre.";
   const sendIssue = async () => {
-    const res = await fetch(`${API_BASE}/public/link/${token}/issues`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, note: issueNote || undefined, appointment_id: raise?.appointment_id }) }).catch(() => null);
+    const res = await fetch(`${API_BASE}/public/link/${token}/issues`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, note: issueNote || undefined, appointment_id: raise?.appointment_id, patient_id: raise?.patient_id }) }).catch(() => null);
     if (res?.ok) { toast.success(["sos", "unwell"].includes(kind) ? `It is on the admin's screen. ${ifUrgent}` : "Sent to the centre", { duration: 10000 }); setRaise(null); setIssueNote(""); setKind(""); load(); }
     else toast.error("Not sent. Phone the centre.");
   };
@@ -268,12 +270,18 @@ export default function LinkView() {
   // Said to be unwell and no doctor since: opened before it can be "no change".
   const sick = (r: RoundRow) => !!r.unwell && !r.unwell.looked;
   const toldAll = (r: RoundRow) => [r.unwell!, ...(r.unwell!.also ?? [])];
+  // What "no change" keeps, read before it is tapped. A long plan is cut at a word, the same at any text size.
+  const planLine = (r: RoundRow) => { const t = r.plan?.replace(/\s+/g, " ").trim(); return !t ? "No plan yet" : `Plan: ${t.length > 140 ? `${t.slice(0, 140).replace(/\s\S*$/, "")}…` : t}`; };
+  const roomOf = (r: RoundRow) => (r.room ? `Room ${r.room.replace(/^room\s+/i, "")} · ` : "");
+  const quickSeen = (r: RoundRow) => !(settled(r) || theirs(r) || sick(r));
   const roundRow = (r: RoundRow) => (
     <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); setPicked(""); }}
-      facts={<>{sick(r) ? toldAll(r).map((u, i) => <span key={i} className="block font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</span>) : null}{r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
-        : `Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}{r.booked_plan ? <span className="block font-semibold text-notice">New: plan booked {dayText(r.booked_plan.on)}</span> : null}</>}
-      trailing={settled(r) || theirs(r) || sick(r) ? "›" : undefined}
-      action={settled(r) || theirs(r) || sick(r) ? undefined : <Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>} />
+      facts={<>{sick(r) ? toldAll(r).map((u, i) => <span key={i} className="block font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</span>) : null}{roomOf(r)}{r.seen ? <span className="font-semibold text-primary">✓ {r.seen.changed ? "Plan changed" : "Seen"} {r.seen.at}{r.seen.mine ? "" : ` · ${r.seen.by}`}</span>
+        : `Day ${r.day} of ${r.days}${r.booked ? ` · ${r.booked.start_time}${theirs(r) ? ` · ${r.booked.doctor}'s guest` : ""}` : ""}`}{r.booked_plan ? <span className="block font-semibold text-notice">New: plan booked {dayText(r.booked_plan.on)}</span> : null}{quickSeen(r) ? null : <span className="block">{planLine(r)}</span>}</>}
+      trailing={quickSeen(r) ? undefined : "›"}
+      action={quickSeen(r) ? <><Btn inline className="mb-1 mt-1 px-3 text-sm" aria-label={`Seen, no change: ${r.name}`} onClick={() => seen(r)}>Seen, no change</Btn>
+        {/* The full width under the name and the button: beside the button it would be a few words a line. */}
+        <span className="-mt-1 basis-full pb-2 pl-3 text-sm text-muted-foreground">{planLine(r)}</span></> : undefined} />
   );
   const roundGroup = (title: string, list: RoundRow[]) => (list.length ? <ListGroup title={title} count={`${list.filter((r) => r.seen).length} of ${list.length} seen`}>{list.map(draftRow)}</ListGroup> : null);
   // The same row with a plan typed and not sent: it says so, and opens on those words instead of offering "no change".
@@ -426,18 +434,21 @@ export default function LinkView() {
       ) : null}
 
       <BottomSheet open={!!seeing} onOpenChange={(o) => { if (!o) { const r = seeing!; setSeeing(null); if (planChanged) notSent(() => openReview(r)); } }} title={seeing ? `Review · ${seeing.name}` : "Review"}
-        note={seeing ? `Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
+        note={seeing ? `${roomOf(seeing)}Day ${seeing.day} of ${seeing.days}` : undefined} foot={<Foot label={planChanged ? "Save the plan" : seeing && settled(seeing) ? "Close" : "Seen, no change"} busy={busy} save={!planChanged && seeing && settled(seeing) ? () => setSeeing(null) : saveVisit} />}>
         {seeing ? (<>
           {seeing.seen ? <Callout title={`${seeing.seen.changed ? "Plan changed" : "Seen"} today at ${seeing.seen.at} by ${seeing.seen.by}`} actions={seeing.seen.mine ? <Btn kind="quiet" inline onClick={() => undoVisit(seeing)}>Undo</Btn> : null} /> : null}
           {sick(seeing) ? <div className="grid gap-2">{toldAll(seeing).map((u, i) => <Callout key={i} tone="alert" title={toldLine(u)}>{u.kind === "reading" ? inWords("Unusual. The therapist confirmed it.") : u.note}</Callout>)}</div> : null}
           {seeing.booked_plan ? <Callout tone="notice" title={`Booked by the centre ${dayText(seeing.booked_plan.on)}, since a doctor last saw them`}>{seeing.booked_plan.text.replace(/^Booked plan: /, "")}</Callout> : null}
-          <ListGroup><TextRow label={seeing.last ? `Last note · ${dayText(seeing.last.date)}` : "Last note"} faint={!seeing.last}>{seeing.last?.note || "No note yet: a first review."}</TextRow></ListGroup>
+          <ListGroup>
+            {seeing.facts?.about?.length ? <TextRow label="About them">{seeing.facts.about.join("\n")}</TextRow> : null}
+            <TextRow label="Plan now" faint={!seeing.plan}>{seeing.plan || "No plan yet"}</TextRow>
+            {seeing.last && seeing.last.note.trim() === seeing.plan?.trim() ? null : <TextRow label={seeing.last ? `Last note · ${dayText(seeing.last.date)}` : "Last note"} faint={!seeing.last}>{seeing.last?.note || "No note yet: a first review."}</TextRow>}
+          </ListGroup>
           {seeing.facts ? (
             <ListGroup title="This week">
               <TextRow label="Readings" faint={!seeing.facts.readings.length}>{seeing.facts.readings.length ? seeing.facts.readings.join("  ·  ") : "None recorded yet"}</TextRow>
               <TextRow label="Treatments, last 7 days" faint={!seeing.facts.treatments}>{seeing.facts.treatments || "None yet"}</TextRow>
               <TextRow label="Diet" faint={!seeing.facts.diet}>{seeing.facts.diet || "No plan chosen"}</TextRow>
-              <TextRow label="Food today" faint={!seeing.facts.meals?.length}>{seeing.facts.meals?.join("\n") || "The centre's usual food"}</TextRow>
             </ListGroup>
           ) : null}
           {newer ? <div ref={newerNote} className="mt-3" role="alert"><Callout tone="notice" title="Not saved: the plan changed while you were writing">Now: {seeing.plan || "no plan"}<br />Yours is below. Add what you need from the newer plan, then save.</Callout></div> : null}
@@ -451,11 +462,13 @@ export default function LinkView() {
             </div>
           ) : null}
           <Area label="Plan for the coming week" note="The centre books the week from this." rows={5} value={plan} onChange={(e) => setPlan(e.target.value)} />
+          <Btn className="mt-3" onClick={() => { setKind("unwell"); setRaise({ patient_id: seeing.patient_id, name: seeing.name }); }}>Tell the admin: {inWords("Guest unwell")}</Btn>
+          {seeing.facts ? <div className="mt-4"><ListGroup><TextRow label="Food today" faint={!seeing.facts.meals?.length}>{seeing.facts.meals?.join("\n") || "The centre's usual food"}</TextRow></ListGroup></div> : null}
         </>) : null}
       </BottomSheet>
 
       <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
-        {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
+        {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={(tab) => { const url = `${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`; if (tab) tab.location.href = url; else window.open(url, "_blank"); }} /> : null}
       </BottomSheet>
 
       <div className={staff ? "sticky bottom-0 -mx-4 mt-4 border-t border-border bg-background px-[calc(20px-0.25rem)] py-2 print:hidden" : "mt-4 grid gap-1"}>
@@ -464,11 +477,11 @@ export default function LinkView() {
         {!staff && reception ? <LinkBtn href={`https://wa.me/${reception}?text=${encodeURIComponent(`${day.who.name}: `)}`}>WhatsApp reception</LinkBtn> : null}
       </div>
 
-      <BottomSheet open={!!raise} onOpenChange={(o) => { if (!o) { setRaise(null); setKind(""); } }} title="Tell the centre" note="Pick what fits, add a few words, then send.">
+      <BottomSheet open={!!raise} onOpenChange={(o) => { if (!o) { setRaise(null); setKind(""); } }} title={raise?.name ? `Tell the centre · ${raise.name}` : "Tell the centre"} note={raise?.name ? "It goes on the admin's screen in red." : "Pick what fits, add a few words, then send."}>
         <Text label="A few words (optional)" value={issueNote} onChange={(e) => setIssueNote(e.target.value)} />
         <div className="mt-3">
           <ListGroup>
-            {ISSUES.filter(([k]) => raise?.appointment_id || !["room", "co_therapist", "patient_absent", "unwell"].includes(k)).map(([k, t]) => (
+            {ISSUES.filter(([k]) => raise?.patient_id ? k === "unwell" : raise?.appointment_id || !["room", "co_therapist", "patient_absent", "unwell"].includes(k)).map(([k, t]) => (
               <Row key={k} title={<span className={k === "sos" ? "text-destructive" : ""}>{t}</span>} trailing={kind === k ? "✓" : undefined} onClick={() => setKind(k)} />
             ))}
           </ListGroup>

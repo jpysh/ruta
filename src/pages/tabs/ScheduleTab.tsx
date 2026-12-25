@@ -59,7 +59,7 @@ export const canSharePdf = (() => {
   try { return !!navigator.canShare?.({ files: [new File([''], 'day.pdf', { type: 'application/pdf' })] }); } catch { return false; }
 })();
 
-export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient, tell, treats, eventsStamp, openEvent }: Record<string, any>) {
+export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime, refreshDay, movedFrom, problems, history, closed, openClosedDays, showDay, openResident, openOut, staffCount, addTherapist, addRoom, addPatient, tell, treats, eventsStamp, openEvent, openPerson, openPlace }: Record<string, any>) {
   const [view, setView] = useState<DayView>("time");
   const [query, setQuery] = useState("");
   // Search is its own screen over every day (#165); the day list does not filter.
@@ -207,6 +207,12 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
       onOpen={(h) => { setFromSearch(true); setCard(h); }}
       onOpenPatient={openResident}
       onOpenOut={openOut}
+      staff={staff}
+      events={eventsStamp || []}
+      onOpenPerson={openPerson}
+      onOpenEvent={openEvent}
+      onGo={(to) => { if (to !== "holidays" && to !== "rules") { setSearching(false); setQuery(""); } openPlace(to); }}
+      onAdd={(name) => addPatient(name, todayISO, () => {})}
     />
   ) : (
     <DayList

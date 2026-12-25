@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
-import { BottomSheet, Btn, ChangeLine, Chips, Empty, ErrorLine, Foot, Group, ItemRow, ListGroup, LinkRow, Loading, Row, Seg, Text, dayText, noteText } from "@/components/kit";
+import { BottomSheet, Btn, ChangeLine, Chips, Empty, ErrorLine, Foot, Group, ItemRow, ListGroup, LinkRow, Loading, Row, Seg, Text, dayText, noteText, toastUndo, undoWrite } from "@/components/kit";
+import { confirmSheet } from "@/components/ConfirmSheet";
 import { inWords } from '@/lib/words';
 
 type Type = { id: string; name: string; is_active: boolean; price_per_day?: number };
@@ -124,11 +125,28 @@ export function ManageGuestRooms({ open, onOpenChange, typeId, onChanged, openTy
     if (out) { toast.success(`${edit.name.trim()} saved`); setEdit(null); changed(); }
   };
   const remove = async () => {
-    if (!edit) return;
+    // The room as it is saved, not as the open form has it.
+    const was = rooms?.find((r) => r.id === edit?.id);
+    if (!was) return;
+    // Its days out of use are deleted with it, and a name like "T1–T6" would come back as six rooms: neither can be undone, so those ask.
+    const off = await fetchJsonWithTimeout<{ entity_type: string; entity_id: string | null }[]>(`${API_BASE}/timeoff`, 6000, true).catch(() => null);
+    const days = off?.some((t) => t.entity_type === "guest_room" && t.entity_id === was.id);
+    const undoable = !!off && !days && !/[,–—-]/.test(was.name);
+    if (!undoable && !await confirmSheet(`Remove guest room ${was.name}?\n\n${days ? "The days it is marked out of use go with it. " : ""}This cannot be undone.`, "Remove")) return;
     setBusy(true);
-    const out = await send("DELETE", `/${edit.id}`);
+    const out = await send("DELETE", `/${was.id}`);
     setBusy(false);
-    if (out) { toast.success(out.retired ? `${edit.name} retired: it is no longer offered, and its past stays keep it` : `${edit.name} removed`); setEdit(null); changed(); }
+    if (!out) return;
+    const said = out.retired ? `${was.name} retired: it is no longer offered, and its past stays keep it` : `${was.name} removed`;
+    const write = (method: string, path: string, body: object) => fetch(`${API_BASE}/guest-rooms${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (undoable) toastUndo(said, () => undoWrite(async () => {
+      if (out.retired) return write("PUT", `/${was.id}`, { is_active: true });
+      const res = await write("POST", "", { name: was.name, accommodation_id: was.accommodation_id, beds: was.beds });
+      if (!res.ok || !was.tags?.length) return res;
+      const back = (await fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms`, 6000, true)).find((r) => r.name === was.name);
+      return back ? write("PUT", `/${back.id}`, { tags: was.tags }) : null;
+    }, changed)); else toast.success(said);
+    setEdit(null); changed();
   };
   return (
     <>

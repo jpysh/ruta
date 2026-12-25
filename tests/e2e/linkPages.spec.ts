@@ -99,3 +99,50 @@ test('therapist link: the treatment now stands open, the rest are a row each, an
   await page.getByRole('checkbox', { name: 'Done' }).last().click();
   await expect(page.getByRole('button', { name: /^14:00.*Done/s })).toBeVisible();
 });
+
+test('doctor link: the plan is read before "Seen, no change", and the admin is told of an unwell guest from the sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const plan = 'Kati Vasti for 5 days; no oil in lunch.';
+  const row = { patient_id: '7b0e4f0e-3f0c-4a53-9c63-0d7a5f0e1a11', name: 'Asha', day: 3, days: 7, due: false, seen: null, booked: null, last: null, plan, booked_plan: null, unwell: null, choices: null, facts: { about: ['Food limits: No dairy'], readings: [], treatments: '', diet: null } };
+  let sent: unknown = null;
+  await page.route('**/api/public/link/**', (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.endsWith('/issues')) { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { ok: true } }); }
+    if (path.endsWith('/round')) return r.fulfill({ json: [row] });
+    if (path.endsWith('/discharges')) return r.fulfill({ json: [] });
+    return r.fulfill({ json: { who: { kind: 'doctor', name: 'Dr Rao' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', items: [] } });
+  });
+  await page.goto('/l/anylinkanylinkanylinkany');
+  await expect(page.getByText(`Plan: ${plan}`)).toBeVisible();
+  await page.getByRole('button', { name: /^Asha/ }).click();
+  await expect(page.getByText('Plan now')).toBeInViewport();
+  await expect(page.getByText('Food limits: No dairy')).toBeInViewport();
+  await page.getByRole('button', { name: 'Tell the admin: Guest unwell' }).click();
+  await page.getByLabel('A few words (optional)').fill('Dizzy');
+  await page.getByRole('button', { name: 'Send to the centre' }).click();
+  await expect.poll(() => sent).toEqual({ kind: 'unwell', note: 'Dizzy', patient_id: row.patient_id });
+});
+
+test('doctor link: a row says the guest room, and the round is read again on coming back to the page', async ({ page }) => {
+  const row = (name: string, room: string) => ({ patient_id: name, name, room, day: 3, days: 7, due: false, seen: null, booked: null, last: null, plan: null, booked_plan: null, unwell: null, choices: null });
+  let round: ReturnType<typeof row>[] | null = [row('Asha', 'Room 4')];
+  await page.route('**/api/public/link/**', (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.endsWith('/round')) return round ? r.fulfill({ json: round }) : r.abort();
+    if (path.endsWith('/discharges')) return r.fulfill({ json: [] });
+    return r.fulfill({ json: { who: { kind: 'doctor', name: 'Dr Rao' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', items: [] } });
+  });
+  await page.clock.install();
+  await page.goto('/l/anylinkanylinkanylinkany');
+  await expect(page.getByText('Room 4 · Day 3 of 7')).toBeVisible();
+  const back = async () => { await page.clock.fastForward(6000); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); };
+  round = [row('Asha', 'Room 4'), row('Bina', '5')];
+  await back();
+  await expect(page.getByText('Room 5 · Day 3 of 7')).toBeVisible();
+  // No signal: the list stays.
+  round = null;
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/round'));
+  await back(); await failed;
+  await expect(page.getByText('Room 5 · Day 3 of 7')).toBeVisible();
+  await expect(page.getByText('could not be read')).toHaveCount(0);
+});

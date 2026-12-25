@@ -178,7 +178,7 @@ try {
   const row = round.find((r: { patient_id: string }) => r.patient_id === guest.id);
   assert.ok(row, 'a patient with no review in the last week is on the round');
   // What the doctor decides the week from (#530): the last readings, the week's treatments by therapy, the diet.
-  assert.deepEqual(row.facts, { readings: [], treatments: '', diet: null, meals: [] }, 'nothing yet: the fields are there and empty');
+  assert.deepEqual(row.facts, { about: [], readings: [], treatments: '', diet: null, meals: [] }, 'nothing yet: the fields are there and empty');
   const weekAgo = await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(-2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual', record: { vitals: { bp: '124/82' } } } });
   extra.push(weekAgo.id);
   const again = (await (await call(`/public/link/${d}/round`)).json()).find((r: { patient_id: string }) => r.patient_id === guest.id);
@@ -255,6 +255,14 @@ try {
       const said = (await (await call(`/public/link/${t2}`)).json()).said as { kind: string; seen: boolean }[];
       assert.ok(said.some((s) => s.kind === 'unwell' && s.seen) && said.some((s) => s.kind === 'sos' && !s.seen), 'and the therapist\'s page says which was seen');
       assert.ok((await above()).pop()?.unwell, 'the doctor still has to look');
+      // After closing the link opens on tomorrow, but not for a doctor with someone unwell still to see.
+      const shuts = (await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).closing_time;
+      await prisma.settings.update({ where: { id: 'singleton' }, data: { closing_time: '00:00' } });
+      try {
+        const opensOn = async (link: string) => ((await (await call(`/public/link/${link}`)).json()) as { date: string }).date;
+        assert.equal(await opensOn(d), today, 'the round is where the doctor is needed');
+        assert.notEqual(await opensOn(t2), today, 'a therapist\'s day is over');
+      } finally { await prisma.settings.update({ where: { id: 'singleton' }, data: { closing_time: shuts } }); }
       assert.equal((await see(d, calm, { seen: true })).status, 200);
       assert.equal((await sickRow()).find((r) => r.patient_id === calm)?.unwell, null, 'then it is an ordinary row again');
       // An unusual reading a therapist confirms is told the same way, and does not hide an unwell report; corrected, it goes.
