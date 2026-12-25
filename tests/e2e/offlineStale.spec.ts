@@ -54,4 +54,5 @@ test('a day check that fails says so, and is not a day with nothing wrong', asyn
   await expect(page.getByText('Problems could not be checked')).toBeVisible();
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByText('Problems could not be checked')).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' }); // the page may be reading again by itself as the test ends
 });

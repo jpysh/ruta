@@ -11,6 +11,9 @@ test('a refused Undo on Not in says so', async ({ page, request }) => {
     ? r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'e2e-undo', replan: [] }) })
     : r.continue());
   await page.route('**/api/timeoff/e2e-undo', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Undo failed' }) }));
+  // Morning at the centre: "On leave" is offered only while a therapist still has treatments ahead, so an evening run found no button.
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  await page.clock.setFixedTime(new Date(`${day}T08:00:00+05:30`));
   await page.goto('/admin/schedule');
   await page.getByRole('button', { name: /^Show the day by/ }).click();
   await page.getByText(/^Therapist$/).first().click();
