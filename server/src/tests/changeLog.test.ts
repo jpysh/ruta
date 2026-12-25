@@ -22,6 +22,7 @@ async function tidy(prisma: PrismaClient) {
   // A day-check batch is filed under its first treatment, so this takes those too.
   await prisma.auditLog.deleteMany({ where: { entity_id: { in: appts } } });
   await prisma.appointment.deleteMany({ where: { id: { in: appts } } });
+  await prisma.dietPlan.deleteMany({ where: { patient_id: { in: patients } } });
   await prisma.patientStay.deleteMany({ where: { patient_id: { in: patients } } });
   await prisma.patient.deleteMany({ where: { id: { in: patients } } });
   const staff = (await prisma.staff.findMany({ where: { name: { startsWith: TAG } }, select: { id: true } })).map((x) => x.id);
@@ -103,6 +104,18 @@ async function main() {
     assert.match((await log())[0].text, new RegExp(`^${rekha.name}'s stay: dates \\w{3} \\d+ \\w{3} to \\w{3} \\d+ \\w{3}$`));
     await call('PATCH', `/patients/${rekha.id}/stays/${stayId}/form-c`, { filed: true });
     assert.equal((await log())[0].text, `${rekha.name}'s Form C marked filed`);
+
+    // A meal says whose and which day; it read "Diet plan added".
+    await call('POST', '/dietplans', { patient_id: rekha.id, date: DAY, meal_time: 'lunch', description: 'Rice gruel' });
+    assert.match((await log())[0].text, new RegExp(`^${rekha.name}'s lunch changed, \\w{3} \\d+ \\w{3}$`));
+
+    // A shortened stay's treatments are not put back from the Log: the stay would stay short.
+    await call('PUT', `/patients/${rekha.id}/stays/${stayId}`, { start_date: DAY, end_date: '2030-08-16' });
+    await prisma.appointment.create({ data: { patient_id: rekha.id, therapy_id: therapy.id, staff_id: asha.id, room_id: roomA.id, scheduled_date: new Date('2030-08-16T00:00:00.000Z'), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'pending', assignment_type: 'manual' } });
+    const cut = await call('PUT', `/patients/${rekha.id}/stays/${stayId}`, { start_date: DAY, end_date: DAY, cancel_after: true });
+    const line = (await log()).find((e) => e.id === cut.batch_id)!;
+    assert.match(line.text, new RegExp(`^${rekha.name}'s stay changed from .* to .*: 1 treatment cancelled$`));
+    assert.equal(line.undo, null);
 
     console.log("Log: an edit is the newest line in words, so is a room or leave added, the day check's fix can be undone from it, and then says (undone).");
   } finally {

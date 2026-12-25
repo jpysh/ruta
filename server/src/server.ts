@@ -927,7 +927,7 @@ app.put('/patients/:id/stays/:stayId', async (req: Request, res: Response) => {
     const missed = extras.late === 'cancel' && extras.cancel_after ? [...before, ...left] : before;
     const day = (d: Date, n = 0) => new Date(d.getTime() + n * 86400000).toISOString().slice(0, 10);
     if (missed.length) {
-      const out = await applyPlan(missed.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date: day(a.scheduled_date, extras.late === 'shift' ? later : 0), ...(extras.late === 'cancel' ? { cancel: true, reason: 'arrived late' } : {}) })), prisma);
+      const out = await applyPlan(missed.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date: day(a.scheduled_date, extras.late === 'shift' ? later : 0), ...(extras.late === 'cancel' ? { cancel: true, reason: 'arrived late' } : {}) })), prisma, stayChange(id, stay, dates, extras.late === 'shift'));
       batch_id = out.batch_id;
       if (extras.late === 'cancel') cancelled = out.applied; else shifted = out.applied;
     }
@@ -939,11 +939,16 @@ app.put('/patients/:id/stays/:stayId', async (req: Request, res: Response) => {
     }
   }
   if (extras.cancel_after && left.length && !batch_id) {
-    const out = await applyPlan(left.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: [], room_id: a.room_id, start_time: a.start_time, date: a.scheduled_date.toISOString().slice(0, 10), cancel: true, reason: 'stay shortened' })), prisma);
+    const out = await applyPlan(left.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: [], room_id: a.room_id, start_time: a.start_time, date: a.scheduled_date.toISOString().slice(0, 10), cancel: true, reason: 'stay shortened' })), prisma, stayChange(id, stay, dates));
     batch_id = out.batch_id; cancelled = out.applied;
   }
   const warning = extras.guest_room_id ? await strangerRoommates(prisma, stay.id) : null;
   res.json({ stay: updated, warning, rooms_before: { guest_room_id: stay.guest_room_id, earlier: earlier.map((e) => ({ guest_room_id: e.guest_room_id, until: e.until.toISOString().slice(0, 10) })) }, left_over: extras.cancel_after ? [] : left.map(({ Therapy, ...a }) => a), cancelled, shifted, clashes, batch_id, moved_with });
+});
+
+/** Kept with the treatments a change of stay cancelled or moved: whose, and the dates before and after, for the Log's line. */
+const stayChange = (patient_id: string, was: { start_date: Date; end_date: Date }, now: { start_date: Date; end_date: Date }, moved = false) => ({
+  about: { stay: { patient_id, moved, was: [was.start_date, was.end_date].map((d) => d.toISOString().slice(0, 10)), now: [now.start_date, now.end_date].map((d) => d.toISOString().slice(0, 10)) } },
 });
 
 /** Groups with a stay not yet over (#1196): each name, how many, and the dates they span. */
@@ -1182,7 +1187,7 @@ app.post('/patients/:id/stays/:stayId/pause', async (req: Request, res: Response
   const booked = await prisma.appointment.findMany({ where: { patient_id: stay.patient_id, ...HAPPENING, scheduled_date: body.mode === 'drop' ? { gte: from, lte: to } : { gte: from, lte: stay.end_date } }, include: { Therapy: { select: { name: true } } } });
   const day = (d: Date, n = 0) => new Date(d.getTime() + n * 86400000).toISOString().slice(0, 10);
   const reason = `paused${body.reason ? `: ${body.reason}` : ''}`;
-  const out = booked.length ? await applyPlan(booked.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date: day(a.scheduled_date, body.mode === 'push' ? days : 0), ...(body.mode === 'drop' ? { cancel: true, reason } : {}) })), prisma) : null;
+  const out = booked.length ? await applyPlan(booked.map((a) => ({ appointment_id: a.id, staff_id: a.staff_id, co_staff_ids: a.co_staff_ids, room_id: a.room_id, start_time: a.start_time, date: day(a.scheduled_date, body.mode === 'push' ? days : 0), ...(body.mode === 'drop' ? { cancel: true, reason } : {}) })), prisma, body.mode === 'push' ? stayChange(stay.patient_id, stay, { start_date: stay.start_date, end_date: end }, true) : {}) : null;
   if (body.mode === 'push') {
     await prisma.patientStay.update({ where: { id: stay.id }, data: { end_date: end, duration_days: stay.duration_days + days } });
     await extendDiet(stay.patient_id, stay.end_date, end, prisma);
