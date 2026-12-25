@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { BottomSheet } from "@/components/BottomBar";
 import PageHead from "@/components/PageHead";
-import { DateRow, Days, dayText, Dropdown, Empty, ListGroup, plural, Row, Seg, SheetFoot, Text, TimeList, timesBetween, Group } from "@/components/kit";
+import { DateRow, Days, dayText, Dropdown, Empty, ListGroup, plural, Row, saveError, Seg, SheetFoot, Text, TimeList, timesBetween, toastUndo, undoWrite, Group } from "@/components/kit";
+import { confirmSheet } from "@/components/ConfirmSheet";
 import { API_TOKEN, place, stayDay, stayDays, type ApiProgramEvent, type UiStaff, type UiRoom } from "./shared";
 import { inWords } from '@/lib/words';
 
@@ -25,6 +26,15 @@ type Form = {
   raw?: ApiProgramEvent & { patients_scope?: string | null; patient_ids?: string[] };
 };
 const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", from_day: 1, to_day: 1, until: "", staff_ids: [], room_id: "", is_optional: false });
+
+// Every quarter hour of a day: a time is picked, in 24-hour, never typed on a clock face.
+const times = timesBetween("00:00", "23:45", 15);
+const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** The end that keeps the class as long as it was when its start moves, never past the day's last time. */
+const endFor = (f: Form, start: string) => {
+  const long = f.end_time > f.start_time ? mins(f.end_time) - mins(f.start_time) : 60;
+  return times.find((t) => mins(t) >= mins(start) + long) ?? times[times.length - 1];
+};
 
 const STAY_DAYS = [...Array.from({ length: 30 }, (_, i) => i + 1), -2, -1];
 export const daysOf = (ev: ApiProgramEvent) => {
@@ -95,10 +105,23 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
   };
   const remove = async () => {
     if (!form?.id) return;
-    const res = await fetch(`${API_BASE}/program-events/${form.id}`, { method: "DELETE", headers });
-    if (!res.ok) { toast.error("Not deleted"); return; }
-    setEvents((prev) => prev.filter((x) => String(x.id) !== form.id));
+    const id = form.id, name = form.activity_name;
+    const read = () => fetch(`${API_BASE}/program-events`).then((r) => (r.ok ? r.json() : Promise.reject())) as Promise<ApiProgramEvent[]>;
+    // As the server has it now, every field: the form shows only some, and another phone may have changed it.
+    const kept = await read().then((all) => all.find((x) => String(x.id) === id)).catch(() => undefined) as (ApiProgramEvent & { patients_scope?: string | null }) | undefined;
+    // A group's class cannot be written back with its group, so it is asked first; so is one that could not be read.
+    const undoable = !!kept && kept.patients_scope !== "group";
+    if (!undoable && !(await confirmSheet(`Delete ${name}?\n\nIt goes from every day it runs on. This cannot be undone.`, "Delete"))) return;
+    const res = await fetch(`${API_BASE}/program-events/${id}`, { method: "DELETE", headers }).catch(() => null);
+    if (!res?.ok) { toast.error(res ? await saveError(res) : "Not deleted. Try again."); return; }
+    setEvents((prev) => prev.filter((x) => String(x.id) !== id));
     setForm(null);
+    if (!undoable) { toast.success(`${name} deleted`); return; }
+    toastUndo(`${name} deleted`, async () => {
+      const back = await undoWrite(() => fetch(`${API_BASE}/program-events`, { method: "POST", headers, body: JSON.stringify(kept) }), () => read().then(setEvents).catch(() => {}));
+      // Refused, as when a treatment now has the therapist: the form comes back filled, so nothing is typed again.
+      if (!back) setForm({ ...formOf(kept), id: undefined });
+    });
   };
 
   // The daily round first, by time of day, then classes by day of stay in their own list, then one-off events by their day (#137).
@@ -132,15 +155,13 @@ export function useEventsScreen({ events, setEvents, roomsList, staff, staffName
     </div>
   );
 
-  // Every quarter hour of a day: a time is picked, in 24-hour, never typed on a clock face.
-  const times = timesBetween("00:00", "23:45", 15);
   const dialogs = (
     <BottomSheet open={!!form} onOpenChange={(o) => { if (!o) setForm(null); }} title={form?.id ? "Edit event" : "Add event"} note="A class or event on the centre's round. Name and time are needed."
       foot={form ? <SheetFoot busy={busy} save={save} label={form.id ? "Save the event" : "Add the event"} remove={form.id ? remove : undefined} removeLabel="Delete this event" /> : undefined}>
       {form ? (<>
         <Text label="Name" value={form.activity_name} placeholder="Morning Yoga" onChange={(e) => set({ activity_name: e.target.value })} />
         <div className="grid grid-cols-2 gap-3">
-          <TimeList label="From" times={times} value={form.start_time} onChange={(t) => set({ start_time: t })} />
+          <TimeList label="From" times={times.slice(0, -1)} value={form.start_time} onChange={(t) => set({ start_time: t, end_time: endFor(form, t) })} />
           <TimeList label="To" times={times} after={form.start_time} value={form.end_time} onChange={(t) => set({ end_time: t })} />
         </div>
         <Group label="Days">
