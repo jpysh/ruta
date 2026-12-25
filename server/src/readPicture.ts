@@ -102,7 +102,9 @@ export async function paperIn(file: Buffer, therapies: PaperTherapy[], diets: Pa
   const text = (await run('pdftotext', ['-layout', '-l', `${MAX_PAGES}`, '-', '-'], file)).toString('utf8').replace(/\f/g, '\n');
   if (text.trim()) return read(text);
   const [a, b] = await twice(await run('pdftoppm', ['-jpeg', '-gray', '-f', '1', '-l', '1', '-scale-to', '2200', '-'], file));
-  return agree(read(a), read(b));
+  const paper = agree(read(a), read(b)), pages = Number(/^Pages:\s+(\d+)/m.exec((await run('pdfinfo', ['-'], file)).toString('utf8'))?.[1] ?? 1);
+  // A scan's later pages are not read, and the person booking is told so.
+  return pages > 1 ? { ...paper, unread: [...paper.unread, `Only page 1 of ${pages} was read`] } : paper;
 }
 
 /** The words of a printed list, and how many of its lines read as a patient: the phone turns the picture until some do. */
