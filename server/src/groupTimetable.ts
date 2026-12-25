@@ -31,7 +31,7 @@ async function datesOf(db: Db, name: string, today: Date) {
 const said = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
 
 /** Each class on the group's dates, keeping the leader and room only where nothing else has them on any day it runs. Null: no such group. */
-export async function fit(db: Db, group: string, classes: GroupClass[], today: Date, except?: string): Promise<Fitted[] | null> {
+export async function fit(db: Db, group: string, classes: GroupClass[], today: Date, except: string[] = []): Promise<Fitted[] | null> {
   const span = await datesOf(db, group, today);
   if (!span) return null;
   const of = Math.round((+span.end_date - +span.start_date) / DAY) + 1;
@@ -40,7 +40,7 @@ export async function fit(db: Db, group: string, classes: GroupClass[], today: D
     loadEvents(db, within.gte, within.lte), db.appointment.findMany({ where: { scheduled_date: within, ...HAPPENING } }),
     db.timeOff.findMany(), db.staff.findMany(), db.therapyRoom.findMany(),
   ]);
-  const events = loaded.filter((e) => e.id !== except) as EventRow[];
+  const events = loaded.filter((e) => !except.includes(e.id)) as EventRow[];
   const names = (c: GroupClass) => ({ leader: staff.filter((x) => c.staff_ids.includes(x.id)).map((x) => x.name).join(', ') || null, room: rooms.find((x) => x.id === c.room_id)?.name ?? null });
   return classes.map((c) => {
     const [first, last] = [Math.max(1, dayAt(c.from_day, of)), Math.min(of, dayAt(c.to_day, of))];
@@ -86,6 +86,18 @@ export async function copied(db: Db, from: string, to: string, today: Date): Pro
   const news = all.filter((c) => !c.skip && !ours.some((o) => same(asClass(o), c)));
   const fitted = await fit(db, to, news.map(({ skip: _skip, ...c }) => c), today);
   return fitted && [...fitted, ...all.filter((c) => c.skip).map((c) => ({ ...c, leader: null, room: null, without: [], off: [] }))];
+}
+
+/** After a group's dates move: each of its classes whose leader or room is now taken. Said only; no class is changed. */
+export async function taken(db: Db, group: string, today: Date) {
+  const rows = await db.programEvent.findMany({ where: { patients_scope: 'group', group_name: group }, orderBy: { start_time: 'asc' } });
+  const mine = rows.map((e) => ({ e, c: asClass(e) })).filter((x) => !x.c.skip);
+  // All set aside, then held again one by one: a class must not find itself in the way.
+  const fitted = await fit(db, group, mine.map((x) => x.c), today, mine.map((x) => x.e.id));
+  return (fitted ?? []).flatMap((f, i) => {
+    const why = [...f.without, ...f.off];
+    return why.length ? [{ id: mine[i].e.id, activity_name: f.activity_name, start_time: f.start_time, end_time: f.end_time, why }] : [];
+  });
 }
 
 /** Groups with a timetable to copy, the latest to have come first. */

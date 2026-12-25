@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { PrismaClient, Prisma, type ProgramEvent } from '@prisma/client';
 import { loadEvents, loadProgramme } from './programme.js';
-import { copied, earlier, fit, row } from './groupTimetable.js';
+import { copied, earlier, fit, row, taken } from './groupTimetable.js';
 import { z } from 'zod';
 import { autoSchedule } from './scheduler.js';
 import { generateDailySchedulePdf } from './pdf/dailySchedulePdf.js';
@@ -1034,7 +1034,7 @@ async function saveGroupClass(req: Request, res: Response, before?: ProgramEvent
   const { name, from_day, to_day, ...body } = groupClass.parse(req.body);
   const c = { ...body, from_day: from_day ?? 1, to_day: to_day ?? -1, notes: before?.notes ?? null, required_amenities: before?.required_amenities ?? [] };
   const today = (await fromToday()).gte;
-  const fitted = await fit(prisma, name, [c], today, before?.id);
+  const fitted = await fit(prisma, name, [c], today, before ? [before.id] : []);
   if (!fitted) { res.status(404).json({ error: 'Group not found' }); return; }
   // A new name for a class whose leader has since gone on leave is saved: only what is being chosen now is refused.
   const asBefore = !!before && (['start_time', 'end_time', 'room_id', 'from_day', 'to_day'] as const).every((k) => before[k] === c[k]) && before.staff_ids.join() === c.staff_ids.join();
@@ -1049,10 +1049,26 @@ app.put('/groups/programme/:id', async (req: Request, res: Response) => {
   if (!before) { res.status(404).json({ error: 'Class not found' }); return; }
   await saveGroupClass(req, res, before);
 });
-/** One, or several with commas between: the Undo of a copy takes back exactly what it added. */
+/** One, or several with commas between: the Undo of a copy takes back exactly what it added. `keep` answers with what was removed, for its Undo. */
 app.delete('/groups/programme/:id', async (req: Request, res: Response) => {
-  await prisma.programEvent.deleteMany({ where: { id: { in: String(req.params.id).split(',') }, patients_scope: 'group' } });
-  res.status(204).end();
+  const where = { id: { in: String(req.params.id).split(',') }, patients_scope: 'group' };
+  const removed = req.query.keep ? await prisma.programEvent.findMany({ where }) : null;
+  await prisma.programEvent.deleteMany({ where });
+  if (removed) res.json(removed);
+  else res.status(204).end();
+});
+const text = z.string().max(2000).nullable();
+const when = z.coerce.date().nullable();
+const removedClass = z.object({
+  id: z.string().uuid(), activity_name: z.string(), start_time: hhmm, end_time: hhmm, is_optional: z.boolean(), from_day: stayDay, to_day: stayDay,
+  date: when, start_date: when, end_date: when, recurrence: text, weekdays: z.array(z.string()), notes: text, audience: text, required_amenities: z.array(z.string()),
+  room_id: text, staff_id: text, staff_ids: z.array(z.string()), staff_scope: text, group_name: groupName, patient_ids: z.array(z.string()),
+});
+/** Undo of a removal: the rows as they were. Not checked again, or a leader since gone would lose the class for good. */
+app.post('/groups/programme/restore', async (req: Request, res: Response) => {
+  const rows = z.array(removedClass).min(1).max(20).parse(req.body);
+  await prisma.programEvent.createMany({ data: rows.map((r) => ({ ...r, patients_scope: 'group' })), skipDuplicates: true });
+  res.status(201).json({ ids: rows.map((r) => r.id) });
 });
 
 /** An earlier group's timetable for this one: which groups have one, what copying gives, and the copy itself. */
@@ -1142,7 +1158,7 @@ app.post('/groups/move', async (req: Request, res: Response) => {
   // So does its programme, unless it has begun.
   for (const e of await prisma.programEvent.findMany({ where: { patients_scope: 'group', group_name: body.name, start_date: { gt: today } } })) if (shift(e.start_date!) > today) await prisma.programEvent.update({ where: { id: e.id }, data: { start_date: shift(e.start_date!), end_date: shift(e.end_date!) } });
   const batch = appts.length ? await applyPlan(appts, prisma) : null;
-  res.json({ moved, not_moved, batch_id: batch?.batch_id ?? null });
+  res.json({ moved, not_moved, batch_id: batch?.batch_id ?? null, taken: moved.length || holds.length ? await taken(prisma, body.name, today) : [] });
 });
 
 /**
