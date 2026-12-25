@@ -39,6 +39,8 @@ assert.equal(read('Diet: Sattvic diet').diet_template_id, 'sattvic'); assert.equ
 const light = read('Diet: light, no dairy'); assert.deepEqual([light.diet_template_id, light.unread], [null, ['Diet: light, no dairy']]);
 assert.equal(read('Patient Name: Mrs. Ida Berg  Age: 44').named, 'Ida Berg');
 assert.ok(couldBe('I. Berg', 'Ida Berg') && couldBe('Ida', 'Ida Berg') && !couldBe('Omar Haddad', 'Ida Berg'));
+for (const paper of ['I. Berg', 'Ida', 'Berg', 'Ida Berg', 'Dr. Ida Berg', 'Smt Ida Berg']) assert.ok(couldBe(paper, 'Ida Berg'), paper);
+for (const paper of ['Nora Berg', 'N. Berg', 'Ida Bergman']) assert.ok(!couldBe(paper, 'Ida Berg'), paper);
 
 // Two readings that differ on a number: blank.
 const two = agree(read('Abhyanga 7 days\nNasya 5 days'), read('Abhyanga 1 days\nNasya 5 days'));

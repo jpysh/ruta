@@ -3,7 +3,7 @@
  * filling them, and the organiser's new dates applied to everyone not yet here in one move. Whoever could not move
  * is named. Undo moves them back by the same days.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout, place, stayDay, stayDays } from "@/pages/tabs/shared";
@@ -39,6 +39,9 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
   // Classes whose leader or room the last move of dates ran into.
   const [taken, setTaken] = useState<Taken[]>([]);
   useEffect(() => setTaken([]), [group?.name]);
+  // To the top of the sheet: the Undo message sits over its foot and at large text hid the warning.
+  // Only when the list changes, so a later redraw does not pull the admin back.
+  const showTaken = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView({ block: "start" }), []);
   const settled = (id?: string) => setTaken((t) => t.filter((x) => x.id !== id));
   // Days the group needs more therapist time than is free (#1242), as the server counts it.
   const [short, setShort] = useState<{ date: string; guests: number; needed: number; free: number }[]>([]);
@@ -85,7 +88,7 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
           <ChangeLine label="Group arrives" value={dayText(arrive)} select={<LineDate label="Group arrives" value={arrive} min={today} onChange={setArrive} />} />
         </div> : null}
         {days && (waiting || group.holds.length) ? <Consequence>{`Everyone not yet here moves ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}, with their treatments, meals and held rooms; each room is checked first. Anyone who cannot move is named.`}</Consequence> : null}
-        {taken.length ? <div role="alert" className="mt-2" ref={(el) => el?.scrollIntoView({ block: "nearest" })}><Callout tone="notice" title={`${classes(taken.length)} to check after the move`}>{taken.map((t) => <p key={t.id} className="mt-1">{`${t.activity_name}, ${t.start_time}: ${t.why.join(". ")}.`}</p>)}</Callout></div> : null}
+        {taken.length ? <div role="alert" key={taken.map((t) => t.id).join()} className="mt-2" ref={showTaken}><Callout tone="notice" title={`${classes(taken.length)} to check after the move`}>{taken.map((t) => <p key={t.id} className="mt-1">{`${t.activity_name}, ${t.start_time}: ${t.why.join(". ")}.`}</p>)}</Callout></div> : null}
         {short.length ? <div className="mt-2"><Callout tone="notice" title={inWords(`Short of therapists on ${plural(short.length, "day")}`)}>{inWords(`${short.slice(0, 3).map((d) => `${dayText(d.date)}: about ${Math.round(d.needed / 60)} h needed, ${Math.round(d.free / 60)} h free`).join(" · ")}${short.length > 3 ? ` · and ${short.length - 3} more` : ""}. Ask a therapist in, or spread the treatments.`)}</Callout></div> : null}
         <div className="mt-3"><ListGroup title="Held rooms" count={group.holds.reduce((n, h) => n + h.rooms, 0) || undefined}>
           {group.holds.map((h) => <Row key={h.accommodation_id} title={`${plural(h.rooms, "room")} · ${h.type}`} facts={`${dayText(h.start_date)} to ${dayText(h.end_date)} · ${h.filled} named${h.keep_until ? (h.lapsed ? ` · lapsed ${dayText(h.keep_until)}, free again` : ` · kept until ${dayText(h.keep_until)}`) : ""}`} flag={h.lapsed ? "Lapsed" : undefined} />)}
