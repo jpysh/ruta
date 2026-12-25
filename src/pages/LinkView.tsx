@@ -44,7 +44,7 @@ const AUTOFILL: Partial<Record<keyof Details, string>> = { phone: "tel", email: 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 /** A guest's own page: when they leave, told before they arrive, and what the centre wrote for them around a treatment. */
-type GuestDay = Day & { leaves?: string | null; advice?: { before: string | null; after: string | null } | null };
+type GuestDay = Day & { leaving?: string | null; leaves?: string | null; advice?: { before: string | null; after: string | null } | null };
 const longDay = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const shift = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
@@ -292,6 +292,22 @@ export default function LinkView() {
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
+  // Their meals in the order of the clock; one with no time kept as an event takes the usual hour.
+  const usual: Record<string, string> = { Breakfast: "08:00", Lunch: "13:00", Snacks: "16:30", Dinner: "19:30" };
+  const mealAt = (meal: string) => mealEvent(meal)?.start_time ?? usual[meal] ?? "";
+  const mealList = day.meals?.length ? <ListGroup title="Meals">{[...day.meals].sort((a, b) => mealAt(a.meal).localeCompare(mealAt(b.meal))).map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null;
+  const leavingOn = day.leaving ? (day.leaving === day.today ? "today" : day.leaving === shift(day.today, 1) ? "tomorrow" : longDay(day.leaving)) : null;
+  const feedback = day.feedback ? (
+    <div className="mt-3"><ListGroup title={day.feedback.visit ? "How was your visit?" : "How was your stay?"}>
+      {day.feedback.given ? <TextRow label="Thank you">The centre has your answer.</TextRow> : (
+        <div className="p-3">
+          <Seg options={[["good", "Very good"], ["fine", "Fine"], ["poor", "Not good"]]} value={rating} onChange={(v) => setRating(String(v))} />
+          <Area label="Anything you would like us to know (optional)" rows={3} value={rated} onChange={(e) => setRated(e.target.value)} />
+          <Btn kind="primary" className="mt-3" disabled={!rating || busy} onClick={sendRating}>Send</Btn>
+        </div>
+      )}
+    </ListGroup></div>
+  ) : null;
   const classList = classes.length ? (
     <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
       {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={[c.room, c.guests === undefined ? null : plural(c.guests, "patient")].filter(Boolean).join(" · ") || undefined} />)}
@@ -336,6 +352,8 @@ export default function LinkView() {
       ) : null}
 
       {day.morning_check && day.date === day.today ? <MorningCheck token={token} folded={isDoctor} /> : null}
+
+      {day.feedback && !day.feedback.given ? feedback : null}
 
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
@@ -403,27 +421,21 @@ export default function LinkView() {
         })}</ListGroup>}
       </div>
       {day.advice?.after ? <ListGroup title="From the centre, for you"><TextRow label="After treatment">{day.advice.after}</TextRow></ListGroup> : null}
-      {day.arrives ? null : classList}
+      {/* A guest who feels unwell has one thing to do from here: ring, or tell someone near. Only once they are here. */}
+      {!staff && !day.arrives ? <div className="mt-3">{day.phone
+        ? <LinkBtn className="!h-auto py-2 text-center" target={undefined} href={`tel:${day.phone.replace(/[^+\d]/g, "")}`}>Feeling unwell? Call the centre</LinkBtn>
+        : <p className="px-1 text-sm">Feeling unwell? Tell the nearest member of staff, or reception.</p>}</div> : null}
+      {leavingOn ? <div className="mt-3"><ListGroup><Row title={`You leave ${leavingOn}`} /></ListGroup></div> : null}
+      {day.arrives ? null : <>{mealList}{classList}</>}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
         return <div className="mt-3"><ListGroup><Row title="Your details" facts={readDraft(detailsDraft) ? <span className="font-semibold text-notice">Not sent yet. Open and save.</span> : filled === need ? "All filled in. Thank you." : `${filled} of ${need} filled in. ${day.arrives ? "Please add them before you arrive." : "Please add the rest."}`} trailing="›" onClick={openDetails} /></ListGroup></div>;
       })() : null}
-      {day.arrives ? classList : null}
-      {day.feedback ? (
-        <ListGroup title={day.feedback.visit ? "How was your visit?" : "How was your stay?"}>
-          {day.feedback.given ? <TextRow label="Thank you">The centre has your answer.</TextRow> : (
-            <div className="p-3">
-              <Seg options={[["good", "Very good"], ["fine", "Fine"], ["poor", "Not good"]]} value={rating} onChange={(v) => setRating(String(v))} />
-              <Area label="Anything you would like us to know (optional)" rows={3} value={rated} onChange={(e) => setRated(e.target.value)} />
-              <Btn kind="primary" className="mt-3" disabled={!rating || busy} onClick={sendRating}>Send</Btn>
-            </div>
-          )}
-        </ListGroup>
-      ) : null}
+      {day.arrives ? <>{classList}{mealList}</> : null}
+      {day.feedback?.given ? feedback : null}
       <BottomSheet open={!!mine} onOpenChange={(o) => { if (!o) { setMine(null); if (readDraft(detailsDraft)) notSent(openDetails); } }} title="Your details" note="The centre needs these for your stay. Only the centre sees them." foot={<Foot label="Save my details" busy={busy} save={saveDetails} />}>
         {mine ? asked(mine).map(([k, label, type]) => <Text key={k} label={label} type={type} autoComplete={AUTOFILL[k] ?? "off"} value={mine[k] ?? ""} onChange={(e) => typeDetail({ ...mine, [k]: e.target.value })} />) : null}
       </BottomSheet>
-      {day.meals?.length ? <ListGroup title="Meals">{day.meals.map((m) => <TextRow key={m.meal} label={[m.meal, mealTime(m.meal)].filter(Boolean).join(" · ")}>{m.text}</TextRow>)}</ListGroup> : null}
 
       {isDoctor && leaving.length ? (
         <section className="mt-2" aria-label={inWords("Discharge summaries")}>
@@ -467,7 +479,7 @@ export default function LinkView() {
         </>) : null}
       </BottomSheet>
 
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge · ${discharge?.name.split(" ")[0] ?? ""}`)}>
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={(tab) => { const url = `${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`; if (tab) tab.location.href = url; else window.open(url, "_blank"); }} /> : null}
       </BottomSheet>
 
