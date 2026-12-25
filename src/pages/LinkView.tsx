@@ -94,6 +94,7 @@ export default function LinkView() {
   // A doctor writes the discharge summaries of patients leaving around today (#194).
   const [leaving, setLeaving] = useState<{ stay_id: string; name: string; to: string; saved: boolean; final: boolean }[]>([]);
   const [discharge, setDischarge] = useState<DischargeView | null>(null);
+  const summaries = useRef<HTMLElement>(null);
   const isDoctor = day?.who.kind === "doctor";
   // The morning round (#423, #1436): everyone in house, reviews due first; the plan written here is what the admin books from.
   type RoundRow = { patient_id: string; name: string; room?: string | null; day: number; days: number; due: boolean; seen: { by: string; at: string; changed: boolean; mine: boolean } | null; booked: { start_time: string; doctor: string | null } | null; last: { date: string; note: string } | null; plan: string | null; booked_plan: { on: string; text: string } | null; unwell?: (Told & { also?: Told[]; looked?: boolean }) | null; choices: { same: string | null; plans: { name: string; text: string }[]; example: boolean } | null; facts?: { about?: string[]; readings: string[]; treatments: string; diet: string | null } };
@@ -292,6 +293,8 @@ export default function LinkView() {
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
+  // Leaving today or tomorrow, or gone, and nothing written yet.
+  const toWrite = isDoctor ? leaving.filter((l) => !l.saved && !l.final && l.to <= shift(day.today, 1)) : [];
   // Their meals in the order of the clock; one with no time kept as an event takes the usual hour.
   const usual: Record<string, string> = { Breakfast: "08:00", Lunch: "13:00", Snacks: "16:30", Dinner: "19:30" };
   const mealAt = (meal: string) => mealEvent(meal)?.start_time ?? usual[meal] ?? "";
@@ -337,6 +340,9 @@ export default function LinkView() {
         <TextRow label={day.leaves ? "You arrive" : "You come"}>{longDay(day.arrives)}</TextRow>
         {day.leaves ? <TextRow label="You leave">{longDay(day.leaves)}</TextRow> : null}
       </ListGroup></div> : null}
+
+      {/* The summaries sit under the whole round: one row reaches them, only while one is still to be written. */}
+      {toWrite.length && day.date === day.today ? <div className="mt-3"><ListGroup><Row title={inWords(`${toWrite.length} discharge ${toWrite.length === 1 ? "summary" : "summaries"} to write`)} facts={toWrite.map((l) => l.name).join(", ")} trailing="›" onClick={() => summaries.current?.scrollIntoView({ block: "start" })} /></ListGroup></div> : null}
 
       {isDoctor && day.date === day.today ? (
         <section className="mt-3" aria-label="Round">
@@ -438,7 +444,7 @@ export default function LinkView() {
       </BottomSheet>
 
       {isDoctor && leaving.length ? (
-        <section className="mt-2" aria-label={inWords("Discharge summaries")}>
+        <section ref={summaries} className="mt-2" aria-label={inWords("Discharge summaries")}>
           <ListGroup title={inWords("Discharge summaries")} count={leaving.length}>
             {leaving.map((l) => <Row key={l.stay_id} title={l.name} facts={`Leaves ${dayText(l.to)}${l.saved && !l.final ? " · the centre makes it final" : ""}`} trailing={l.final ? "Final" : l.saved ? "Saved" : "To write"} onClick={() => openDischarge(l.stay_id)} />)}
           </ListGroup>

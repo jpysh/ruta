@@ -148,6 +148,23 @@ test('doctor link: a row says the guest room, and the round is read again on com
   await expect(page.getByText('could not be read')).toHaveCount(0);
 });
 
+test('doctor link: a summary still to write is one row above the round, and goes when none is', async ({ page }) => {
+  let waiting = [{ stay_id: 's', name: 'Asha', to: '2030-03-05', saved: false, final: false }, { stay_id: 't', name: 'Ravi', to: '2030-03-07', saved: false, final: false }];
+  await page.route('**/api/public/link/**', (r) => {
+    const url = r.request().url();
+    return r.fulfill({ json: url.endsWith('/discharges') ? waiting : url.endsWith('/round') ? [] : { who: { kind: 'doctor', name: 'Dr Rao' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', arrives: null, items: [] } });
+  });
+  await page.goto('/l/anylinkanylinkanylinkany');
+  const jump = page.getByRole('button', { name: /1 discharge summary to write/ });
+  await expect(jump).toBeInViewport();
+  await jump.click();
+  await expect(page.getByRole('region', { name: 'Discharge summaries' })).toBeInViewport();
+  waiting = [{ ...waiting[0], saved: true }];
+  await page.reload();
+  await expect(page.getByText('Nobody in house today.')).toBeVisible();
+  await expect(jump).toHaveCount(0);
+});
+
 /** A guest's page on the day they leave, after closing tomorrow's day: the server's answer is made up, so no clock is read. */
 const leavingDay = (phone: string | null) => ({
   who: { kind: 'patient', name: 'Asha' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', arrives: null,
