@@ -23,6 +23,8 @@ type Item = {
   feedback?: "up" | "down" | null; feedback_note?: string | null;
   /** The time this page showed before it moved, while the page stays open. */
   was?: string;
+  /** What another therapist said about this guest today. */
+  told?: Told[];
 };
 type Details = { phone: string | null; email: string | null; date_of_birth: string | null; address: string | null; country: string | null; id_number: string | null; emergency_contact: string | null; emergency_phone: string | null; visa_number: string | null; visa_valid_until: string | null };
 // What a patient fills before arriving (#489), the card's More details in their words.
@@ -231,6 +233,7 @@ export default function LinkView() {
   if (!day) return <FullPage>{failed ? <ErrorLine text="Your page could not be read." retry={load} /> : <Loading rows={3} />}</FullPage>;
 
   const staff = day.who.kind !== "patient";
+  const toldLine = (u: Told) => (u.kind === "reading" ? `${u.note}${u.yesterday ? " yesterday" : ""} at ${u.at}, saved by ${u.by}` : `Unwell ${u.yesterday ? "yesterday" : "today"}, said by ${u.by} at ${u.at}`);
   // What they told the centre stays on the page, with whether anyone has seen it (#1474).
   const said = (appointment: string | null) => (day.said ?? []).filter((i) => i.appointment_id === appointment).map((i) => {
     const alert = ["sos", "unwell", "reading"].includes(i.kind) && !i.seen;
@@ -251,7 +254,6 @@ export default function LinkView() {
   const settled = (r: RoundRow) => !!r.seen && !r.booked_plan && !sick(r);
   // Said to be unwell and no doctor since: opened before it can be "no change".
   const sick = (r: RoundRow) => !!r.unwell && !r.unwell.looked;
-  const toldLine = (u: Told) => (u.kind === "reading" ? `${u.note}${u.yesterday ? " yesterday" : ""} at ${u.at}, saved by ${u.by}` : `Unwell ${u.yesterday ? "yesterday" : "today"}, said by ${u.by} ${u.at}`);
   const toldAll = (r: RoundRow) => [r.unwell!, ...(r.unwell!.also ?? [])];
   const roundRow = (r: RoundRow) => (
     <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); setPicked(""); }}
@@ -330,6 +332,7 @@ export default function LinkView() {
             <ItemRow key={it.id} form
               title={<span aria-label={`${it.start_time} ${it.therapy}`}>{it.start_time}–{end} · {it.therapy}</span>}
               facts={it.was ? <>{facts}<span className="block font-semibold text-notice">Moved, it was {it.was}</span></> : facts}>
+              {it.told?.map((u, i) => <p key={i} className="text-sm font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</p>)}
               {!staff && it.description ? <p className="text-sm">{it.description}</p> : null}
               {staff && (it.products?.length || it.amenities?.length) ? <p className="text-sm">{[...(it.amenities || []), ...(it.products || [])].join(", ")}</p> : null}
 

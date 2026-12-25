@@ -141,7 +141,7 @@ export async function openAlerts(prisma: PrismaClient) {
   return alerts.sort((a, b) => Number(b.kind === 'sos') - Number(a.kind === 'sos'));
 }
 
-type Told = { kind: string; by: string; at: string; yesterday: boolean; note: string | null; time: Date };
+type Told = { kind: string; by: string; staff_id: string; at: string; yesterday: boolean; note: string | null; time: Date };
 /**
  * Guests said to be unwell, or with an unusual reading confirmed, today or yesterday (yesterday's evening is this
  * morning's round): the newest "unwell" first, then every reading, so neither hides the other.
@@ -161,7 +161,7 @@ async function unwellNow(zone: string, prisma: PrismaClient) {
     const clock = centreClock(zone, i.created_at);
     const list = patient ? told.get(patient) ?? [] : [];
     if (!patient || (i.kind === 'unwell' && list.length)) continue;
-    told.set(patient, [...list, { kind: i.kind, by: staff.find((s) => s.id === i.staff_id)?.name ?? inWords('a therapist'), at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at }]);
+    told.set(patient, [...list, { kind: i.kind, by: staff.find((s) => s.id === i.staff_id)?.name ?? inWords('a therapist'), staff_id: i.staff_id, at: clock.time, yesterday: clock.date !== today, note: i.note, time: i.created_at }]);
   }
   return told;
 }
@@ -260,6 +260,10 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   const said = who.kind === 'patient' ? [] : (await prisma.linkIssue.findMany({ where: { staff_id: who.id, patient_id: null, created_at: { gte: new Date(day.getTime() - DAY_MS), lt: new Date(day.getTime() + 2 * DAY_MS) } }, orderBy: { created_at: 'desc' } }))
     .map((i) => ({ kind: i.kind, note: i.kind === 'reading' ? i.note : null, appointment_id: i.appointment_id, seen: i.seen, clock: centreClock(settings?.timezone || 'Asia/Kolkata', i.created_at) }))
     .filter((i) => i.clock.date === date || (closed && date === tomorrow && i.clock.date === today)).map(({ clock: c, ...i }) => ({ ...i, at: c.time }));
+  // What another therapist said about a guest reaches whoever treats them later that day (the round's own list). Only
+  // today, only on this person's own treatments, and not their own words, which `said` already shows.
+  const heard = who.kind === 'therapist' && date === today ? await unwellNow(settings?.timezone || 'Asia/Kolkata', prisma) : null;
+  const told = (patient: string) => (heard?.get(patient) ?? []).filter((u) => !u.yesterday && u.staff_id !== who.id).map(({ time: _, staff_id: _s, ...u }) => u);
   res.json({
     who: { kind: who.kind, name: who.name },
     morning_check: await checksMornings(who, settings?.morning_check),
@@ -281,6 +285,7 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
       return {
         ...base,
         patient: a.Patient.name,
+        told: told(a.patient_id),
         with: teamOf(a).filter((id) => id !== who.id).map((id) => `${names.get(id) || ''}${partnerOff(id, toMinutes(a.start_time), toMinutes(a.start_time) + a.duration_minutes) ? ' (OFF: needs someone)' : ''}`),
         products: a.Therapy.products, amenities: a.Therapy.required_amenities.map((x) => x.replace(/_/g, " ")),
         checklist: ((a.Therapy.checklist || []) as ChecklistItem[]).map((c) => ({ ...c, done: !!record.checklist?.[c.text] })),
@@ -575,7 +580,7 @@ linkRouter.get('/:token/round', async (req: Request, res: Response) => {
   // Said to be unwell since a doctor last saw them: first on the round, until a doctor has (#1474).
   const sick = (id: string) => {
     const before = lastSeen.find((v) => v.entity_id === id)?._max.timestamp;
-    const [first, ...also] = (unwell.get(id) ?? []).filter((u) => !before || u.time > before).map(({ time: _, ...u }) => u);
+    const [first, ...also] = (unwell.get(id) ?? []).filter((u) => !before || u.time > before).map(({ time: _, staff_id: _s, ...u }) => u);
     return first ? { ...first, also } : null;
   };
   const turn = (r: (typeof round)[number]) => (sick(r.patient_id) ? -1 : r.due ? 0 : r.booked ? 1 : unseen.has(r.patient_id) ? 2 : 3);
