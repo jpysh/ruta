@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 /** 25 Dec 2026: at 200% text the stay's night chips read "+…", "+…", "+…". */
-test('the night chips are read whole at large text @smoke', async ({ page, request }) => {
+test('the night chips are read whole at large text', async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
   await page.setViewportSize({ width: 375, height: 812 });

@@ -20,7 +20,7 @@ async function guest(page: Page, request: APIRequestContext, name: string, extra
 }
 const top = (page: Page) => page.getByRole('dialog').last();
 
-test("saving a detail Form C lacks comes back to Form C on the guest's card @smoke", async ({ page, request }) => {
+test("saving a detail Form C lacks comes back to Form C on the guest's card", async ({ page, request }) => {
   const g = await guest(page, request, 'Formc Comesback', { country: 'Germany' });
   try {
     await g.open();
@@ -32,7 +32,7 @@ test("saving a detail Form C lacks comes back to Form C on the guest's card @smo
   } finally { await g.remove(); }
 });
 
-test("saving meals for some days comes back to the guest's card @smoke", async ({ page, request }) => {
+test("saving meals for some days comes back to the guest's card", async ({ page, request }) => {
   const g = await guest(page, request, 'Meals Comesback');
   try {
     await g.open();
@@ -44,7 +44,7 @@ test("saving meals for some days comes back to the guest's card @smoke", async (
   } finally { await g.remove(); }
 });
 
-test('meals that could not be read are not typed over or saved @smoke', async ({ page, request }) => {
+test('meals that could not be read are not typed over or saved', async ({ page, request }) => {
   const g = await guest(page, request, 'Unread Meals');
   try {
     let lost = true;
