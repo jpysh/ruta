@@ -266,6 +266,20 @@ try {
       assert.deepEqual([(await told())?.kind, (await told())?.note], ['reading', 'BP 85/50'], 'and on the round, though seen earlier today');
       assert.equal((await call(`/public/link/${t2}/issues`, { kind: 'unwell', appointment_id: now.id })).status, 201);
       assert.deepEqual([(await told())?.kind, (await told())?.also.map((x) => x.note)], ['unwell', ['BP 85/50']], 'both are said');
+      // Handover: whoever treats them later that day is told; a therapist who does not, and the guest, are not.
+      const later = await prisma.appointment.create({ data: { patient_id: calm, therapy_id: therapy.id, staff_id: other.id, scheduled_date: iso(0), start_time: '23:59', duration_minutes: 1, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual' } });
+      extra.push(later.id);
+      const third = await prisma.staff.create({ data: { name: `Nita ${tag}`, gender: 'female', specializations: [therapy.id], weekly_schedule: {} } });
+      try {
+        const pageOf = async (kind: 'staff' | 'patients', id: string) => (await (await call(`/public/link/${await shared(kind, id)}?date=${today}`)).text());
+        const theirPage = JSON.parse(await pageOf('staff', other.id)) as { items: { id: string; told: { kind: string; by: string; note: string | null }[] }[] };
+        assert.deepEqual(theirPage.items.find((i) => i.id === later.id)?.told.map((u) => [u.kind, u.by]), [['unwell', therapist.name], ['reading', therapist.name]], 'the second therapist is told');
+        assert.ok(!(await pageOf('staff', third.id)).includes('BP 85/50'), 'not one who is not treating them');
+        assert.ok(!(await pageOf('patients', calm)).includes('BP 85/50'), 'never the guest');
+      } finally {
+        await prisma.appointment.delete({ where: { id: later.id } });
+        await prisma.staff.delete({ where: { id: third.id } });
+      }
       await bp('118/76');
       assert.deepEqual([(await reading()).length, (await told())?.also.length], [0, 0], 'a corrected reading is no longer told');
     } finally {
