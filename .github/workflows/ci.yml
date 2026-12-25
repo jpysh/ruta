@@ -87,7 +87,7 @@ jobs:
       # qa walks one path in a browser, so Chromium goes in first.
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # The centre's morning, whatever the hour here: after closing the app opens on tomorrow.
+      # The centre's clock at about 10:00, whatever the hour here (morning.sh says why).
       - run: echo "ADMIN_TZ=$(bash tests/e2e/morning.sh)" >> "$GITHUB_ENV"
       # Server, planner or Docker changes: the same command the maintainer runs
       # locally, every server test inside the app container.
