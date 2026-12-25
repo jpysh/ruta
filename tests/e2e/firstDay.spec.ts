@@ -91,6 +91,16 @@ test('Make it mine ends on who was not added and why, with a way to try again', 
   await expect(page.getByText('not added')).toHaveCount(0);
 });
 
+test('Make it mine ticks what most centres give, and lists it first', async ({ page }) => {
+  await toLastStep(page);
+  await page.goBack();
+  const list = page.getByRole('group', { name: 'Therapies you give' });
+  await expect(list).toContainText(/14 of \d+ ticked/);
+  const on = await list.getByRole('checkbox').evaluateAll((all) => all.map((x) => (x as HTMLInputElement).checked));
+  expect(on.indexOf(false)).toBe(14);
+  expect(on.lastIndexOf(true)).toBe(13);
+});
+
 test('a list where only some lines have dates gives the rest the usual stay', async ({ page }) => {
   await toLastStep(page);
   await page.getByLabel('Patients').fill('Maria F 2 Jan 2040 to 16 Jan 2040\nAnna (F)\nIda F 32/13');
