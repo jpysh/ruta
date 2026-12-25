@@ -57,6 +57,12 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
   const str = (k: string) => String(d[k] ?? "");
   const one = (k: string, t: string, hint?: string) => <Text key={k} label={`${t} (optional)`} placeholder={hint} value={str(k)} disabled={locked} onChange={(e) => set(k, e.target.value)} />;
 
+  // What prints as a heading over empty lines, said before it is printed. It stops nothing.
+  const blankLines = [
+    ["condition", str("condition")], ["diagnosis", str("diagnosis")], ["medicines to take home", d.meds_home.map((m) => m.name).join("")],
+    ["follow-up", str("follow_up") + str("follow_up_date")], ["urgent care", str("urgent_when") && str("urgent_how")],
+  ].flatMap(([name, value]) => (value.trim() ? [] : [name]));
+
   const save = async (extra: Record<string, unknown> = {}) => {
     setBusy(true);
     const { no: _no, final: _final, ...rest } = d;
@@ -144,6 +150,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
       {/* At large text a pinned foot left two lines to type in: from 125% it scrolls with the form (the kit's bar-band sum). */}
       <div className="sticky bottom-[min(0px,calc((19px-1rem)*1000))] -mx-4 -mb-4 mt-4 grid gap-1 border-t bg-card px-4 pb-3 pt-3">
         {locked ? null : <Btn kind="primary" disabled={busy} onClick={() => save()}>{busy ? "Saving…" : "Save the summary"}</Btn>}
+        {locked || !blankLines.length ? null : <p className={noteText}>Still blank: {blankLines.join(", ")}.</p>}
         <div className="grid grid-cols-2 gap-2">
           <Btn kind="quiet" disabled={busy} onClick={async () => {
             // Only the doctor's page opens a tab; the admin's fetches the paper itself.
