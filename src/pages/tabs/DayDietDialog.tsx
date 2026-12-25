@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Area, BottomSheet, Btn, DateRow, SheetFoot, dayText } from "@/components/kit";
+import { Area, BottomSheet, Btn, DateRow, ErrorLine, SheetFoot, dayText } from "@/components/kit";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 
@@ -21,6 +21,9 @@ export default function DayDietDialog({ patient, day, onClose, onChangePlan }: {
   const [saved, setSaved] = useState<Texts>(empty);
   const [texts, setTexts] = useState<Texts>(empty);
   const [busy, setBusy] = useState(false);
+  // Nothing is typed or saved over meals not yet read: the late answer wiped the typing, and Save then said "Meals saved" having sent nothing.
+  const [read, setRead] = useState<"reading" | "read" | "failed">("reading");
+  const [tries, setTries] = useState(0);
   // What the plan gives that day, shown in each empty box so the admin sees the meals, not "As plan" (#265 H2).
   const [plan, setPlan] = useState<Partial<Record<string, string>>>({});
   const [away, setAway] = useState<string | null>(null);
@@ -36,6 +39,7 @@ export default function DayDietDialog({ patient, day, onClose, onChangePlan }: {
     setTexts(empty);
     setPlan({});
     setAway(null);
+    setRead("reading");
     fetch(`${API_BASE}/patients/${patient.id}/day?date=${date}`).then((r) => (r.ok ? r.json() : null))
       
       .then((d: { away?: string | null; meals?: { meal: string; text: string }[]; stay?: { end_date: string } | null } | null) => { if (!stale) { setAway(d?.away ?? null); setLeaves(d?.stay?.end_date ?? null); } if (!stale && d?.meals) setPlan(Object.fromEntries(d.meals.map((m) => [m.meal, m.text]))); })
@@ -50,10 +54,11 @@ export default function DayDietDialog({ patient, day, onClose, onChangePlan }: {
         for (const r of rows) next[r.meal_time] = [r.description, r.instructions].filter(Boolean).join(" — ");
         setSaved(next);
         setTexts(next);
+        setRead("read");
       })
-      .catch(() => { if (!stale) toast.error("Could not load this day's diet"); });
+      .catch(() => { if (!stale) setRead("failed"); });
     return () => { stale = true; };
-  }, [patient, date]);
+  }, [patient, date, tries]);
 
   const save = async () => {
     if (!patient) return;
@@ -86,15 +91,16 @@ export default function DayDietDialog({ patient, day, onClose, onChangePlan }: {
   return (
     <BottomSheet open={!!patient} onOpenChange={(v: boolean) => { if (!v) { setDate(day); setUntil(day); onClose(); } }} title={`${patient?.name ?? ''}'s meals`}
       note="Type in a meal to change it on these days only. Leave it empty to follow the plan."
-      foot={<SheetFoot busy={busy} ok={!!date} save={save} label="Save the meals" />}>
+      foot={<SheetFoot busy={busy} ok={!!date && read === "read"} save={save} label="Save the meals" />}>
       <DateRow label="From" value={date} onChange={setDate} />
       <DateRow label="Until" value={until} min={date} max={leaves ?? undefined} onChange={setUntil} />
       {leaves && until !== leaves ? <Btn kind="quiet" inline className="-ml-2" onClick={() => setUntil(leaves)}>Until leaving</Btn> : null}
       {/* Away is said, never a dropped meal: the kitchen keeps it aside (#695). */}
       {away ? <p className="mt-2 text-sm font-semibold">{away}</p> : null}
+      {read === "failed" ? <ErrorLine text="These meals could not be read, so nothing can be saved." retry={() => setTries((n) => n + 1)} /> : null}
       {meals.map((meal) => (
         // As tall as what it holds, so a long meal, typed or from the plan, is read whole; `rows` is for a browser that cannot size a box by its words.
-        <Area key={meal} label={mealTitle[meal]} rows={Math.ceil((texts[meal] || plan[mealTitle[meal]] || "").length / 32) || 1} className="min-h-12 [field-sizing:content]" value={texts[meal]} maxLength={500} placeholder={plan[mealTitle[meal]] || "Nothing on the plan"}
+        <Area key={meal} label={mealTitle[meal]} rows={Math.ceil((texts[meal] || plan[mealTitle[meal]] || "").length / 32) || 1} className="min-h-12 [field-sizing:content]" value={texts[meal]} disabled={read !== "read"} maxLength={500} placeholder={plan[mealTitle[meal]] || "Nothing on the plan"}
           onChange={(e) => setTexts((t) => ({ ...t, [meal]: e.target.value }))} />
       ))}
       {/* The plan itself is one step further in (#178): the day is the daily job. */}
