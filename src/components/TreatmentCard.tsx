@@ -477,6 +477,8 @@ export function BookSheet({ open, onClose, day, today, isToday, nowMinutes, refr
     const made: string[] = (body.appointments || []).map((a: { id: string }) => a.id);
     if (!res.ok) {
       await deleteAll(made.map((id) => `${API_BASE}/appointments/${id}`));
+      // It never reached the centre, or was one call too many: the days asked for are not at fault, and the message is already the server's own words.
+      if (res.status === 429 || res.status === 503) { toast.error(body.message || "Nothing was booked. Try again in a minute.", { id: "not-saved" }); return; }
       const closed = body.conflicts?.reason === "CENTER_HOLIDAY" && body.conflicts.details?.closed_day;
       toast.error(inWords(`${closed ? `The centre is ${body.conflicts.details.closed_why || "closed"} on ${dayText(closed)}` : COURSE_WHY[body.conflicts?.reason] || "That course could not be placed"}. Nothing was booked: try fewer days, another time or another therapist.`), refusalHelp(body.conflicts?.reason));
       return;

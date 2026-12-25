@@ -754,7 +754,7 @@ const BackLink = ({ onBack }: { onBack: () => void }) => (
 
 /** A screen that is not the app (sign-in, setup, a private link): the page colour, one centred column, the sheet's gutter. */
 export const FullPage = ({ title, note, children }: { title?: ReactNode; note?: ReactNode; children: ReactNode }) => (
-  <main className="min-h-dvh bg-background px-4 pb-10 pt-8">
+  <main className="min-h-dvh bg-background px-4 pb-10 pt-[min(2rem,32px)]">
     <div className="mx-auto max-w-md">
       {title ? <h1 className="text-xl font-bold">{title}</h1> : null}
       {note ? <p className={`mt-1 ${noteText}`}>{note}</p> : null}

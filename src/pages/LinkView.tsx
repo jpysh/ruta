@@ -284,7 +284,6 @@ export default function LinkView() {
   // Monday to Sunday around the day shown: seven days, one tap each.
   const mondayOffset = (new Date(`${day.date}T00:00:00Z`).getUTCDay() + 6) % 7;
   const week = Array.from({ length: 7 }, (_, i) => shift(day.date, i - mondayOffset));
-  const label = longDay(day.date);
   const classList = classes.length ? (
     <ListGroup title={staff ? "Classes you run" : "Classes and events"}>
       {classes.map((c) => <Row key={`${c.start_time}${c.name}`} title={`${c.start_time}–${c.end_time} · ${c.name}`} facts={[c.room, c.guests === undefined ? null : plural(c.guests, "patient")].filter(Boolean).join(" · ") || undefined} />)}
@@ -295,7 +294,7 @@ export default function LinkView() {
     <FullPage title={day.who.name} note={day.centre}>
       <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-2 print:grid-cols-1">
         <Btn inline className="print:hidden" aria-label="Day before" onClick={() => setDate(shift(day.date, -1))}>‹</Btn>
-        <div className="text-center"><div className="font-semibold">{label}</div>{day.stay_day ? <div className="text-sm">Day {day.stay_day.n} of {day.stay_day.of}</div> : null}{day.date === day.today ? <div className="text-sm font-semibold text-primary">Today</div> : <Btn kind="quiet" inline className="min-h-0 py-1 text-sm" onClick={() => setDate(day.today)}>Back to today</Btn>}</div>
+        <div className="text-center"><div className="font-semibold">{dayText(day.date)}</div>{day.stay_day ? <div className="text-sm">Day {day.stay_day.n} of {day.stay_day.of}</div> : null}{day.date === day.today ? <div className="text-sm font-semibold text-primary">Today</div> : <Btn kind="quiet" inline className="min-h-0 whitespace-nowrap !px-0 py-1 text-sm" onClick={() => setDate(day.today)}>Back to today</Btn>}</div>
         <Btn inline className="print:hidden" aria-label="Day after" onClick={() => setDate(shift(day.date, 1))}>›</Btn>
       </div>
 
@@ -459,8 +458,8 @@ export default function LinkView() {
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
       </BottomSheet>
 
-      <div className={staff ? "sticky bottom-0 -mx-4 mt-4 border-t border-border bg-background px-4 py-2 print:hidden" : "mt-4 grid gap-1"}>
-        {staff ? <Btn kind="destructive" className="border-[1.5px] border-destructive" onClick={() => setRaise({})}>Raise an issue or SOS</Btn> : null}
+      <div className={staff ? "sticky bottom-0 -mx-4 mt-4 border-t border-border bg-background px-[calc(20px-0.25rem)] py-2 print:hidden" : "mt-4 grid gap-1"}>
+        {staff ? <Btn kind="destructive" className="border-[1.5px] border-destructive !px-0" onClick={() => setRaise({})}>Raise an issue or SOS</Btn> : null}
         {/* A patient's way to the centre (#273 M1): reception on WhatsApp, once the centre has set its own number. */}
         {!staff && reception ? <LinkBtn href={`https://wa.me/${reception}?text=${encodeURIComponent(`${day.who.name}: `)}`}>WhatsApp reception</LinkBtn> : null}
       </div>

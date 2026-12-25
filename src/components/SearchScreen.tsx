@@ -45,7 +45,7 @@ export function marked(text: string, q: string): ReactNode {
   return out;
 }
 
-export function SearchScreen({ query, setQuery, today, nowMinutes, residents, therapists, onOpen, onOpenPatient, onOpenOut }: {
+export function SearchScreen({ query, setQuery, today, nowMinutes, residents, therapists, treats, onOpen, onOpenPatient, onOpenOut }: {
   query: string;
   setQuery: (q: string) => void;
   /** YYYY-MM-DD and minutes past midnight, on the centre's clock. */
@@ -53,6 +53,8 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
   nowMinutes: number;
   residents: string[];
   therapists: string[];
+  /** Guests have treatments of their own (Settings). */
+  treats: boolean;
   onOpen: (hit: Hit) => void;
   /** Opens the patient's card, past guests included (#412). */
   onOpenPatient?: (id: string) => void;
@@ -141,7 +143,7 @@ export function SearchScreen({ query, setQuery, today, nowMinutes, residents, th
       <div className="pt-3"><Seg<Scope> options={[["upcoming", "Upcoming"], ["past", "Past"], ["all", "All"]]} value={scope} onChange={setScope} /></div>
       {hits === null ? <Loading rows={3} />
         : failed ? <Empty text="Search needs a connection. Try again when the signal is back." />
-        : shown.length === 0 ? <Empty text={`No ${scope === "all" ? "" : `${scope} `}treatments match “${q}”.${all.length ? " Try All." : ""}`} />
+        : shown.length === 0 ? <Empty text={`No ${scope === "all" ? "" : `${scope} `}${treats ? "treatments" : "bookings"} match “${q}”.${all.length ? " Try All." : ""}`} />
         : days.map(([iso, list]) => (
           <ListGroup key={iso} title={heading(iso) === fmt(iso) ? heading(iso) : `${heading(iso)} · ${fmt(iso)}`} count={list.length}>
             {list.map((h) => {
