@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 import { BottomSheet } from "@/components/BottomBar";
-import { Area, Btn, ListGroup, Seg, Tag, dayYear, noteText, plural, properNoun, saveError } from "@/components/kit";
+import { Area, Btn, ListGroup, Seg, Tag, datePair, dayYear, noteText, plural, properNoun, saveError } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
 import { readList } from "@/lib/readPhoto";
 import { inWords } from '@/lib/words';
 
 /** A resident row from a spreadsheet, as the server read it (#741). An empty `problems` is ready to save. */
-export type Resident = { name: string; gender: "" | "female" | "male" | "other"; arriving: string; leaving: string; phone: string; problems: string[] };
+export type Resident = { name: string; gender: "" | "female" | "male" | "other"; arriving: string; leaving: string; phone: string; problems: string[]; /** It says no dates at all. */ undated?: boolean };
 
 const SAY: Record<string, string> = {
   no_name: "No name",
@@ -24,6 +24,12 @@ export async function checkResidents(text: string): Promise<Resident[]> {
   if (!res.ok) { toast.error("Those rows could not be read. Try again."); return []; }
   const { rows } = await res.json();
   return rows.map((r: Resident & { gender: Resident["gender"] | null; arriving: string | null; leaving: string | null }) => ({ ...r, gender: r.gender ?? "", arriving: r.arriving ?? "", leaving: r.leaving ?? "" }));
+}
+
+/** Rows that say nothing of dates come for these; one whose dates could not be read stays red. */
+export async function checkWithStay(text: string, arriving: string, leaving: string): Promise<Resident[]> {
+  const got = await checkResidents(text);
+  return got.some((r) => r.undated) ? checkResidents(asTable(got.map((r) => (r.undated ? { ...r, arriving, leaving } : r)))) : got;
 }
 
 const asTable = (rows: Resident[]) => ["name\tgender\tarriving\tleaving\tphone", ...rows.map((r) => [r.name, r.gender, r.arriving, r.leaving, r.phone].join("\t"))].join("\n");
@@ -91,9 +97,9 @@ export function ResidentRows({ rows, set }: { rows: Resident[]; set: Dispatch<Se
           {open === i || r.problems.includes("no_name") || r.problems.includes("invalid") ? <input aria-label="Name" {...properNoun} maxLength={80} className="h-11 rounded-xl border border-input bg-background px-3 text-base" defaultValue={r.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== r.name) void fix(i, { name: e.target.value.trim() }); }} /> : null}
           {open === i || r.problems.includes("no_gender") ? <Seg<Resident["gender"]> options={[["female", "Woman"], ["male", "Man"]]} value={r.gender} onChange={(gender) => void fix(i, { gender })} /> : null}
           {open === i || r.problems.some((p) => p === "bad_date" || p === "leaving_past" || p === "leaving_before_arriving") ? (
-            <div className="grid grid-cols-2 gap-2">
-              <input type="date" aria-label={`${r.name} arriving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
-              <input type="date" aria-label={`${r.name} leaving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
+            <div className={datePair}>
+              <input type="date" aria-label={`${r.name} arriving`} className="h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
+              <input type="date" aria-label={`${r.name} leaving`} className="h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
             </div>
           ) : null}
           {open === i || r.problems.length ? <Btn kind="destructive" inline className="-ml-1 justify-self-start text-sm" onClick={() => { setOpen(null); set(rows.filter((_, j) => j !== i)); }}>Leave out</Btn> : null}

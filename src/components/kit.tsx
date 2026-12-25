@@ -141,7 +141,7 @@ export const plural = (n: number, noun: string) => `${n} ${inWords(noun)}${n ===
  * is the one way every phone opens its calendar.
  */
 /** Two date boxes side by side, stacked once large text leaves no room for a word (#794). */
-export const datePair = "grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3";
+export const datePair = "grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-3";
 
 export function DateRow({ label, value, onChange, min, max }: { label: string; value: string; onChange: (iso: string) => void; min?: string; max?: string }) {
   return (

@@ -19,7 +19,7 @@ const csv = '﻿Full Name,Sex,Check-in,Check-out,Mobile\r\n'
 const { columns, rows } = checkResidentRows(csv, TODAY);
 assert.deepEqual(columns, { name: true, gender: true, arriving: true, leaving: true, phone: true });
 assert.equal(rows.length, 6, 'a blank row is skipped, every other row comes back');
-assert.deepEqual(rows[0], { line: 2, name: 'Meera Rao', gender: 'female', arriving: '2030-04-10', leaving: '2030-04-20', phone: '+91 98100 00001', problems: [] });
+assert.deepEqual(rows[0], { line: 2, name: 'Meera Rao', gender: 'female', arriving: '2030-04-10', leaving: '2030-04-20', phone: '+91 98100 00001', problems: [], undated: false });
 assert.equal(rows[1].name, 'Shah, Arjun', 'a quoted comma stays in the name');
 assert.deepEqual(rows[1].problems, []);
 assert.deepEqual(rows[2].problems, ['no_gender']);
@@ -71,4 +71,16 @@ assert.deepEqual(excel.map((r) => [r.name, r.gender, r.arriving, r.leaving, r.pr
 
 assert.equal(readDate('13.10.26'), '2026-10-13');
 assert.equal(readDate('tomorrow'), null);
+// A name that starts like a month leaves the day to the date beside it; real months read short or whole.
+assert.deepEqual(one('Peter Novak 27 Dec to 8 Jan'), ['Peter Novak', null, '2030-12-27', '2031-01-08', '', 'no_gender']);
+assert.deepEqual(one('Maria 2 Jan to 16 Jan').slice(0, 4), ['Maria', null, '2031-01-02', '2031-01-16']);
+assert.deepEqual(one('Ida Berg F Jan 5 to 2nd February').slice(0, 4), ['Ida Berg', 'female', '2031-01-05', '2031-02-02']);
+assert.deepEqual(one('Ida Berg F Sept 3 to September 9', '2030-08-01').slice(0, 4), ['Ida Berg', 'female', '2030-09-03', '2030-09-09']);
+
+// Only a row that says nothing of dates may be given the usual stay; one that could not be read is asked about.
+const undated = (text: string) => checkResidentRows(text, DEC).rows.map((r) => r.undated);
+assert.deepEqual(undated('Maria Lopez F 2 Jan to 16 Jan\nAnna Klein (F)\n3. John Carter +34 612 345 678\nOm Prakash 34 yrs'), [false, true, true, true]);
+assert.deepEqual(undated('Anna Klein 27 Dez\nJohn Carter 32/13\nIda Berg from Monday\nOm Prakash 2 Jan'), [false, false, false, false]);
+assert.deepEqual(undated('Name\tGender\tArriving\tLeaving\tPhone\nAnna Klein\tF\t\t\t98100 00001\nIda Berg\tF\tsoon 27\t\t'), [true, false]);
+
 console.log('residentImport: rows from a spreadsheet are read and checked');

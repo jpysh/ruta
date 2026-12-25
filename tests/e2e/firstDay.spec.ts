@@ -34,3 +34,21 @@ test('a companion added is not said to have a consultation', async ({ page }) =>
   expect(sent).toMatchObject({ companion: true });
   expect(sent!.consultation).toBeUndefined();
 });
+
+test('a list where only some lines have dates gives the rest the usual stay', async ({ page }) => {
+  // Nothing is saved: the page is only filled in, on a centre told it is still the example.
+  await page.route(/\/api\/settings$/, async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), demo_data: true } }));
+  await page.goto('/setup/mine');
+  await page.getByLabel('Centre name').fill('E2E Centre');
+  await page.getByLabel('Doctors').fill('Dr E2E');
+  await page.getByLabel('Therapists').fill('E2E Meera');
+  for (const i of [0, 1]) await page.getByRole('button', { name: 'Woman', exact: true }).nth(i).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Patients').fill('Maria F 2 Jan 2040 to 16 Jan 2040\nAnna (F)\nIda F 32/13');
+  await expect(page.getByText('1 to fix')).toBeVisible();
+  // The dates filled in are on the row; the one nobody could read is asked about.
+  await expect(page.getByText('Woman · 2 Jan 2040 – 16 Jan 2040')).toBeVisible();
+  await expect(page.getByText(/^Woman · \d+ \w+ \d{4} – \d+ \w+ \d{4}$/)).toHaveCount(2);
+  await expect(page.getByText('Dates could not be read')).toHaveCount(1);
+});
