@@ -510,7 +510,7 @@ function ResidentCard({ id, today, startOn, onStarted, onClose, onRemoved, openT
         <ListGroup>
           {d?.form_c?.fields.map(([label, value]) => value
             ? <Row key={label} title={label} facts={/^\d{4}-\d{2}-\d{2}$/.test(value) ? dayYear(value) : value} trailing="Copy" onClick={() => copy(label, value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1'))} />
-            : <Row key={label} title={label} flag="Not recorded" onClick={() => { setFormC(false); details(d.id); }} />)}
+            : <Row key={label} title={label} flag="Not recorded" onClick={() => details(d.id)} />)}
         </ListGroup>
       </BottomSheet>
       <BottomSheet open={photoOpen && !!d} onOpenChange={setPhotoOpen} title={`Passport photo · ${d?.name.split(' ')[0] ?? ''}`} note={inWords("Kept with the patient. Only you see it. On an Aadhaar card, cover the first eight digits before you take it.")}
@@ -735,6 +735,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     setPatients((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d, name: d.name.trim() || x.name } : x)));
     toast.success('Saved');
     setInfoPatient(null);
+    toCard();
   };
   const toLocalDisplayNoSeconds = (iso?: string) => {
     if (!iso) return '';
@@ -753,7 +754,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   const [stayEnd, setStayEnd] = useState<string | null>(null);
   // A sheet opened from the card gives the card back when it closes, saved or not: the card re-reads on opening.
   const [back, setBack] = useState<string | null>(null);
-  const backToCard = (close: () => void) => () => { close(); if (back) { setCardId(back); setBack(null); } };
+  const toCard = () => { if (back) { setCardId(back); setBack(null); } };
+  const backToCard = (close: () => void) => () => { close(); toCard(); };
   const tab = (
     <>
       <ResidentsList patients={patients} today={today} onOpen={setCardId} onAdd={() => setShowAddPatient(true)} q={query} onSearch={() => setSearching(true)} everything={searchEverything} openRules={openRules} needs={needs} away={away} onNeed={(i) => (i.action === 'diet' ? setDietFor({ id: i.patient_id!, name: i.who }) : i.action === 'week' ? (setStartOn('week'), setCardId(i.patient_id!)) : setCardId(i.patient_id!))} />
@@ -763,8 +765,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
   const dialogs = (
     <>
       {/* With the dialogs, not the Residents tab: a card opened from the day changes meals too. */}
-      <DayDietDialog patient={dayMealsFor} day={startDay} onClose={() => setDayMealsFor(null)} />
-      <DietSheet patient={dietFor} today={today} onClose={backToCard(() => setDietFor(null))} onChanged={() => {}} onDayMeals={(p) => { setDietFor(null); setBack(null); setDayMealsFor(p); }} />
+      <DayDietDialog patient={dayMealsFor} day={startDay} onClose={backToCard(() => setDayMealsFor(null))} />
+      <DietSheet patient={dietFor} today={today} onClose={backToCard(() => setDietFor(null))} onChanged={() => {}} onDayMeals={(p) => { setDietFor(null); setDayMealsFor(p); }} />
       <PackageSheet patient={packFor?.patient ?? null} stay={packFor?.stay ?? null} onClose={backToCard(() => setPackFor(null))} onSaved={() => {}}
         editList={() => { setPackFor(null); setBack(null); openCatalogue('packages'); }}
         matchStay={(end) => { const f = packFor!; setPackFor(null); setStayFor({ patient: f.patient, target: { id: f.stay.id, start: f.stay.start_date, end: f.stay.end_date, package: f.stay.package, accommodation: f.stay.accommodation } }); setStayEnd(end); }} />
@@ -785,7 +787,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         }}
         book={(p) => { setCardId(null); book(p); }}
         detailsHint={(id) => { const r = patients.find((x) => String(x.id) === id); return r?.phone || r?.emergencyContact ? [r.phone, r.emergencyContact].filter(Boolean).join(' · ') : 'Add phone, emergency contact…'; }}
-        details={(id) => { const row = patients.find((x) => String(x.id) === id); setCardId(null); if (row) showPatientInfo(row); }} />
+        details={(id) => { const row = patients.find((x) => String(x.id) === id); setBack(row ? id : null); setCardId(null); if (row) showPatientInfo(row); }} />
 
       <ResidentsFromSheet open={fromSheet} onClose={() => setFromSheet(false)} onAdded={(created) => setPatients((prev) => [...prev, ...created.map((c) => toRow(c as Parameters<typeof toRow>[0]))])} onUndone={(ids) => setPatients((prev) => prev.filter((x) => !ids.includes(String(x.id))))} />
       <BottomSheet open={showAddPatient} onOpenChange={(open) => { setShowAddPatient(open); if (open) return; if (!typed(newPatient)) { doneWithNew(); return; } const to = inline; setInline(null); toast(`${newPatient.name.trim() || 'What you typed'} is kept, not added yet`, { action: { label: 'Open', onClick: () => { setInline(() => to); setShowAddPatient(true); } } }); }} title={inWords("New patient")} note="Only name and gender are needed. Everything else can wait."
@@ -861,7 +863,7 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
         </More>
       </BottomSheet>
       {/* Filled over time (story 4): every field is editable at once, one Save, and the history of treatments and stays under it. */}
-      <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) closeDetails(); }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
+      <BottomSheet open={!!infoPatient} onOpenChange={(open) => { if (!open) { closeDetails(); toCard(); } }} title={infoPatient?.name ?? ''} note="Nothing here is required. Fill in what you have."
         foot={<Foot label={infoPatient ? `Save ${infoPatient.name.split(' ')[0]}'s details` : 'Save'} save={saveDetails} ok={birthOk(infoDraft?.dob || '') && birthOk(infoDraft?.passportUntil || '')} />}>
         {infoPatient && infoDraft ? (<>
           <Text label="Name" {...properNoun} value={infoDraft.name} onChange={(e) => setInfoDraft({ ...infoDraft, name: e.target.value })} />
