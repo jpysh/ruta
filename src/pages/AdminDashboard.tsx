@@ -121,9 +121,16 @@ const AdminDashboard = () => {
           setHoursLoaded(true);
           setCentreHours({ opening_time: s.opening_time, closing_time: s.closing_time, slot_minutes: s.slot_minutes ?? 30, timezone: s.timezone || "Asia/Kolkata" });
         }
+        setSettled(true);
       })
-      .catch(() => { /* falls back to the defaults above */ });
+      .catch(() => setSettled(true)); // falls back to the defaults above
+    // No answer at all must not hold the day back for ever.
+    const late = setTimeout(() => setSettled(true), 6000);
+    return () => clearTimeout(late);
   }, []);
+  // The hours say which day to open on, so the day is read once they are in (or cannot be read): asked earlier, every read went out twice.
+  const [settled, setSettled] = useState(false);
+  const [dayKnown, setDayKnown] = useState(false);
   const [hoursLoaded, setHoursLoaded] = useState(false);
   const [demo, setDemo] = useState(false);
   const [treats, setTreats] = useState(true);
@@ -191,7 +198,7 @@ const AdminDashboard = () => {
     const d = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   };
-  const attention = useAttention(ymdInTZ(currentDate));
+  const attention = useAttention(dayKnown ? ymdInTZ(currentDate) : '');
 
   // A chosen day (YYYY-MM-DD) as the instant of that day's noon on the centre's clock, so reading it back through ymdInTZ gives the same day on a phone in any zone (#599). Local midnight of the phone does not: ahead of the centre it is the evening before there.
   const dayDate = (iso: string) => {
@@ -206,33 +213,52 @@ const AdminDashboard = () => {
   useEffect(() => { if (new URLSearchParams(window.location.search).get('check')) setShowAttention(true); }, []);
   // After the centre closes, Day opens on the day Staff, link pages and Print use (#951); once, and never over a day named in the address.
   useEffect(() => { if (hoursLoaded && !dateParam) setCurrentDate(dayDate(planningDay(ymdInTZ(new Date()), centreHours.closing_time, ADMIN_TZ))); }, [hoursLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After the effect above, so the day and "the day is known" arrive in one draw.
+  useEffect(() => { if (settled) setDayKnown(true); }, [settled]);
   const shiftDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
   // The bar's search on the Team, Therapies and Events lists: it filters the list on screen.
   const [listQuery, setListQuery] = useState('');
   const [listSearching, setListSearching] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
+  // The centre's lists, read once and side by side; a change of day keeps them. The next day read asks for them again after a failed read,
+  // a save, coming back to the phone or a visit to another screen, since any of those may have changed one.
+  const lists = useRef<Promise<void> | null>(null);
+  // The therapies last read, so staff read without them still say what each gives.
+  const lastTherapies = useRef<ApiTherapy[]>([]);
+  const readLists = () => (lists.current ??= (async () => {
+      // A read that fails is null and keeps what is on screen: an empty list would take every name off the day.
+      const read = <T,>(path: string) => fetchJsonWithTimeout<T[]>(`${API_BASE}${path}`, 6000, true).catch(() => { lists.current = null; return null; });
       try {
-        const t: ApiTherapy[] = await fetchJsonWithTimeout(`${API_BASE}/therapies`);
-        setTherapies(t.map((x) => ({ id: x.id, name: x.name, duration: x.duration_minutes, amenities: x.required_amenities, genderMatch: x.requires_gender_match, staffRequired: x.staff_required ?? 1, once: !!x.once_per_course, purification: !!x.is_purification, before: !!x.before_purification, consultation: !!x.is_consultation, checklist: x.checklist || [], vitals: x.vitals || ["bp"] })));
-        const s: (ApiStaff & { is_active?: boolean; status?: string; role?: 'therapist' | 'doctor' })[] = await fetchJsonWithTimeout(`${API_BASE}/staff`);
-        setStaff(s.map((x) => ({ id: x.id, name: x.name, role: x.role, morningCheck: x.morning_check, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", specializations: x.specializations.map((id) => t.find((k) => k.id === id)?.name).filter((n): n is string => !!n), phone: x.phone ?? "", schedule: "", hours: x.weekly_schedule, status: (typeof x.is_active === 'boolean' ? (x.is_active ? 'Active' : 'Inactive') : (x.status === 'Active' ? 'Active' : 'Inactive')) })));
-        const r: ApiRoom[] = await fetchJsonWithTimeout(`${API_BASE}/rooms`);
-        setRoomsList(r.map((x) => ({ id: x.id, name: x.name, amenities: x.amenities, schedule: "", status: x.is_active ? "Active" : "Maintenance" })));
-        const p: ApiPatient[] = await fetchJsonWithTimeout(`${API_BASE}/patients`);
-        setPatients(p.map((x) => ({ id: x.id, name: x.name, phone: x.phone ?? "", email: x.email ?? "", gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", dob: x.date_of_birth ? new Date(x.date_of_birth).toISOString().slice(0,10) : "", emergencyContact: x.emergency_contact ?? "", emergencyPhone: x.emergency_phone ?? "", address: (x as { address?: string | null }).address ?? "", country: (x as { country?: string | null }).country ?? "", idNumber: (x as { id_number?: string | null }).id_number ?? "", passportUntil: (x as { passport_valid_until?: string | null }).passport_valid_until ?? "", visaNumber: (x as { visa_number?: string | null }).visa_number ?? "", visaValidUntil: (x as { visa_valid_until?: string | null }).visa_valid_until ?? "", registrationNumber: (x as { registration_number?: string | null }).registration_number ?? "", medicalNotes: x.medical_notes ?? "", actualStart: x.Stays?.[0]?.start_date || "", actualEnd: x.Stays?.[0]?.end_date || "", stays: x.Stays || [], preferredStaffId: (x as { preferred_staff_id?: string | null }).preferred_staff_id ?? null })));
+        const [t, s, r, p] = await Promise.all([
+          read<ApiTherapy>('/therapies'),
+          read<ApiStaff & { is_active?: boolean; status?: string; role?: 'therapist' | 'doctor' }>('/staff'),
+          read<ApiRoom>('/rooms'),
+          read<ApiPatient>('/patients'),
+        ]);
+        if (t) lastTherapies.current = t;
+        if (t) setTherapies(t.map((x) => ({ id: x.id, name: x.name, duration: x.duration_minutes, amenities: x.required_amenities, genderMatch: x.requires_gender_match, staffRequired: x.staff_required ?? 1, once: !!x.once_per_course, purification: !!x.is_purification, before: !!x.before_purification, consultation: !!x.is_consultation, checklist: x.checklist || [], vitals: x.vitals || ["bp"] })));
+        if (s) setStaff(s.map((x) => ({ id: x.id, name: x.name, role: x.role, morningCheck: x.morning_check, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", specializations: x.specializations.map((id) => lastTherapies.current.find((k) => k.id === id)?.name).filter((n): n is string => !!n), phone: x.phone ?? "", schedule: "", hours: x.weekly_schedule, status: (typeof x.is_active === 'boolean' ? (x.is_active ? 'Active' : 'Inactive') : (x.status === 'Active' ? 'Active' : 'Inactive')) })));
+        if (r) setRoomsList(r.map((x) => ({ id: x.id, name: x.name, amenities: x.amenities, schedule: "", status: x.is_active ? "Active" : "Maintenance" })));
+        if (p) setPatients(p.map((x) => ({ id: x.id, name: x.name, phone: x.phone ?? "", email: x.email ?? "", gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", dob: x.date_of_birth ? new Date(x.date_of_birth).toISOString().slice(0,10) : "", emergencyContact: x.emergency_contact ?? "", emergencyPhone: x.emergency_phone ?? "", address: (x as { address?: string | null }).address ?? "", country: (x as { country?: string | null }).country ?? "", idNumber: (x as { id_number?: string | null }).id_number ?? "", passportUntil: (x as { passport_valid_until?: string | null }).passport_valid_until ?? "", visaNumber: (x as { visa_number?: string | null }).visa_number ?? "", visaValidUntil: (x as { visa_valid_until?: string | null }).visa_valid_until ?? "", registrationNumber: (x as { registration_number?: string | null }).registration_number ?? "", medicalNotes: x.medical_notes ?? "", actualStart: x.Stays?.[0]?.start_date || "", actualEnd: x.Stays?.[0]?.end_date || "", stays: x.Stays || [], preferredStaffId: (x as { preferred_staff_id?: string | null }).preferred_staff_id ?? null })));
       } catch {
-        setTherapies([]);
-        setStaff([]);
-        setRoomsList([]);
-        setPatients([]);
+        lists.current = null;
       }
+  })());
+  useEffect(() => { void readLists(); }, []);
+
+  const dayKeyMemo = useMemo(() => ymdInTZ(currentDate), [currentDate, ADMIN_TZ]);
+  // The days as first drawn, then as the load below read them: the day check is asked for with that load, so only a later change asks again.
+  const weekRead = useRef(appointmentsByDate);
+  useEffect(() => {
+    if (!dayKnown) return;
+    let stale = false;
+    const load = async () => {
+      const listsIn = readLists();
       // Monday to Sunday of the chosen day, summed on the day string: local getDay and setDate mix the phone's zone with the centre's (#599).
-      const [cy, cm, cd] = ymdInTZ(currentDate).split('-').map(Number);
+      const [cy, cm, cd] = dayKeyMemo.split('-').map(Number);
       const wd = new Date(Date.UTC(cy, cm - 1, cd)).getUTCDay();
-      const weekDates: string[] = Array.from({ length: 7 }).map((_, i) => shiftDay(ymdInTZ(currentDate), (wd === 0 ? -6 : 1 - wd) + i));
+      const weekDates: string[] = Array.from({ length: 7 }).map((_, i) => shiftDay(dayKeyMemo, (wd === 0 ? -6 : 1 - wd) + i));
       // One call for the week, not seven: each is a round trip on a hill-station signal (#416).
       let week: ApiAppointment[];
       try {
@@ -241,8 +267,11 @@ const AdminDashboard = () => {
         // No signal: the days already on screen stay, the banner says so (#931).
         return;
       }
+      await listsIn;
+      if (stale) return;
       const map: Record<string, ApiAppointment[]> = Object.fromEntries(weekDates.map((d) => [d, []]));
       for (const a of week) map[String(a.scheduled_date).slice(0, 10)]?.push(a);
+      weekRead.current = map;
       setAppointmentsByDate(map);
       setLoaded(true);
       try {
@@ -280,9 +309,11 @@ const AdminDashboard = () => {
       }
     };
     load();
-  }, [currentDate]);
+    return () => { stale = true; };
+  }, [dayKeyMemo, dayKnown]);
 
   const refreshAppointmentsForDate = async (iso: string, silent?: boolean) => {
+    lists.current = null;
     try {
       const list: ApiAppointment[] = await fetchJsonWithTimeout(`${API_BASE}/appointments?date=${iso}`, 6000, true);
       setAppointmentsByDate((prev) => ({ ...prev, [iso]: list }));
@@ -290,6 +321,9 @@ const AdminDashboard = () => {
       if (!silent) toast.error("Failed to refresh appointments");
     }
   };
+
+  /** Another day is read by the effect above; the day already on screen is read again here. */
+  const showDay = (iso: string) => { if (iso === dayKeyMemo) void refreshAppointmentsForDate(iso, true); else setCurrentDate(dayDate(iso)); };
 
   const requestDelete = async (kind: 'staff'|'room'|'therapy'|'patient'|'appointment', id: string, name?: string) => {
     const counts: Record<string, number> = {};
@@ -398,7 +432,7 @@ const AdminDashboard = () => {
       .then((rows: ReplanBatch[]) => setReplans(Array.isArray(rows) ? rows : []))
       .catch(() => setReplans([]));
   }, [exceptionDayKey]);
-  useEffect(() => { loadReplans(); }, [loadReplans]);
+  useEffect(() => { if (dayKnown) loadReplans(); }, [loadReplans, dayKnown]);
   useEffect(() => {
     try { setDismissed(JSON.parse(localStorage.getItem(`attentionDismissed:${exceptionDayKey}`) || '[]')); } catch { setDismissed([]); }
   }, [exceptionDayKey]);
@@ -428,7 +462,9 @@ const AdminDashboard = () => {
       .then((d) => { if (exceptionDayKey !== askedDay.current) return; checkedDay.current = exceptionDayKey; setUnchecked(false); setDayCheck({ problems: Array.isArray(d.problems) ? d.problems : [], headline: d.headline ?? null, history: d.history || {}, closed: d.closed ?? null }); })
       .catch(() => { if (exceptionDayKey !== askedDay.current) return; setUnchecked(true); if (checkedDay.current !== exceptionDayKey) setDayCheck({ problems: [], headline: null }); });
   }, [exceptionDayKey]);
-  useEffect(() => { loadDayCheck(); }, [loadDayCheck, appointmentsByDate]);
+  useEffect(() => { if (dayKnown) loadDayCheck(); }, [loadDayCheck, dayKnown]);
+  // And after every change to the day, but not for the week's own arrival, which the line above was asked with.
+  useEffect(() => { if (weekRead.current !== appointmentsByDate) loadDayCheck(); }, [appointmentsByDate]); // eslint-disable-line react-hooks/exhaustive-deps
   // Time off saved on another phone or tab, or on another screen here, leaves the
   // pill and row flags stale: re-read on coming back to the app and after any save (#188).
   useEffect(() => {
@@ -444,8 +480,6 @@ const AdminDashboard = () => {
   }, [loadDayCheck, loadReplans]);
   const fixReady = dayCheck.problems.filter((p) => p.problem_class === 'blocking' && p.fix).length;
 
-  // The centre's timezone arrives after the first draw (#477): the day is read again then.
-  const dayKeyMemo = useMemo(() => ymdInTZ(currentDate), [currentDate, ADMIN_TZ]);
   // The day itself too: a treatment cancelled or moved on the other phone of a shared login
   // still showed here after coming back to the app (#898).
   const refreshDay = useRef(refreshAppointmentsForDate);
@@ -473,7 +507,7 @@ const AdminDashboard = () => {
   const realToday = ymdInTZ(new Date());
   const [ty, tm, td] = realToday.split('-').map(Number);
   const tomorrowKey = new Date(Date.UTC(ty, tm - 1, td + 1)).toISOString().slice(0, 10);
-  const evening = dayKeyMemo === realToday && nowHM >= centreHours.closing_time;
+  const evening = dayKnown && dayKeyMemo === realToday && nowHM >= centreHours.closing_time;
   const [tomorrowFix, setTomorrowFix] = useState(0);
   useEffect(() => {
     if (!evening) { setTomorrowFix(0); return; }
@@ -520,6 +554,7 @@ const AdminDashboard = () => {
   // The screens the admin came through, for ‹ (#313). The day clears it.
   const [trail, setTrail] = useState<string[]>([]);
   const go = (v: string, back = false) => {
+    if (v !== activeTab) lists.current = null;
     if (v !== activeTab && !back) setTrail((t) => (v === 'schedule' ? [] : [...t.slice(-9), activeTab]));
     setActiveTab(v);
     if (v !== 'patients') patientsScreen.setSearching(false);
@@ -541,7 +576,7 @@ const AdminDashboard = () => {
   const newDay = useNewDay();
   const scheduleScreen = useScheduleScreen({ treats, eventsStamp: events, openEvent: (id: string) => eventsScreen.openEdit(id), openPerson: (id: string) => staffScreen.openEdit(id),
     // From Search: the two sheets that open over any screen, a Settings sheet, or a screen.
-    openPlace: (to: string) => { if (to === 'holidays') timeOffScreen.openHolidays(); else if (to === 'rules') setRules({ section: null }); else if (to.startsWith('settings:')) { setSettingsSheet(to.slice(9)); go('settings'); } else go(to); }, tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay: (iso: string) => { setCurrentDate(dayDate(iso)); refreshAppointmentsForDate(iso, true); }, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
+    openPlace: (to: string) => { if (to === 'holidays') timeOffScreen.openHolidays(); else if (to === 'rules') setRules({ section: null }); else if (to.startsWith('settings:')) { setSettingsSheet(to.slice(9)); go('settings'); } else go(to); }, tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
   const staffScreen = useStaffScreen({ staff, setStaff, therapies, requestDelete, centre: { opening: centreHours.opening_time, closing: centreHours.closing_time } });
   const roomsScreen = useRoomsScreen({ roomsList, setRoomsList, amenityOptions, requestDelete, out: (id) => timeOffScreen.outFor('Room', id) });
   const therapiesScreen = useTherapiesScreen({ therapies, setTherapies, amenityOptions, requestDelete, q: listQuery, out: (id) => timeOffScreen.outFor('Therapy', id), flag: (id) => notAvailable(timeOffs, 'Therapy', id, ymdInTZ(new Date())) });
@@ -563,7 +598,7 @@ const AdminDashboard = () => {
   const patientsScreen = usePatientsScreen({ out: (id) => timeOffScreen.outFor('Patient', id), away: (id) => notAvailable(timeOffs, 'Patient', id, ymdInTZ(new Date())), needs: attention.items.filter((i) => i.section === 'Patients' && i.kind === 'action' && i.patient_id), patients, setPatients, staff, therapyNameById, timezone: ADMIN_TZ, startDay,
     openTreatment: (a) => { go('schedule'); scheduleScreen.openCard(a); },
     // A day on the card books on that day (#350).
-    book: (p) => { go('schedule'); if (p?.date) { setCurrentDate(dayDate(p.date)); refreshAppointmentsForDate(p.date, true); } scheduleScreen.openBook(p); },
+    book: (p) => { go('schedule'); if (p?.date) showDay(p.date); scheduleScreen.openBook(p); },
     // The same words, over every treatment: the day's own search.
     openCatalogue: (which) => { setSettingsSheet(which); go('settings'); },
     openRules: () => setRules({ section: 'Patients' }),
