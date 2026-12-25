@@ -11,9 +11,9 @@ test('guest link: ?date= is honoured, the week is one tap, the details form take
   const patient = (await (await request.get(`/api/patients?resident_on=${today}`, { headers })).json()).find((p: { Stays: { end_date: string }[] }) => p.Stays.some((s) => s.end_date.slice(0, 10) > today));
   const { token: link } = await (await request.post(`/api/patients/${patient.id}/link`, { headers })).json();
   await page.goto(`/l/${link}?date=2030-03-04`);
-  await expect(page.getByText('Monday 4 March')).toBeVisible();
+  await expect(page.getByText('Mon 4 Mar')).toBeVisible();
   await page.getByRole('group', { name: 'Week' }).getByRole('button', { name: /Thu 7 Mar/ }).click();
-  await expect(page.getByText('Thursday 7 March')).toBeVisible();
+  await expect(page.getByText('Thu 7 Mar', { exact: true })).toBeVisible();
   await page.getByText('Your details').first().click();
   await expect(page.locator('input[type=date]')).toHaveCount(1);
 });

@@ -417,14 +417,16 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
     doc.fontSize(cellFont + 1);
     return doc.heightOfString(title, { width: w - 8 }) + 8;
   };
+  let nameFont = 0; // 0 until chosen below: the size of everything else
   const itemHeight = (it: Row | Heading | Key) => {
     if (it.kind === 'heading') return headingHeight(it.title);
     if (it.kind === 'key') {
       doc.font('Helvetica').fontSize(cellFont);
       return Math.max(...it.texts.map((t) => doc.heightOfString(t, { width: w / 3 - 8 }))) + 6;
     }
-    doc.font('Helvetica-Bold').fontSize(cellFont);
-    const nameH = doc.heightOfString(`${it.name}${it.note ? `\n${it.note}` : ''}`, { width: colWidths[0] - 8 }) + 6;
+    doc.font('Helvetica-Bold').fontSize(nameFont || cellFont);
+    let nameH = doc.heightOfString(it.name, { width: colWidths[0] - 8 }) + 6;
+    if (it.note) nameH += doc.font('Helvetica').fontSize(cellFont).heightOfString(it.note, { width: colWidths[0] - 8 });
     return Math.max(18, nameH, ...it.cells.map((cell, c) => cellHeight(cell, colWidths[c + 1]) + 6));
   };
   // A quiet day leaves most of the page white, so it prints larger: the biggest type that breaks no word and
@@ -438,25 +440,24 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
       && r.cells.every((cell, c) => cell.every((l) => lineText(l).split(/\s+/).every((word) => fitsWord(word, colWidths[c + 1])))));
   });
   cellFont = fitted === 9 && roomy ? roomy : fitted;
-  const heights = items.map(itemHeight);
 
   // Page breaks are chosen before anything is drawn: PDFKit cannot unpaint a
   // row, and text past the bottom margin moves to the next page while the box
   // it belongs in stays here.
-  const pageStarts = new Set<number>([0]);
-  {
+  const breaksFor = (heights: number[]) => {
     // What a page costs before a single row is drawn: the table's header row,
     // plus the repeated group heading when the page opens mid-group.
     const overheadAt = (start: number) => {
       const it = items[start];
       return headerH + (it.kind !== 'heading' && it.group >= 0 ? headingHeight(continuedTitle(it)) : 0);
     };
+    const starts = new Set<number>([0]);
     let used = 0;
     let available = pageBottom - startY - overheadAt(0);
     for (let r = 0; r < items.length; r++) {
       if (r > 0 && used + heights[r] > available) {
         const start = items[r - 1].kind === 'heading' && r - 1 > 0 ? r - 1 : r;
-        pageStarts.add(start);
+        starts.add(start);
         available = pageBottom - startY - overheadAt(start);
         used = 0;
         for (let back = start; back <= r; back++) used += heights[back];
@@ -464,7 +465,20 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
         used += heights[r];
       }
     }
-  }
+    return starts;
+  };
+  // The first thing anyone looks for is their own name, so on the team's sheet it prints as large as it can
+  // without breaking a word or adding a page.
+  const pages = breaksFor(items.map(itemHeight)).size;
+  nameFont = (staffId ? [] : [14, 13, 12, 11, 10]).find((size) => {
+    if (size <= cellFont) return false;
+    nameFont = size;
+    if (breaksFor(items.map(itemHeight)).size > pages) return false;
+    doc.font('Helvetica-Bold').fontSize(size);
+    return rowItems.every((r) => r.name.split(/\s+/).every((word) => fitsWord(word, colWidths[0])));
+  }) ?? cellFont;
+  const heights = items.map(itemHeight);
+  const pageStarts = breaksFor(heights);
   const totalPages = pageStarts.size;
 
   let pageNo = 0;
@@ -496,7 +510,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
   const startPage = (first: boolean, columns = true) => {
     if (!first) {
       doc.addPage();
-      addHeader(doc, dateISO, inWords(`${centreName} — Therapist rota`));
+      addHeader(doc, dateISO, `${centreName} — ${Person} rota`);
       yy = doc.y + 2;
     }
     pageNo++;
@@ -526,7 +540,7 @@ export async function generateTherapistRotaPdf(dateISO: string, prisma: PrismaCl
       continue;
     }
     doc.rect(colX[0], yy, colWidths[0], rowH).stroke();
-    doc.font('Helvetica-Bold').fontSize(cellFont).text(it.name, colX[0] + 4, yy + 3, { width: colWidths[0] - 8 });
+    doc.font('Helvetica-Bold').fontSize(nameFont).text(it.name, colX[0] + 4, yy + 3, { width: colWidths[0] - 8 });
     // Why someone is out is the useful half of an empty row, so it prints under
     // the name rather than being left to the admin to remember.
     if (it.note) doc.font('Helvetica').fontSize(cellFont).fillColor('#555').text(it.note, colX[0] + 4, doc.y, { width: colWidths[0] - 8 }).fillColor('#000');
