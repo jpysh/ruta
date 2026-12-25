@@ -21,9 +21,10 @@ export const needCount = (items: AttentionItem[]) => {
 export type Attention = { rules: Rule[]; items: AttentionItem[] };
 
 /** What needs the admin beyond the day's own problems (#288): the rules, the day's counts and the patient and team items. */
-export function useAttention(date: string) {
+export function useAttention(/** Empty until the day is known: nothing is asked. */ date: string) {
   const [data, setData] = useState<Attention>({ rules: [], items: [] });
   const reload = useCallback(() => {
+    if (!date) return;
     fetch(`${API_BASE}/attention?date=${date}`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setData(d); }).catch(() => { /* the pill still shows the day's own */ });
   }, [date]);
   useEffect(() => { reload(); }, [reload]);
