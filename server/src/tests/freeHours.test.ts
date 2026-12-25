@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { bookingWho, freeHours } from '../cardChoices.js';
 import { requireDemoData } from './demoGuard.js';
+import { centreTime } from './centreTime.js';
 
 const allDay = Object.fromEntries(
   ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, { start: '10:00', end: '12:00' }]),
@@ -20,7 +21,7 @@ async function main() {
     await requireDemoData(prisma);
     const iso = '2030-05-14';
     const [before, day, after] = ['2030-05-10', iso, '2030-05-20'].map((d) => new Date(`${d}T00:00:00.000Z`));
-    const eve = new Date('2030-05-13T06:00:00.000Z');
+    const eve = await centreTime('2030-05-13', '11:30', prisma);
     for (const s of await prisma.staff.findMany({ where: { is_active: true } })) {
       const off = await prisma.timeOff.create({ data: { entity_type: 'staff', entity_id: s.id, date: day, start_date: day, end_date: day, description: 'Free hours test' } });
       undo.unshift(() => prisma.timeOff.delete({ where: { id: off.id } }));
@@ -52,9 +53,9 @@ async function main() {
     assert.deepEqual(await freeHours(iso, prisma, eve), [{ hour: '11:00', patients: [idle] }], 'only the hour the therapist is free, and only the guest expecting something');
     assert.deepEqual((await bookingWho(iso, prisma, '11:00')).none.map((g) => g.id), [idle], 'the booking sheet lists the same guest');
     assert.deepEqual((await bookingWho(iso, prisma)).none.map((g) => g.id), [idle], 'and so does the sheet opened from +');
-    // Noon in Kolkata: the therapist has gone.
-    assert.deepEqual(await freeHours(iso, prisma, new Date('2030-05-14T06:30:00.000Z')), [], 'an hour gone by is not free');
-    assert.deepEqual(await freeHours(iso, prisma, new Date('2030-05-15T06:30:00.000Z')), [], 'nor a day gone by');
+    // Noon at the centre: the therapist has gone.
+    assert.deepEqual(await freeHours(iso, prisma, await centreTime(iso, '12:00', prisma)), [], 'an hour gone by is not free');
+    assert.deepEqual(await freeHours(iso, prisma, await centreTime('2030-05-15', '12:00', prisma)), [], 'nor a day gone by');
     const was = await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } });
     undo.unshift(() => prisma.settings.update({ where: { id: 'singleton' }, data: { own_treatments: was.own_treatments } }));
     await prisma.settings.update({ where: { id: 'singleton' }, data: { own_treatments: false } });

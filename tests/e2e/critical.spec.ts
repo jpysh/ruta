@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { TZ, centreDay } from './centre';
+import { TZ, centreDay, centreTime } from './centre';
 
 /**
  * The paths a centre cannot work without: signing in, reaching every tab, and
@@ -428,19 +428,44 @@ test("a resident's card shows the doctor's last and next consultation and a plan
   await expect(page.getByLabel('Plan (optional)')).toHaveCount(0);
 });
 
-test('after a consultation, the note on the day opens the resident\'s meals in one tap (#219)', async ({ page }) => {
-  await signIn(page);
-  await passSetupIfShown(page);
-  // Consultations are seeded from 09:00; before the first has ended there is no note yet.
-  const pill = page.getByText(/\d+ notes?$/);
-  await expect(page.getByText(/treatments ·/)).toBeVisible({ timeout: 15000 });
-  test.skip(!(await pill.count()), 'no consultation has ended yet today');
-  await pill.click();
-  const diet = page.getByRole('dialog').getByRole('button', { name: 'Diet', exact: true });
-  test.skip(!(await diet.count()), 'no consultation note today');
-  await diet.first().click();
-  // The meals sheet lived inside the Residents screen, so from the day it never showed.
-  await expect(page.getByRole('dialog').getByText(/'s meals$/)).toBeVisible();
+test('after a consultation, the note on the day opens the resident\'s diet in one tap (#219)', async ({ page, request }) => {
+  const { token } = await (await request.post('/api/auth/login', { data: ADMIN })).json();
+  const headers = { Authorization: `Bearer ${token}` };
+  const made: string[] = [];
+  const add = async (path: string, data: object) => {
+    const res = await request.post(`/api/${path}`, { headers, data });
+    expect(res.ok(), `${path}: ${await res.text()}`).toBeTruthy();
+    const body = await res.json();
+    if (body.id) made.unshift(`${path}/${body.id}`);
+    return body;
+  };
+  // Its own consultation, over by 09:10. The server asks only once one has ended, on its own clock, so this cannot be a day in 2030.
+  const first = `Seen${Date.now()}`, name = `${first} E2E`, today = centreDay();
+  const week = Object.fromEntries(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, { start: '09:00', end: '18:00' }]));
+  try {
+    const therapy = await add('therapies', { name: `${name} consultation`, duration_minutes: 10, is_consultation: true });
+    await add('rooms', { name: `${name} room`, weekly_schedule: week });
+    const doctor = await add('staff', { name: `${name} doctor`, gender: 'female', role: 'doctor', weekly_schedule: week });
+    const patient = await add('patients', { name, gender: 'female', stay: { start_date: today, end_date: centreDay(5) } });
+    const booked = await add('appointments', {
+      patient_id: patient.id, therapy_id: therapy.id, total_sessions: 1, preferred_staff_id: doctor.id, start_date: today, end_date: today,
+      preferred_time_range: { start: '09:00', end: '09:10' }, now: centreTime(today, '00:05').toISOString(),
+    });
+    expect(booked.appointments[0].start_time).toBe('09:00');
+
+    await page.clock.setFixedTime(centreTime(today, '10:00'));
+    await signIn(page);
+    await passSetupIfShown(page);
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^\d+ (need you|to know)/ }).click();
+    const note = page.getByRole('dialog').locator('div').filter({ hasText: `09:00 · ${name}` }).filter({ has: page.getByRole('button', { name: 'Diet', exact: true }) }).last();
+    await expect(note).toContainText(`Seen by ${name} doctor.`);
+    await note.getByRole('button', { name: 'Diet', exact: true }).click();
+    // The diet sheet lived inside the Residents screen, so from the day it never showed.
+    await expect(page.getByRole('dialog', { name: `Diet for ${first}` })).toBeVisible();
+  } finally {
+    for (const path of made) await request.delete(`/api/${path}`, { headers });
+  }
 });
 
 test('Therapies offers the standard library, and a seeded centre already has all of it (#219)', async ({ page }) => {
