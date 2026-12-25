@@ -81,7 +81,8 @@ if (!big) {
 }
 await step('Dates moved onto a taken leader: said on the sheet; a removed class comes back whole', async () => {
   await api('/program-events', 'POST', { activity_name: 'Centre talk', date: at(71), start_time: '05:30', end_time: '06:00', staff_scope: 'custom', staff_ids: [other.id], staff_id: other.id, patients_scope: 'none' });
-  await open(NEW); await p.getByLabel('Group arrives').fill(at(70)); await button(/^Move \d/).click(); await p.getByText(/to check after the move/).waitFor(); assert.match(await see('8-moved'), /has Centre talk on/);
+  await open(NEW); await p.getByLabel('Group arrives').fill(at(70)); await button(/^Move \d/).click(); await p.getByText(/to check after the move/).waitFor(); await p.waitForTimeout(700);
+  const [said, over] = [await p.getByRole('alert').boundingBox(), await p.locator('[data-sonner-toast]').filter({ hasText: /moved/ }).boundingBox()]; assert.ok(over.y + over.height <= said.y + 20 || over.y >= said.y + said.height, 'the Undo message covers the warning'); assert.match(await see('8-moved'), /has Centre talk on/);
   const were = (await api('/groups')).find((g) => g.name === NEW).programme;
   await p.locator('[role=dialog]').last().getByText('Morning sitting', { exact: true }).click(); await button('Remove it from the programme').click(); await p.getByRole('button', { name: 'Undo' }).last().click(); await p.waitForTimeout(1500);
   assert.deepEqual((await api('/groups')).find((g) => g.name === NEW).programme, were);
