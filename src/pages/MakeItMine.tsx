@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, plural, timesBetween } from "@/components/kit";
+import { Area, Btn, Callout, FullPage, Group, Loading, Seg, Text, Tick, TimeList, dayText, noteText, pair, plural, saveError, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkWithStay, redFirst, type Resident } from "@/components/ResidentImport";
@@ -37,6 +37,24 @@ function WhoIs({ people, set }: { people: Named[]; set: Dispatch<SetStateAction<
 }
 
 /**
+ * What has been typed so far, for this tab only: it holds guests' names, so it never goes to localStorage. The phone's
+ * Back and a reload find it again; finishing or Not now clears it.
+ */
+const DRAFT = "makeItMine";
+type Draft = { reached: number; kind: string; centre: string; opens: string; closes: string; doctorsText: string; therapistsText: string; doctors: Named[]; therapists: Named[]; rooms: Item[]; opd: string; therapies: Item[]; classes: string[]; otherText: string; residentsText: string; residents: Named[]; sheet: Resident[] };
+const readDraft = (): Partial<Draft> => {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT) || "{}");
+    return ["doctors", "therapists", "rooms", "therapies", "classes", "residents", "sheet"].every((k) => Array.isArray(d[k])) ? d : {};
+  } catch { return {}; }
+};
+const clearDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch { /* nothing was kept */ } };
+
+type Arrival = Pick<Resident, "name" | "gender" | "arriving" | "leaving" | "phone">;
+/** How it went: who was added, whose consultation did not fit, and who was not added and why. */
+type Done = { added: Arrival[]; unseen: string[]; failed: { who: Arrival; why: string }[] };
+
+/**
  * Make it mine (#729): three steps from the example centre to tomorrow's day.
  * The team, the rooms and therapies they give, and tomorrow's residents, each
  * booked a consultation. Prices and the rest stay as the example has
@@ -44,14 +62,21 @@ function WhoIs({ people, set }: { people: Named[]; set: Dispatch<SetStateAction<
  */
 export default function MakeItMine() {
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
+  const [draft] = useState(readDraft);
+  // The step is in the address, so the phone's Back goes one step back; never past what this tab has filled in.
+  const [params, setParams] = useSearchParams();
+  const [reached, setReached] = useState(draft.reached ?? 1);
+  const step = Math.min(Number(params.get("step")) || 1, reached);
+  const go = (to: number) => { setReached(Math.max(reached, to)); setParams({ step: String(to) }); };
+  const [ready, setReady] = useState(false);
+  const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
-  const [centre, setCentre] = useState("");
+  const [centre, setCentre] = useState(draft.centre ?? "");
   // The example is Ayurveda, and its rooms and therapies are kept by id. Another kind (#1453) brings its own, by name.
   const kinds = useKinds();
-  const [kind, setKind] = useState("ayurveda");
+  const [kind, setKind] = useState(draft.kind ?? "ayurveda");
   const [example, setExample] = useState<{ rooms: Item[]; therapies: Item[] }>({ rooms: [], therapies: [] });
-  const [classes, setClasses] = useState<string[]>([]);
+  const [classes, setClasses] = useState<string[]>(draft.classes ?? []);
   const pickKind = (id: string) => {
     const k = kinds.find((x) => x.id === id);
     if (!k) return;
@@ -61,25 +86,25 @@ export default function MakeItMine() {
   };
   const [tz, setTz] = useState("Asia/Kolkata");
   // Asked, not assumed: treatments are only offered inside these (#1418).
-  const [opens, setOpens] = useState("09:00");
-  const [closes, setCloses] = useState("20:00");
+  const [opens, setOpens] = useState(draft.opens ?? "09:00");
+  const [closes, setCloses] = useState(draft.closes ?? "20:00");
   const [whatsapp, setWhatsapp] = useState("");
-  const [doctorsText, setDoctorsText] = useState("");
-  const [therapistsText, setTherapistsText] = useState("");
-  const [doctors, setDoctors] = useState<Named[]>([]);
-  const [therapists, setTherapists] = useState<Named[]>([]);
-  const [rooms, setRooms] = useState<Item[]>([]);
-  const [opd, setOpd] = useState("OPD");
-  const [therapies, setTherapies] = useState<Item[]>([]);
-  const [residentsText, setResidentsText] = useState("");
-  const [otherText, setOtherText] = useState("");
-  const [residents, setResidents] = useState<Named[]>([]);
+  const [doctorsText, setDoctorsText] = useState(draft.doctorsText ?? "");
+  const [therapistsText, setTherapistsText] = useState(draft.therapistsText ?? "");
+  const [doctors, setDoctors] = useState<Named[]>(draft.doctors ?? []);
+  const [therapists, setTherapists] = useState<Named[]>(draft.therapists ?? []);
+  const [rooms, setRooms] = useState<Item[]>(draft.rooms ?? []);
+  const [opd, setOpd] = useState(draft.opd ?? "OPD");
+  const [therapies, setTherapies] = useState<Item[]>(draft.therapies ?? []);
+  const [residentsText, setResidentsText] = useState(draft.residentsText ?? "");
+  const [otherText, setOtherText] = useState(draft.otherText ?? "");
+  const [residents, setResidents] = useState<Named[]>(draft.residents ?? []);
   // Which steps ask what follows the two facts the kind starts with, never its name.
   const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
   /** The stay of a patient whose line gives no dates. */
   const tomorrow = centreDay(tz, 1), usualLeaving = centreDay(tz, treats ? 14 : 7);
   // Rows pasted from a spreadsheet, read from a file or written with their dates carry their own dates (#741); names alone arrive tomorrow.
-  const [sheet, setSheet] = useState<Resident[]>([]);
+  const [sheet, setSheet] = useState<Resident[]>(draft.sheet ?? []);
   // Typing sends each letter; only the answer to the newest counts.
   const asked = useRef(0);
   const readResidents = async (text: string, file = false) => {
@@ -93,25 +118,42 @@ export default function MakeItMine() {
   };
 
   useEffect(() => {
-    fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => {
+    if (!ready || done) return;
+    try { sessionStorage.setItem(DRAFT, JSON.stringify({ reached, kind, centre, opens, closes, doctorsText, therapistsText, doctors, therapists, rooms, opd, therapies, classes, otherText, residentsText, residents, sheet } satisfies Draft)); } catch { /* not kept: the page still works */ }
+  }, [ready, done, reached, kind, centre, opens, closes, doctorsText, therapistsText, doctors, therapists, rooms, opd, therapies, classes, otherText, residentsText, residents, sheet]);
+  const over = !!done;
+  // Each step starts at its top: step 2 opened past its rooms, at the depth of step 1's button.
+  useEffect(() => { window.scrollTo(0, 0); }, [step, over]);
+  // The example is still in the app's memory; leaving by the phone's Back must clear it as the buttons do.
+  useEffect(() => (over ? () => window.location.reload() : undefined), [over]);
+  // A kind kept in the draft brings its own words back.
+  useEffect(() => { const k = kinds.find((x) => x.id === draft.kind); if (k) previewWords(k); }, [kinds, draft.kind]);
+
+  useEffect(() => {
+    const settings = fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => {
       // An old link to this page opens the app: setup is for the example only.
-      if (s?.demo_data === false) { navigate("/admin/schedule", { replace: true }); return; }
+      if (s?.demo_data === false) { clearDraft(); navigate("/admin/schedule", { replace: true }); return false; }
       // The example's own name is not the centre's; a trial's sign-up already gave the real one.
-      if (s?.centre_name && s.centre_name !== "Himalaya Ayurveda Retreat") setCentre(s.centre_name);
+      if (!draft.centre && s?.centre_name && s.centre_name !== "Himalaya Ayurveda Retreat") setCentre(s.centre_name);
       if (s?.timezone) setTz(s.timezone);
-      if (s?.opening_time && s?.closing_time) { setOpens(s.opening_time); setCloses(s.closing_time); }
+      if (!draft.opens && s?.opening_time && s?.closing_time) { setOpens(s.opening_time); setCloses(s.closing_time); }
       setWhatsapp(s?.support_whatsapp || "");
-    }).catch(() => {});
+      return true;
+    }).catch(() => true);
     // The consultation room is asked for on its own (#1147), so the treatment rooms leave out any a consultation fits.
-    Promise.all([fetch(`${API_BASE}/rooms`).then((r) => r.json()), fetch(`${API_BASE}/therapies`).then((r) => r.json())]).then(([rl, tl]) => {
+    const lists = Promise.all([fetch(`${API_BASE}/rooms`).then((r) => r.json()), fetch(`${API_BASE}/therapies`).then((r) => r.json())]).then(([rl, tl]) => {
       const list: { id: string; name: string; is_active?: boolean; is_consultation?: boolean; required_amenities?: string[] }[] = Array.isArray(tl) ? tl : [];
       const needs = list.find((t) => t.is_consultation)?.required_amenities ?? [];
       const isOpd = (r: { amenities?: string[] }) => needs.length > 0 && needs.every((a) => r.amenities?.includes(a));
       const mine = (Array.isArray(rl) ? rl : []).filter((r) => r.is_active !== false && !isOpd(r)).map((r) => ({ id: r.id, name: r.name, on: true }));
       const given = (list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
-      setExample({ rooms: mine, therapies: given }); setRooms(mine); setTherapies(given);
+      setExample({ rooms: mine, therapies: given });
+      if (!draft.rooms?.length) setRooms(mine);
+      if (!draft.therapies?.length) setTherapies(given);
     }).catch(() => {});
-  }, [navigate]);
+    // Shown once both are in: an answer that came late wrote over what was already typed.
+    void Promise.all([settings, lists]).then(([ours]) => { if (ours) setReady(true); });
+  }, [navigate, draft]);
 
   const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
   const teamOk = !!centre.trim() && (!seen || doctors.length > 0) && (!treats || therapists.length > 0) && team.every((p) => p.gender);
@@ -124,6 +166,41 @@ export default function MakeItMine() {
   const kitOk = (!seen || !!opd.trim()) && (!treats || (rooms.some((r) => r.on && r.name.trim()) && kept.length + fresh.length > 0));
   const residentsOk = sheet.length ? sheet.every((p) => !p.problems.length) : residents.every((p) => p.gender);
   const arriving = sheet.length ? sheet.length : residents.length;
+
+  /** Each resident through the same door as one added by hand, so the consultation passes the same checks. */
+  const add = async (list: Arrival[], before: Done) => {
+    const out: Done = { added: [...before.added], unseen: [...before.unseen], failed: [] };
+    for (const p of list) {
+      const { slots = [] } = !seen ? {} : await fetch(`${API_BASE}/consultations/next?date=${p.arriving}`).then((r) => r.json()).catch(() => ({}));
+      const visit = slots.find((s: { date: string }) => s.date === p.arriving);
+      const r = await fetch(`${API_BASE}/patients`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: p.name, gender: p.gender, phone: p.phone || undefined, on_site: true, stay: { start_date: p.arriving, end_date: p.leaving },
+          consultation: visit ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined }),
+      });
+      if (!r.ok) { out.failed.push({ who: p, why: await saveError(r) }); continue; }
+      out.added.push(p);
+      if (seen && !visit) out.unseen.push(p.name);
+    }
+    // The box below says it by name; the app's own "No signal" toast would cover the button at large text.
+    if (out.failed.length) toast.dismiss("not-saved");
+    setDone(out);
+  };
+  const again = async (d: Done) => { setBusy(true); try { await add(d.failed.map((f) => f.who), d); } finally { setBusy(false); } };
+
+  const print = async (day: string) => {
+    // Opened before the wait: a phone blocks a window opened after one.
+    const tab = window.open("", "_blank");
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/daily-schedule-pdf?date=${day}&view=all`);
+      if (!res.ok) throw new Error("no sheet");
+      const url = URL.createObjectURL(await res.blob());
+      if (tab) { tab.location.href = url; return; }
+      const a = document.createElement("a");
+      a.href = url; a.download = `ayurcalm-all-sheets-${day}.pdf`; a.click();
+    } catch { tab?.close(); toast.error("The PDF could not be made. Try again."); } finally { setBusy(false); }
+  };
 
   const finish = async () => {
     setBusy(true);
@@ -138,27 +215,8 @@ export default function MakeItMine() {
         }),
       });
       if (!res.ok) { toast.error((await res.json().catch(() => ({})))?.error || "Your centre was not saved. Try again."); return; }
-      // Each resident through the same door as one added by hand, so the consultation passes the same checks.
-      let booked = 0, added = 0;
-      const list = sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving: usualLeaving, phone: "" }));
-      for (const p of list) {
-        const { slots = [] } = !seen ? {} : await fetch(`${API_BASE}/consultations/next?date=${p.arriving}`).then((r) => r.json()).catch(() => ({}));
-        const visit = slots.find((s: { date: string }) => s.date === p.arriving);
-        const r = await fetch(`${API_BASE}/patients`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: p.name, gender: p.gender, phone: p.phone || undefined, on_site: true, stay: { start_date: p.arriving, end_date: p.leaving },
-            consultation: visit ? { date: visit.date, start_time: visit.start_time, staff_id: visit.staff_id, room_id: visit.room_id } : undefined }),
-        });
-        if (r.ok) { added++; if (visit) booked++; }
-      }
-      toast.success(list.length === 0 ? `Welcome, ${centre.trim()}`
-        : added < list.length ? inWords(`${added} of ${list.length} patients added. Add the rest from Patients.`)
-        : !seen ? `${plural(added, "patient")} added.`
-        : booked < added ? `${plural(added, "patient")} added; ${booked} consultations fit tomorrow. Book the rest from each card.`
-        : sheet.length ? `${plural(added, "patient")} added, each with a consultation on arrival.`
-        : `${plural(added, "patient")} arrive tomorrow, each with a consultation.`);
-      navigate(`/admin/schedule?date=${tomorrow}`);
-      setTimeout(() => window.location.reload(), 400);
+      clearDraft();
+      await add(sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving: usualLeaving, phone: "" })), { added: [], unseen: [], failed: [] });
     } finally { setBusy(false); }
   };
 
@@ -167,15 +225,43 @@ export default function MakeItMine() {
     <div className="mt-5 grid gap-1">
       {!ok && why && !busy ? <p className={`${noteText} text-center`}>{why}</p> : null}
       <Btn kind="primary" type="submit" disabled={!ok || busy}>{label}</Btn>
-      {back ? <Btn kind="quiet" disabled={busy} onClick={() => setStep(back)}>Back</Btn> : <Btn kind="quiet" disabled={busy} onClick={() => navigate("/admin/schedule")}>Not now</Btn>}
+      {back ? <Btn kind="quiet" disabled={busy} onClick={() => navigate(-1)}>Back</Btn> : <Btn kind="quiet" disabled={busy} onClick={() => { clearDraft(); navigate("/admin/schedule"); }}>Not now</Btn>}
     </div>
   );
   const TITLES = ["", "Who works here?", treats ? "Your rooms and therapies" : "Your rooms and classes", "Who arrives tomorrow?"];
 
+  if (!ready) return <FullPage><Loading /></FullPage>;
+
+  if (done) {
+    // The first day someone is here, tomorrow at the earliest: a list may be for next month.
+    const first = done.added.map((p) => (p.arriving < tomorrow ? tomorrow : p.arriving)).sort()[0] ?? tomorrow;
+    const soon = first === tomorrow;
+    const allTomorrow = done.added.every((p) => p.arriving === tomorrow);
+    const n = done.added.length, seenAll = seen && !done.unseen.length;
+    return (
+      <FullPage title={`${centre.trim()} is ready`} note={n ? `${plural(n, "patient")} ${allTomorrow ? (n === 1 ? "arrives" : "arrive") + " tomorrow" : "added"}${seenAll ? `, ${n === 1 ? "" : "each "}with a consultation${allTomorrow ? "" : " on arrival"}` : ""}.` : inWords("No patients yet. Add them from Patients.")}>
+        {done.unseen.length ? <div className="mt-4"><Callout tone="notice" title={`${plural(done.unseen.length, "patient")} without a consultation`}>{done.unseen.join(", ")}: no time was free on the day they arrive. Book {done.unseen.length === 1 ? "it from their card" : "each from their card"}.</Callout></div> : null}
+        {done.failed.length ? (
+          <div className="mt-4">
+            <Callout tone="alert" title={`${plural(done.failed.length, "patient")} not added`} actions={<Btn inline disabled={busy} onClick={() => void again(done)}>{busy ? "Adding…" : "Try again"}</Btn>}>
+              {done.failed.map((f, i) => <span key={i} className="mt-1 block break-words"><b>{f.who.name}</b>: {f.why}</span>)}
+              <span className="mt-1 block">{inWords("They can also be added later from Patients.")}</span>
+            </Callout>
+          </div>
+        ) : null}
+        <div className="mt-5 grid gap-1">
+          {n ? <Btn kind="primary" disabled={busy} onClick={() => void print(first)}>{soon ? "Print tomorrow's sheets" : `Print the sheets for ${dayText(first)}`}</Btn> : null}
+          {/* A full load: the app still holds the example. */}
+          <Btn kind={n ? "quiet" : "primary"} disabled={busy} onClick={() => window.location.replace(`/admin/schedule?date=${first}`)}>{soon ? "Open tomorrow" : `Open ${dayText(first)}`}</Btn>
+        </div>
+      </FullPage>
+    );
+  }
+
   return (
     <FullPage title={step === 3 && sheet.length ? "Who is arriving?" : TITLES[step]} note={`Step ${step} of 3. The example goes when you finish; the rest is in Settings.`}>
       {step === 1 && (
-        <form onSubmit={(e) => { e.preventDefault(); setStep(2); }}>
+        <form onSubmit={(e) => { e.preventDefault(); go(2); }}>
           {/* The link's padding makes it 44 high to a thumb without spacing out the sentence's lines. */}
           {whatsapp ? <p className={`mt-3 ${noteText}`}>Rather we set it up? <a className="py-3.5 font-semibold underline" href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>Send us your list on WhatsApp</a>, free during the trial.</p> : null}
           {kinds.length ? <KindPick kinds={kinds} value={kind} onChange={pickKind} note="Which therapies, rooms, diets and packages you start from. All of it can be changed." /> : null}
@@ -198,7 +284,7 @@ export default function MakeItMine() {
       )}
 
       {step === 2 && (
-        <form onSubmit={(e) => { e.preventDefault(); setStep(3); }}>
+        <form onSubmit={(e) => { e.preventDefault(); go(3); }}>
           {rooms.length ? <Group label={treats ? "Treatment rooms" : "Rooms for classes"} note="Rename them as your centre calls them; untick any you do not have.">
             {rooms.map((r, i) => (
               <div key={r.id} className="grid grid-cols-[auto_1fr] items-center gap-3">
