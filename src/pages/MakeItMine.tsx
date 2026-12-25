@@ -1,10 +1,10 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Area, Btn, FullPage, Group, Seg, Text, Tick, TimeList, noteText, pair, plural, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
 import { KindPick, useKinds } from "@/components/KindPick";
-import { FromFile, ResidentRows, checkResidents, redFirst, type Resident } from "@/components/ResidentImport";
+import { FromFile, ResidentRows, checkWithStay, redFirst, type Resident } from "@/components/ResidentImport";
 import { previewWords, inWords } from '@/lib/words';
 import { stayDays } from '@/pages/tabs/shared';
 
@@ -74,11 +74,22 @@ export default function MakeItMine() {
   const [residentsText, setResidentsText] = useState("");
   const [otherText, setOtherText] = useState("");
   const [residents, setResidents] = useState<Named[]>([]);
+  // Which steps ask what follows the two facts the kind starts with, never its name.
+  const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
+  /** The stay of a patient whose line gives no dates. */
+  const tomorrow = centreDay(tz, 1), usualLeaving = centreDay(tz, treats ? 14 : 7);
   // Rows pasted from a spreadsheet, read from a file or written with their dates carry their own dates (#741); names alone arrive tomorrow.
   const [sheet, setSheet] = useState<Resident[]>([]);
+  // Typing sends each letter; only the answer to the newest counts.
+  const asked = useRef(0);
   const readResidents = async (text: string, file = false) => {
+    const mine = ++asked.current;
     setResidentsText(text);
-    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) { setResidents([]); setSheet(redFirst(await checkResidents(text))); } else { setSheet([]); setResidents(names(text, residents, false)); }
+    if (file || text.includes("\t") || /\d\s*(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d[/.-]\d/i.test(text)) {
+      const got = await checkWithStay(text, tomorrow, usualLeaving);
+      if (mine !== asked.current) return;
+      setResidents([]); setSheet(redFirst(got));
+    } else { setSheet([]); setResidents(names(text, residents, false)); }
   };
 
   useEffect(() => {
@@ -102,8 +113,6 @@ export default function MakeItMine() {
     }).catch(() => {});
   }, [navigate]);
 
-  // Which steps ask what follows the two facts the kind starts with, never its name.
-  const { own_treatments: treats = true, doctor_sees_guests: seen = true } = kinds.find((k) => k.id === kind) ?? {};
   const team = [...(seen ? doctors : []).map((p) => ({ ...p, doctor: true })), ...therapists.map((p) => ({ ...p, doctor: false }))];
   const teamOk = !!centre.trim() && (!seen || doctors.length > 0) && (!treats || therapists.length > 0) && team.every((p) => p.gender);
   // Pasted therapies (#1308): a name the example already has is ticked, never made twice.
@@ -130,9 +139,8 @@ export default function MakeItMine() {
       });
       if (!res.ok) { toast.error((await res.json().catch(() => ({})))?.error || "Your centre was not saved. Try again."); return; }
       // Each resident through the same door as one added by hand, so the consultation passes the same checks.
-      const tomorrow = centreDay(tz, 1), leaving = centreDay(tz, treats ? 14 : 7);
       let booked = 0, added = 0;
-      const list = sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving, phone: "" }));
+      const list = sheet.length ? sheet : residents.map((p) => ({ ...p, arriving: tomorrow, leaving: usualLeaving, phone: "" }));
       for (const p of list) {
         const { slots = [] } = !seen ? {} : await fetch(`${API_BASE}/consultations/next?date=${p.arriving}`).then((r) => r.json()).catch(() => ({}));
         const visit = slots.find((s: { date: string }) => s.date === p.arriving);

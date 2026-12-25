@@ -51,7 +51,7 @@ export const patientSchema = z.object({
  * one patient saved by hand; nothing is saved here and no row is dropped.
  */
 export type RowProblem = 'no_name' | 'no_gender' | 'bad_date' | 'leaving_past' | 'leaving_before_arriving' | 'invalid';
-export type CheckedRow = { line: number; name: string; gender: 'male' | 'female' | 'other' | null; arriving: string | null; leaving: string | null; phone: string; problems: RowProblem[] };
+export type CheckedRow = { line: number; name: string; gender: 'male' | 'female' | 'other' | null; arriving: string | null; leaving: string | null; phone: string; problems: RowProblem[]; /** Nothing in the row could be a date, so a screen may offer its usual stay. */ undated: boolean };
 
 const COLUMNS: Record<'name' | 'gender' | 'arriving' | 'leaving' | 'phone', RegExp> = {
   name: /name|guest|resident|patient/,
@@ -99,7 +99,8 @@ export function readDate(s: string): string | null {
 }
 
 // Dates as they stand in a sentence: 2030-01-02, 2/1/2030, 2/1, 2 Jan 2030, 2nd January, Jan 2, and "2 to 16 Jan" or "2-16 Jan".
-const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+// A month is its own name, short or whole, and no other word: "Novak 27 Dec" must leave the 27 to December.
+const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?';
 const YEAR = "(?:,?[\\s-]+'?(\\d{4}|\\d{2})(?![\\d:/.-]|\\s*(?:st|nd|rd|th)?[\\s-]+(?:[a-z]{3}|to\\b)))?";
 const DATE = new RegExp([
   '(?<![\\d/.-])(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)',
@@ -116,10 +117,7 @@ function takeDates(line: string): { said: Said[]; rest: string } {
   const said: Said[] = [];
   const month = (w: string) => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1;
   const year = (y?: string) => (y ? (+y < 100 ? +y + 2000 : +y) : null);
-  const rest = line.replace(DATE, (all, ...g: string[]) => {
-    // "Mary 12" or "Jan 5" inside a word is not a month: the word must be the month's own name, short or whole.
-    const word = g[11] ?? g[14] ?? g[16];
-    if (word && !/^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/i.test(all.match(/[a-z]{3,}/gi)!.find((w) => w.toLowerCase().startsWith(word.toLowerCase()) && w.toLowerCase() !== 'to') ?? '')) return all;
+  const rest = line.replace(DATE, (_all, ...g: string[]) => {
     if (g[0]) said.push({ y: +g[0], m: +g[1], d: +g[2] });
     else if (g[3]) said.push({ d: +g[3], m: +g[5], y: year(g[6]) });
     else if (g[7]) said.push({ d: +g[7], m: +g[8], y: null });
@@ -130,6 +128,12 @@ function takeDates(line: string): { said: Said[]; rest: string } {
   });
   return { said, rest };
 }
+
+const PHONE = /(?:\+|\b)\(?\d[\d\s().-]{6,}\d/g;
+/** Words that say when without a figure: a row with one is asked about, never filled in. */
+const WHEN = new RegExp(`\\b(?:today|tomorrow|tonight|week|month|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b|\\b${MONTH}\\s*(?:to|-|–|$)`, 'i');
+/** No figure left but a phone, an age or the list's own number, and no word for a day. */
+const noDate = (row: string) => !/\d/.test(row.replace(PHONE, ' ').replace(/^\s*\d{1,3}(?:[.)]|\s)\s*/, '').replace(/\b\d{1,3}\s*(?:yrs?|years?|y)\b/gi, ' ')) && !WHEN.test(row);
 
 const isoOf = (x: Said, y: number) => readDate(`${y}-${x.m}-${x.d}`);
 
@@ -167,7 +171,7 @@ export function readLine(line: string, today: string): { name: string; gender: C
   const bare = line.slice(0, 300).trim().replace(/^\[[^\]]*\d:\d\d[^\]]*\]\s*[^:]*:\s*/, '').replace(/^(?:\d{1,3}[.)]\s*|[-•*]\s+)/, '');
   const { said, rest } = takeDates(bare);
   let phone = '';
-  let left = rest.replace(/\S+@\S+\.\S+/g, ' | ').replace(/(?:\+|\b)\(?\d[\d\s().-]{6,}\d/g, (p) => { if (p.replace(/\D/g, '').length < 8) return p; phone ||= p.trim(); return ' | '; });
+  let left = rest.replace(/\S+@\S+\.\S+/g, ' | ').replace(PHONE, (p) => { if (p.replace(/\D/g, '').length < 8) return p; phone ||= p.trim(); return ' | '; });
   let gender: CheckedRow['gender'] = null;
   const take = (re: RegExp) => { if (!gender) left = left.replace(re, (all, w: string) => { gender = GENDERS[w.toLowerCase()] ?? null; return gender ? ' | ' : all; }); };
   take(/\b(female|male|woman|man|lady)\b/i);
@@ -223,7 +227,7 @@ export function checkResidentRows(text: string, today: string): { columns: Recor
     if (!gender) problems.push('no_gender');
     if (!arriving || !leaving) problems.push('bad_date');
     else if (leaving < today) problems.push('leaving_past');
-    const row = { line: i + 1, name, gender, arriving, leaving, phone, problems };
+    const row = { line: i + 1, name, gender, arriving, leaving, phone, problems, undated: !arriving && !leaving && noDate(r.filter((_, j) => !headed || j !== at.phone).join(' ')) };
     if (!problems.length) {
       const check = patientSchema.safeParse({ name, gender, phone: row.phone || undefined, stay: { start_date: arriving, end_date: leaving } });
       if (!check.success) problems.push(check.error.issues.some((x) => x.path.includes('stay')) ? 'leaving_before_arriving' : 'invalid');
