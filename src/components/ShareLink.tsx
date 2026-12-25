@@ -10,7 +10,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { useReception } from "@/lib/centreName";
 import { BottomSheet, Btn, LinkBtn } from "@/components/kit";
 
-type Shared = { name: string; phone: string | null; url: string; renewed: boolean; guest: boolean };
+type Shared = { name: string; phone: string | null; url: string; renewed: boolean; guest: boolean; coming: boolean };
 
 /** wa.me wants the number with its country code and no symbols; a 10-digit number is taken as Indian. */
 export const waHref = (phone: string | null, text: string) => {
@@ -26,10 +26,12 @@ export function useShareLink() {
     const res = await fetch(`${API_BASE}/${kind}/${id}/link${renew ? "?renew=1" : ""}`, { method: "POST" });
     if (!res.ok) { toast.error("The link could not be made."); return; }
     const body = await res.json();
-    setShared({ name, phone: body.phone || null, url: `${window.location.origin}/l/${body.token}`, renewed: renew, guest: kind === "patients" });
+    // A guest not here yet is being asked for their details; their own page says whether they are.
+    const coming = kind === "patients" && !!(await fetch(`${API_BASE}/public/link/${body.token}`).then((r) => r.json()).catch(() => null))?.arrives;
+    setShared({ name, phone: body.phone || null, url: `${window.location.origin}/l/${body.token}`, renewed: renew, guest: kind === "patients", coming });
   };
   const first = shared?.name.split(" ")[0] ?? "";
-  const text = shared ? `${first}, your day at the centre, always up to date: ${shared.url}` : "";
+  const text = shared ? `${first}, ${shared.coming ? "please add your details before you arrive. Your stay is here too" : "your day at the centre, always up to date"}: ${shared.url}` : "";
   const copy = async () => {
     try { await navigator.clipboard.writeText(shared!.url); toast.success("Link copied"); setShared(null); }
     catch { toast(shared!.url, { duration: 20000 }); }
