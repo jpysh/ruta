@@ -47,10 +47,11 @@ test('a late answer from before the cut does not take the offline line away, and
 test('a day check that fails says so, and is not a day with nothing wrong', async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
-  await page.route('**/api/day-check?*', (r) => r.fulfill({ status: 500, json: { error: 'no' } }));
+  // Fails until the button is tapped: the page also reads again by itself, which must not be what clears it here.
+  await page.addInitScript(() => document.addEventListener('click', (e) => { if ((e.target as HTMLElement).textContent === 'Check again') (window as never as { tapped: boolean }).tapped = true; }, true));
+  await page.route('**/api/day-check?*', async (r) => (await page.evaluate(() => (window as never as { tapped?: boolean }).tapped)) ? r.continue() : r.fulfill({ status: 500, json: { error: 'no' } }));
   await page.goto('/admin/schedule');
   await expect(page.getByText('Problems could not be checked')).toBeVisible();
-  await page.unroute('**/api/day-check?*');
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByText('Problems could not be checked')).toHaveCount(0);
 });
