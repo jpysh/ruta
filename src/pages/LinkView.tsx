@@ -455,7 +455,7 @@ export default function LinkView() {
       </BottomSheet>
 
       <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
-        {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
+        {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={(tab) => { const url = `${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`; if (tab) tab.location.href = url; else window.open(url, "_blank"); }} /> : null}
       </BottomSheet>
 
       <div className={staff ? "sticky bottom-0 -mx-4 mt-4 border-t border-border bg-background px-[calc(20px-0.25rem)] py-2 print:hidden" : "mt-4 grid gap-1"}>
