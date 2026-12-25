@@ -609,8 +609,8 @@ export const money = (n: number) => `${currency}${/[A-Za-z]$/.test(currency) ? "
 export function NightChips({ from, value, steps, plus, onChange }: { from: string; value: string; steps: number[]; plus?: boolean; onChange: (iso: string) => void }) {
   const at = (n: number) => new Date(Date.parse(`${from}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
   return (
-    <div className="flex gap-1.5 px-1 py-2">
-      {steps.map((n) => <button key={n} type="button" aria-pressed={value === at(n)} onClick={() => onChange(at(n))} className={chip}>{plus ? `+${n}` : n}</button>)}
+    <div className="flex flex-wrap gap-1.5 px-1 py-2">
+      {steps.map((n) => <button key={n} type="button" aria-pressed={value === at(n)} onClick={() => onChange(at(n))} className={`${chip} flex-none`}>{plus ? `+${n}` : n}</button>)}
       <span className="self-center text-sm text-muted-foreground">nights</span>
     </div>
   );

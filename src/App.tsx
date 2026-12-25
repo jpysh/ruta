@@ -1,7 +1,7 @@
 import { ConfirmHost } from "@/components/ConfirmSheet";
 import { Toaster as Sonner } from "@/components/ui/sonner";
-import { useEffect, useState } from "react";
-import { Callout } from "@/components/kit";
+import { Component, useEffect, useState, type ReactNode } from "react";
+import { Btn, Callout } from "@/components/kit";
 import { DemoBanner } from "@/components/DemoBanner";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import LinkView from "./pages/LinkView";
@@ -22,6 +22,26 @@ const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   }
   return children;
 };
+
+/** A screen that throws says so, in place of a white page (25 Dec 2026). */
+class ScreenStopped extends Component<{ children: ReactNode }, { stopped: boolean }> {
+  state = { stopped: false };
+  static getDerivedStateFromError() { return { stopped: true }; }
+  componentDidCatch(error: Error) {
+    // A private link has no sign-in: the report is refused, and that refusal sends the guest to the admin's login.
+    if (location.pathname.startsWith("/l/")) return;
+    fetch(`${API_BASE}/client-errors`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: error.message, url: location.href, user_agent: navigator.userAgent, time: new Date().toISOString(), kind: "error" }) }).catch(() => {});
+  }
+  render() {
+    if (!this.state.stopped) return this.props.children;
+    const link = location.pathname.startsWith("/l/");
+    return (
+      <div className="p-4">
+        <Callout tone="alert" title="This screen stopped" actions={<Btn kind="primary" onClick={() => (link ? window.location.reload() : window.location.assign("/"))}>{link ? "Open this page again" : "Open the day again"}</Btn>}>What was saved is safe.</Callout>
+      </div>
+    );
+  }
+}
 
 const App = () => {
   const [serverOk, setServerOk] = useState(true);
@@ -94,6 +114,7 @@ const App = () => {
           )}
           <BrowserRouter>
             <DemoBanner />
+            <ScreenStopped>
             <Routes>
               <Route path="/" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
               <Route path="/login" element={<Login />} />
@@ -115,6 +136,7 @@ const App = () => {
               <Route path="/admin/dashboard/*" element={<Navigate to="/admin/schedule" replace />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </ScreenStopped>
           </BrowserRouter>
         </div>
     </>
