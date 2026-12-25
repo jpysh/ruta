@@ -23,6 +23,9 @@ Off-site backup keys (#1394, #267). Notifications (#1329). Help bot (#1275). AI 
 Pools and saunas shared by several guests. Reading worn, real passports. Reading real printed prescriptions
 (#1428): 38 of 43 lines right on made-up ones; a newer open reader is a study of its own (#1532). A medicine list. Hourly backups that hold photos once a day, not 48 times.
 
+Before a centre in the Americas: a reading written up late the next evening does not reach the admin (`links.ts`, `news` counts
+two days from UTC midnight), and a switched-off centre's "kept until" day is in the server's zone (`provisioner/public.mjs`).
+
 ## Settled, do not reopen
 No doctor will review: published sources decide. No self-booking, payments, marketing, payroll or GST. No plant medicine,
 addiction or psychiatric care. No handwriting read by AI. No native app. No offline saving, dragging or waitlist.
