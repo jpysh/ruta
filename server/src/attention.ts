@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { centreClock } from './availability.js';
 import { checkDay, dayName } from './dayCheck.js';
 import { loadDay, staffDay } from './appointmentGuard.js';
+import { taken } from './groupTimetable.js';
 import { checksOf, dueCheck } from './morningCheck.js';
 import { loadDietsForDay } from './dietResolution.js';
 import type { Facts } from './kinds/kind.js';
@@ -58,6 +59,7 @@ export const RULES: Rule[] = [
   { id: 'vitals', section: 'Team', kind: 'action', needs: 'own_treatments', on: true, hours: 4, from: 'after the treatment starts', waiting: 'Starts when therapists record readings', name: 'Vitals not recorded' },
   { id: 'feedback', section: 'Patients', kind: 'information', on: true, name: 'A guest said their stay was good or fine' },
   { id: 'feedback_poor', section: 'Patients', kind: 'action', on: true, name: 'A guest said their stay was not good' },
+  { id: 'class_taken', section: 'Team', kind: 'action', on: true, name: "A group class's leader or room is taken" },
   { id: 'on_leave', section: 'Team', kind: 'information', on: true, name: 'Who is on leave today' },
 ];
 
@@ -249,6 +251,12 @@ export async function attentionFor(prisma: PrismaClient, date?: string) {
   const ctx = await loadDay(day, prisma);
   const away = staffDay(ctx).filter((d) => d.off).map((d) => ({ id: d.staff_id, name: ctx.staff.find((x) => x.id === d.staff_id)?.name ?? '', why: d.off }));
   for (const a of away) found.push({ id: `on_leave:${a.id}`, rule: 'on_leave', section: 'Team', kind: 'information', who: a.name, what: `${a.name} is not in${a.why ? `: ${a.why}` : ''}` });
+
+  // The group's move says this once, on a sheet that closes (#1196): kept here until the class is changed.
+  // A day off among several is not a clash, so only what `without` names counts.
+  const now = new Date(`${clock.date}T00:00:00.000Z`);
+  for (const g of await prisma.programEvent.findMany({ where: { patients_scope: 'group', group_name: { not: null } }, distinct: ['group_name'], select: { group_name: true } }))
+    for (const c of await taken(prisma, g.group_name!, now)) if (c.without.length) found.push({ id: `class_taken:${c.id}`, rule: 'class_taken', section: 'Team', kind: 'action', who: `${c.activity_name}, ${c.start_time}`, what: `${g.group_name}: ${c.without.join('. ')}` });
 
   const blocking = (await checkDay(day, prisma, { withFixes: false })).problems.filter((p) => p.problem_class === 'blocking').length;
   return {

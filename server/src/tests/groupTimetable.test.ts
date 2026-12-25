@@ -91,6 +91,13 @@ try {
   assert.deepEqual(move.taken, [{ id: sit.id, activity_name: `${TAG} sit`, start_time: '05:00', end_time: '06:00', why: [`${TAG} Tara has ${TAG} meeting on Wed 1 May`, `${TAG} Hall has a treatment on Fri 3 May`] }]);
   assert.deepEqual(await prisma.programEvent.findUniqueOrThrow({ where: { id: sit.id } }), kept);
 
+  // Said on the sheet once, so "What needs you" keeps it until the class is changed.
+  const needs = async () => (await call('GET', '/attention')).items.filter((i: { id: string }) => i.id === `class_taken:${sit.id}`).map((i: { what: string }) => i.what);
+  assert.deepEqual(await needs(), [`${NEW}: ${TAG} Tara has ${TAG} meeting on Wed 1 May. ${TAG} Hall has a treatment on Fri 3 May`]);
+  assert.equal((await raw('PUT', `/groups/programme/${sit.id}`, { name: NEW, activity_name: `${TAG} sit`, start_time: '03:00', end_time: '03:30', from_day: 1, to_day: -1, staff_ids: [tara.id], room_id: hall.id })).status, 200);
+  assert.deepEqual(await needs(), []);
+  await prisma.programEvent.update({ where: { id: sit.id }, data: kept });
+
   // Removed, its leader gone from the team meanwhile: Undo puts back exactly what was there.
   await prisma.staff.update({ where: { id: tara.id }, data: { is_active: false } });
   const gone = await call('DELETE', `/groups/programme/${sit.id}?keep=1`);

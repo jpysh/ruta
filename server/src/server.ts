@@ -1158,7 +1158,7 @@ app.post('/groups/move', async (req: Request, res: Response) => {
   // So does its programme, unless it has begun.
   for (const e of await prisma.programEvent.findMany({ where: { patients_scope: 'group', group_name: body.name, start_date: { gt: today } } })) if (shift(e.start_date!) > today) await prisma.programEvent.update({ where: { id: e.id }, data: { start_date: shift(e.start_date!), end_date: shift(e.end_date!) } });
   const batch = appts.length ? await applyPlan(appts, prisma) : null;
-  res.json({ moved, not_moved, batch_id: batch?.batch_id ?? null, taken: moved.length || holds.length ? await taken(prisma, body.name, today) : [] });
+  res.json({ moved, not_moved, batch_id: batch?.batch_id ?? null, taken: moved.length || holds.length ? (await taken(prisma, body.name, today)).map(({ without: _without, ...t }) => t) : [] });
 });
 
 /**
