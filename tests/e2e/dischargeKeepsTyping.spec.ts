@@ -68,6 +68,10 @@ test('the doctor meets the diagnosis first, and Print opens its page before the 
   await page.getByRole('button', { name: /^Asha/ }).click();
   await expect(page.getByLabel('Final diagnosis (optional)')).toBeInViewport();
   await expect(page.getByLabel('Address (optional)')).toHaveCount(0);
+  // What is still blank is said above Print, and stops nothing.
+  await expect(page.getByText('Still blank: condition, diagnosis, medicines to take home, follow-up, urgent care.')).toBeInViewport();
+  await page.getByLabel('Final diagnosis (optional)').fill('Kati shool');
+  await expect(page.getByText('Still blank: condition, medicines to take home, follow-up, urgent care.')).toBeInViewport();
   await page.getByRole('button', { name: 'Print summary' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { tab?: { location: { href: string } } }).tab?.location.href)).toMatch(/\/discharges\/s1\/pdf$/);
   expect(await page.evaluate(() => (window as unknown as { order: string[] }).order)).toEqual(['tab', 'save']);
