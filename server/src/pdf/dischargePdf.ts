@@ -72,12 +72,12 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
         const two = doc.fontSize(size).widthOfString(val || '') > room;
         return { k, val: val || '', size, two, h: two ? doc.heightOfString(val || '', { width: room, lineGap: -1 }) : 10 };
       });
-      const rowH = Math.max(17, ...cells.map((c) => c.h + 3));
+      const rowH = Math.max(15, ...cells.map((c) => c.h + 3));
       cells.forEach(({ k, val, size, two }, i) => {
         const x = M + i * cell;
         doc.rect(x, y, cell, rowH).lineWidth(0.5).strokeColor(LINE).stroke();
-        doc.font('Helvetica').fontSize(7).fillColor('#555').text(k, x + 3, y + 5, { width: 62, height: 10, ellipsis: true, lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(size).fillColor('#000').text(val, x + 66, two ? y + 1.5 : y + 4.5 + (8 - size) / 2, two ? { width: room, lineGap: -1 } : { width: room, height: 10, ellipsis: true, lineBreak: false });
+        doc.font('Helvetica').fontSize(7).fillColor('#555').text(k, x + 3, y + 4, { width: 62, height: 10, ellipsis: true, lineBreak: false });
+        doc.font('Helvetica-Bold').fontSize(size).fillColor('#000').text(val, x + 66, two ? y + 1.5 : y + 3.5 + (8 - size) / 2, two ? { width: room, lineGap: -1 } : { width: room, height: 10, ellipsis: true, lineBreak: false });
       });
       doc.x = M; doc.y = y + rowH;
     }
@@ -105,7 +105,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
       // Left empty on purpose: two ruled lines to write on by hand, never a silent gap.
       for (let i = 0; i < 2; i++) { const y = doc.y + 12; doc.moveTo(M, y).lineTo(M + W, y).lineWidth(0.4).strokeColor(LINE).stroke(); doc.y = y; }
     }
-    doc.moveDown(0.5);
+    doc.moveDown(0.35);
   };
   section(inWords('Condition at discharge'), d.condition, true);
   section('Final diagnosis', d.diagnosis, true);
@@ -137,7 +137,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   for (const r of runs) {
     const { text } = r;
     doc.font('Helvetica').fontSize(7.5);
-    const h = Math.max(11, doc.heightOfString(text, { width: cols[3] - 6 }) + 3);
+    const h = Math.max(10.5, doc.heightOfString(text, { width: cols[3] - 6 }) + 3);
     if (doc.y + h > BOTTOM) { doc.addPage(); head(); }
     const y = doc.y;
     doc.moveTo(M, y + h).lineTo(M + W, y + h).lineWidth(0.3).strokeColor(LINE).stroke();
