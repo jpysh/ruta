@@ -65,18 +65,19 @@ export function HolidaysSheet({ open, onOpenChange, closed, today, shown, onChan
   const holidays = (list || []).filter((h) => h.date >= today && !shut.has(h.date));
   const key = (h: Holiday) => h.date + h.name;
   const chosen = holidays.filter((h) => !off[key(h)]);
-  // What is booked on each holiday, asked once a day of the server, so unticking one recounts without asking again.
-  const [onDay, setOnDay] = useState<Record<string, number>>({});
+  // What is booked on each holiday, asked once a day of the server, so unticking one recounts without asking again; null when it could not be read.
+  const [onDay, setOnDay] = useState<Record<string, number | null>>({});
   const dates = [...new Set(holidays.map((h) => h.date))].join();
   useEffect(() => {
     if (!open || !dates) return;
     let stale = false;
     for (const d of dates.split(",")) fetchJsonWithTimeout<{ treatments: number }>(`${API_BASE}/timeoff/impact?type=center&from=${d}&to=${d}`, 6000, true)
-      .then((r) => { if (!stale && typeof r?.treatments === "number") setOnDay((x) => ({ ...x, [d]: r.treatments })); }).catch(() => {});
+      .then((r) => r.treatments, () => null).then((n) => { if (!stale) setOnDay((x) => ({ ...x, [d]: n })); });
     return () => { stale = true; };
   }, [open, dates]);
   const chosenDays = [...new Set(chosen.map((h) => h.date))];
   const counted = chosenDays.every((d) => d in onDay);
+  const uncounted = chosenDays.some((d) => onDay[d] === null);
   const treatments = chosenDays.reduce((n, d) => n + (onDay[d] ?? 0), 0);
 
   async function addHolidays() {
@@ -168,11 +169,11 @@ export function HolidaysSheet({ open, onOpenChange, closed, today, shown, onChan
 
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title="Centre closed days" note="Tap a day to open the centre after all."
-      foot={holidays.length ? <>
-        {chosen.length && !counted ? <p className={`mb-2 ${noteText}`}>Counting what is booked on those days…</p>
-          : treatments ? <div className="mb-2"><Consequence>{`${plural(treatments, "treatment")} ${treatments === 1 ? "is" : "are"} booked on ${chosenDays.length === 1 ? "that day" : "those days"}. ${treatments === 1 ? "It stays" : "They stay"} booked, and the day asks you to move ${treatments === 1 ? "it" : "them"}.`}</Consequence></div> : null}
-        <SheetFoot busy={busy} ok={!!chosen.length} save={addHolidays} label={`Close on ${chosen.length} public holiday${chosen.length === 1 ? "" : "s"}`} />
-      </> : undefined}>
+      foot={holidays.length ? <SheetFoot busy={busy} ok={!!chosen.length} save={addHolidays} label={`Close on ${chosen.length} public holiday${chosen.length === 1 ? "" : "s"}`} /> : undefined}>
+      {/* In the list, not the foot: at large text a foot this tall left no room to reach a day and untick it. */}
+      {uncounted ? <p className={`mb-2 px-1 ${noteText}`}>What is booked on those days could not be counted. You can still close them: anything booked stays booked.</p>
+        : chosen.length && !counted ? <p className={`mb-2 px-1 ${noteText}`}>Counting what is booked on those days…</p>
+        : treatments ? <div className="mb-2"><Consequence>{`${plural(treatments, "treatment")} ${treatments === 1 ? "is" : "are"} booked on ${chosenDays.length === 1 ? "that day" : "those days"}. ${treatments === 1 ? "It stays" : "They stay"} booked, and the day asks you to move ${treatments === 1 ? "it" : "them"}.`}</Consequence></div> : null}
       <ListGroup title="Closed" count={coming.length}>
         <LinkRow label="Close another day…" onClick={() => setAdding({ date: shown > today ? shown : today, endDate: shown > today ? shown : today, description: "" })} />
         {coming.length ? coming.map((c) => <Row key={c.id} title={c.endDate > c.date ? `${dayText(c.date)} to ${dayText(c.endDate)}` : dayText(c.date)} facts={[c.hours, c.description || "Closed"].filter(Boolean).join(" · ")} trailing="Open ›" onClick={() => void reopen(c)} />)

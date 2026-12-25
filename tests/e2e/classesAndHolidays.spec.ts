@@ -55,13 +55,20 @@ test('closing on public holidays says what is booked, names a day that failed, a
   const days = ['2030-04-02', '2030-04-03', '2030-04-04'];
   const ours = async () => (await call.get('/timeoff')).filter((t: { entity_type: string; start_date: string | null }) => t.entity_type === 'center' && days.includes(String(t.start_date).slice(0, 10)));
   await page.route('**/api/holidays/india', (r) => r.fulfill({ json: [{ date: days[0], name: 'First Feast' }, { date: days[1], name: 'Second Feast' }] }));
-  await page.route('**/api/timeoff/impact?*', (r) => r.fulfill({ json: { treatments: r.request().url().includes(days[0]) ? 3 : 2 } }));
+  let refuse = true;
+  await page.route('**/api/timeoff/impact?*', (r) => r.fulfill(refuse ? { status: 500, json: {} } : { json: { treatments: r.request().url().includes(days[0]) ? 3 : 2 } }));
   await page.route('**/api/timeoff', (r) => (r.request().method() === 'POST' && r.request().postDataJSON().date === days[1] ? r.fulfill({ status: 500, json: { error: 'no' } }) : r.continue()));
   await call.post('/timeoff', { entity_type: 'center', entity_id: null, date: days[2], start_date: days[2], end_date: days[2], start_time: null, end_time: null, description: 'Own day' });
   try {
     await page.goto('/admin/timeoff');
     await page.getByRole('button', { name: /^Centre closed days/ }).click();
     const sheet = page.getByRole('dialog');
+    // A count that fails is said, never "Counting…" for ever, and the days can still be closed.
+    await expect(sheet.getByText(/could not be counted\. You can still close them/)).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Close on 2 public holidays' })).toBeEnabled();
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    refuse = false;
+    await page.getByRole('button', { name: /^Centre closed days/ }).click();
     await expect(sheet.getByText(/^5 treatments are booked on those days/)).toBeVisible();
     await sheet.getByRole('checkbox', { name: /Second Feast/ }).uncheck();
     await expect(sheet.getByText(/^3 treatments are booked on that day/)).toBeVisible();
