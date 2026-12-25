@@ -1,8 +1,11 @@
 // node scripts/uat-1428-read.mjs — made-up printed prescriptions in different layouts, photographed badly, and how many of their lines
 // the reader gets right, leaves blank or gets wrong (#1428). A wrong line is worse than a blank one. E2E_BASE_URL picks the stack.
+// Each turn of the picture the phone sent is timed: phone + server. UAT_SAVE=folder keeps those pictures, to time Tesseract on each alone; UAT_ONLY=grainy
+// reads only the papers with that in their name.
 import { chromium } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { fold, readPaper } from '../server/src/prescription.ts';
 const APP = process.env.E2E_BASE_URL || 'http://localhost:8080';
 const api = async (method, path, body, token) => { const r = await fetch(`${APP}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) }); return r.json(); };
 const { token } = await api('POST', '/auth/login', { email: 'admin@example.com', password: 'demo1234' });
@@ -26,20 +29,29 @@ const PAPERS = [
   ["someone else's, in capitals", 'Courier New', `${head().replace('Ida Berg', 'Omar Haddad')}<p>ABHYANGA : 7 DAYS</p><p>SHIRODHARA : 7 DAYS</p>${sign}`, { Abhyanga: 7, Shirodhara: 7 }, null, { noise: 1, shadow: 1 }],
   ['tilted, blurred and shadowed', 'Arial', `${head()}<p>1) Abhyangam x 10 days</p><p>2) Njavarakizhi x 7 days</p><p>3) Shirovasti x 3 days</p>${sign}`, { Abhyanga: 10, Njavarakizhi: 7, Shirovasti: 3 }, null, { turn: 3, blur: 1, shadow: 1 }],
   ['a handwriting font', 'Bradley Hand, Brush Script MT, cursive', `<p>Abhyanga 7 days</p><p>Shirodhara 5 days</p><p>Kati basti 3 days</p>`, { Abhyanga: 7, Shirodhara: 5, 'Kati Vasti': 3 }, null, { turn: 2 }, 0],
+  ['grainy and sideways', 'Arial', `${head()}<h3>Treatment</h3><p>Abhyanga - 9 days</p><p>Shirodhara - 6 days</p><p>Nasya alternate days</p>${sign}`, { Abhyanga: 9, Shirodhara: 6 }, null, { noise: 1, turn: 90 }, 1],
+  ['grainy small print', 'Georgia', `<div style="font-size:15px">${head()}<h3>Treatment</h3><p>1. Takradhara - 7 days</p><p>2. Kati Vasti - 4 days</p><p>3. Podikizhi - 11 days</p></div>${sign}`, { Takradhara: 7, 'Kati Vasti': 4, Podikizhi: 11 }, null, { noise: 1 }],
 ];
+/** Two lines that are the same but for a misread letter or two: they share most pairs of letters. */
+const alike = (a, b) => { const of = (s) => { const f = fold(s); return new Set([...f].slice(1).map((c, i) => f[i] + c)); }, x = of(a), y = of(b); return 2 * [...x].filter((q) => y.has(q)).length >= 0.6 * (x.size + y.size); };
+const SAVE = process.env.UAT_SAVE; if (SAVE) mkdirSync(SAVE, { recursive: true });
 const code = stripTypeScriptTypes(readFileSync('src/lib/readPhoto.ts', 'utf8')).replace(/^import .*$/m, `const API_BASE = '${APP}/api';`);
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
-const sum = { right: 0, blank: 0, wrong: 0 }; let traps = 0;
+const sum = { right: 0, blank: 0, wrong: 0, lost: 0 }; let traps = 0;
 try {
   const p = await b.newPage({ viewport: { width: 820, height: 1160 }, deviceScaleFactor: 2.5 });
   const web = await (await b.newContext({ bypassCSP: true })).newPage(); await web.goto(APP);
-  await web.evaluate((t) => { const real = window.fetch; window.fetch = (u, o = {}) => real(u, { ...o, headers: { ...o.headers, Authorization: `Bearer ${t}` } }); }, token);
-  for (const [name, font, html, want, diet, bad, blanks] of PAPERS) {
+  await web.evaluate((t) => { const real = window.fetch; window.sent = []; window.fetch = async (u, o = {}) => {
+    const at = performance.now(), res = await real(u, { ...o, headers: { ...o.headers, Authorization: `Bearer ${t}` } }); await res.clone().text();
+    window.sent.push({ from: at, to: performance.now(), status: res.status, body: o.body }); return res;
+  }; }, token);
+  for (const [name, font, html, want, diet, bad, blanks] of PAPERS.filter(([n]) => n.includes(process.env.UAT_ONLY ?? ''))) {
     await p.setContent(`<body style="margin:0;background:#6b5a48"><div style="background:#fbfaf4;margin:${bad.far ? '180px 160px' : '40px'};padding:40px;font:21px ${font};${bad.turn && Math.abs(bad.turn) < 10 ? `transform:rotate(${bad.turn}deg);` : ''}${bad.blur ? 'filter:blur(0.7px);' : ''}">${html}</div>${bad.shadow ? '<div style="position:fixed;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(0,0,0,.45) 60%)"></div>' : ''}`);
+    // Every line that asks for something, had it been read perfectly: each must be filled or shown.
+    const ideal = readPaper(await p.evaluate(() => document.body.innerText), therapies, diets);
     const clean = (await p.screenshot({ type: 'jpeg', quality: 80 })).toString('base64');
     // The app's own code (src/lib/readPhoto.ts) reads it, in a browser, as on the phone.
-    const t0 = Date.now();
-    const r = await web.evaluate(async ({ clean, noise, side, id, code }) => {
+    const r = await web.evaluate(async ({ clean, noise, side, id, code, save }) => {
       window.lib ??= await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
       let photo = new Blob([Uint8Array.from(atob(clean), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
       if (side) photo = await window.lib.turned(await createImageBitmap(photo), side, 4000);
@@ -49,15 +61,23 @@ try {
         let seed = 7; for (let i = 0; i < d.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const n = (seed / 2147483647 - 0.5) * 70; for (const j of [0, 1, 2]) d.data[i + j] += n; }
         g.putImageData(d, 0, 0); photo = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
       }
-      return (await window.lib.readPrescription(id, photo)) ?? { lines: [], unread: [], diet_template_id: null };
-    }, { clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, id: made.id, code });
+      window.sent.length = 0; const t0 = performance.now();
+      const read = (await window.lib.readPrescription(id, photo)) ?? { lines: [], unread: [], diet_template_id: null };
+      const b64 = async (blob) => { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+      const turns = []; let from = t0;
+      for (const x of window.sent) { turns.push({ phone: x.from - from, server: x.to - x.from, status: x.status, jpeg: save && await b64(x.body) }); from = x.to; }
+      return { ...read, ms: from - t0, turns };
+    }, { save: !!SAVE, clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, id: made.id, code });
     const got = Object.fromEntries(r.lines.map((l) => [therapies.find((t) => t.id === l.therapy_id).name, l.sessions]));
     const gotDiet = diets.find((d) => d.id === r.diet_template_id)?.name ?? null;
     const right = Object.entries(want).filter(([t, n]) => got[t] === n).length + (diet && gotDiet === diet ? 1 : 0);
     const wrong = Object.entries(got).filter(([t, n]) => want[t] !== n).length + (gotDiet && gotDiet !== diet ? 1 : 0);
     const all = Object.keys(want).length + (diet ? 1 : 0);
+    const shown = [...r.lines.map((l) => l.text), ...r.unread];
+    const lost = [...new Set([...ideal.lines.map((l) => l.text), ...ideal.unread])].filter((t) => !shown.some((s) => alike(s, t)) && !ideal.lines.filter((l) => l.text === t).some((l) => r.lines.some((x) => x.therapy_id === l.therapy_id)));
+    sum.lost += lost.length; if (SAVE) r.turns.forEach((t, i) => writeFileSync(`${SAVE}/${name.replace(/\W+/g, '-')}.${i}.jpg`, Buffer.from(t.jpeg, 'base64')));
     sum.right += right; sum.wrong += wrong; sum.blank += all - right; traps += blanks ?? 0;
-    console.log(`${name}: ${right} of ${all} right, ${all - right} blank, ${wrong} wrong · ${((Date.now() - t0) / 1000).toFixed(1)} s${r.not_theirs ? ` · names ${r.not_theirs}` : ''}${r.unread.length ? ` · left for a person: ${r.unread.join(' | ')}` : ''}${wrong || right < all ? ` · got ${JSON.stringify(got)}` : ''}`);
+    console.log(`${name}: ${right} of ${all} right, ${all - right} blank, ${wrong} wrong · ${(r.ms / 1000).toFixed(1)} s (${r.turns.map((t) => `${(t.phone / 1000).toFixed(1)}+${(t.server / 1000).toFixed(1)}${t.status === 200 ? '' : ` ${t.status}`}`).join(', ')})${lost.length ? ` · LOST: ${lost.join(' | ')}` : ''}${r.not_theirs ? ` · names ${r.not_theirs}` : ''}${r.unread.length ? ` · left for a person: ${r.unread.join(' | ')}` : ''}${wrong || right < all ? ` · got ${JSON.stringify(got)}` : ''}`);
   }
   console.log('TOTAL', JSON.stringify(sum), '| lines that must stay blank:', traps);
 } finally { await b.close(); await api('POST', `/patients/${made.id}/remove`, {}, token); }
