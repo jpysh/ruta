@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
-import { BottomSheet, Consequence, DateRow, datePair, Empty, LinkRow, ListGroup, pair, plural, Row, Seg, SheetFoot, Text, Tick, TimeList, TwoFoot, dayText } from "@/components/kit";
+import { BottomSheet, Consequence, DateRow, datePair, Empty, LinkRow, ListGroup, pair, plural, Row, Seg, SheetFoot, Text, Tick, TimeList, TwoFoot, dayText, noteText, toastUndo } from "@/components/kit";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 
 type Holiday = { date: string; name: string };
@@ -65,15 +65,42 @@ export function HolidaysSheet({ open, onOpenChange, closed, today, shown, onChan
   const holidays = (list || []).filter((h) => h.date >= today && !shut.has(h.date));
   const key = (h: Holiday) => h.date + h.name;
   const chosen = holidays.filter((h) => !off[key(h)]);
+  // What is booked on each holiday, asked once a day of the server, so unticking one recounts without asking again; null when it could not be read.
+  const [onDay, setOnDay] = useState<Record<string, number | null>>({});
+  const dates = [...new Set(holidays.map((h) => h.date))].join();
+  useEffect(() => {
+    if (!open || !dates) return;
+    let stale = false;
+    for (const d of dates.split(",")) fetchJsonWithTimeout<{ treatments: number }>(`${API_BASE}/timeoff/impact?type=center&from=${d}&to=${d}`, 6000, true)
+      .then((r) => r.treatments, () => null).then((n) => { if (!stale) setOnDay((x) => ({ ...x, [d]: n })); });
+    return () => { stale = true; };
+  }, [open, dates]);
+  const chosenDays = [...new Set(chosen.map((h) => h.date))];
+  const counted = chosenDays.every((d) => d in onDay);
+  const uncounted = chosenDays.some((d) => onDay[d] === null);
+  const treatments = chosenDays.reduce((n, d) => n + (onDay[d] ?? 0), 0);
 
   async function addHolidays() {
     setBusy(true);
-    let saved = 0;
-    for (const h of chosen) if ((await post(h.date, h.date, h.name))?.ok) saved++;
+    const saved: { id: string; h: Holiday }[] = [], missed: Holiday[] = [];
+    for (const h of chosen) {
+      const r = await post(h.date, h.date, h.name);
+      const id = r?.ok ? (await r.json().catch(() => null))?.id : null;
+      if (id) saved.push({ id, h }); else missed.push(h);
+    }
     setBusy(false);
-    if (saved < chosen.length) toast.error(`${chosen.length - saved} could not be saved.`);
-    else toast.success(`Centre closed on ${saved} day${saved === 1 ? "" : "s"}`);
     onChanged();
+    const names = (list: Holiday[]) => list.map((h) => `${h.name}, ${dayText(h.date)}`).join("; ");
+    const not = missed.length ? `Not closed: ${names(missed)}. Try again.` : "";
+    if (!saved.length) { toast.error(not); return; }
+    // Undo opens only the days this tap closed, by their own entries.
+    toastUndo([`Centre closed on ${plural(new Set(saved.map((s) => s.h.date)).size, "day")}.`, not].filter(Boolean).join(" "), async () => {
+      const still: Holiday[] = [];
+      for (const s of saved) if (!(await fetch(`${API_BASE}/timeoff/${s.id}`, { method: "DELETE" }).catch(() => null))?.ok) still.push(s.h);
+      onChanged();
+      if (still.length) toast.error(`Still closed: ${names(still)}. Tap it in the list to open.`);
+      else toast.success("Open again on those days");
+    });
   }
 
   async function addOwn(move: boolean) {
@@ -143,6 +170,10 @@ export function HolidaysSheet({ open, onOpenChange, closed, today, shown, onChan
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title="Centre closed days" note="Tap a day to open the centre after all."
       foot={holidays.length ? <SheetFoot busy={busy} ok={!!chosen.length} save={addHolidays} label={`Close on ${chosen.length} public holiday${chosen.length === 1 ? "" : "s"}`} /> : undefined}>
+      {/* In the list, not the foot: at large text a foot this tall left no room to reach a day and untick it. */}
+      {uncounted ? <p className={`mb-2 px-1 ${noteText}`}>What is booked on those days could not be counted. You can still close them: anything booked stays booked.</p>
+        : chosen.length && !counted ? <p className={`mb-2 px-1 ${noteText}`}>Counting what is booked on those days…</p>
+        : treatments ? <div className="mb-2"><Consequence>{`${plural(treatments, "treatment")} ${treatments === 1 ? "is" : "are"} booked on ${chosenDays.length === 1 ? "that day" : "those days"}. ${treatments === 1 ? "It stays" : "They stay"} booked, and the day asks you to move ${treatments === 1 ? "it" : "them"}.`}</Consequence></div> : null}
       <ListGroup title="Closed" count={coming.length}>
         <LinkRow label="Close another day…" onClick={() => setAdding({ date: shown > today ? shown : today, endDate: shown > today ? shown : today, description: "" })} />
         {coming.length ? coming.map((c) => <Row key={c.id} title={c.endDate > c.date ? `${dayText(c.date)} to ${dayText(c.endDate)}` : dayText(c.date)} facts={[c.hours, c.description || "Closed"].filter(Boolean).join(" · ")} trailing="Open ›" onClick={() => void reopen(c)} />)

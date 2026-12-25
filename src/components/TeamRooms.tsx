@@ -215,15 +215,15 @@ const nextDay = (ymd: string) => new Date(Date.parse(ymd) + 86400000).toISOStrin
 export type MarkOut = { type: "Staff" | "Room" | "Therapy" | "GuestRoom" | "Patient"; entity: string; mode?: "now" | "part" | "days"; date?: string; startTime?: string; endTime?: string; description?: string };
 type RoomOff = { id: string; date?: string | null; start_date?: string | null; end_date?: string | null; start_time: string | null; end_time: string | null; description?: string | null };
 type Day = { state: "in" | "part" | "away" | "off"; start?: string; end?: string; why?: string; booked: number; capacity: number };
-type Week = { start: string; days: string[]; rows: { id: string; name: string; role: string; days: Day[] }[]; gaps: { start: string; end: string; in: number }[][]; rooms: { id: string; days: { booked: number; capacity: number }[] }[] };
+export type Week = { start: string; days: string[]; rows: { id: string; name: string; role: string; days: Day[] }[]; gaps: { start: string; end: string; in: number }[][]; rooms: { id: string; days: { booked: number; capacity: number }[] }[] };
 /** "Free all day" and "Busy 7h of 11h" read at a glance (#806, #1078). */
 const booked = (b: number, cap: number) => (b ? `Busy ${hrs(b)} of ${hrs(cap)}` : "Free all day");
 const hrs = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 /** Over 90% leaves no room for a swap, under 25% is someone free to take one (#351); words, not a flag, as neither needs doing now. */
 // "1h 20m of 6h booked" already says how light a day is; only a nearly full one is worth a word (#463, #635).
 const load = (d: Day) => d.capacity && d.booked / d.capacity > 0.9 ? " · nearly full" : "";
-/** "07:00–15:00 · 5h of 8h booked"; away with the reason; a day off says so. */
-const dayLine = (d?: Day) => !d ? undefined
+/** "07:00–15:00 · 5h of 8h booked"; away with the reason; a day off says so. Search says it too. */
+export const dayLine = (d?: Day) => !d ? undefined
   : d.state === "off" ? "Day off"
   : d.state === "away" ? (d.why ? `On leave · ${d.why}` : "On leave")
   : `${d.start}–${d.end}${d.capacity ? ` · ${booked(d.booked, d.capacity)}${load(d)}` : ""}${d.state === "part" ? ` · ${(d.why || "part of the day").toLowerCase()}` : ""}`;

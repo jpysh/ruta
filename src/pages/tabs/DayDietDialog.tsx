@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BottomSheet, Btn, DateRow, SheetFoot, Text, dayText } from "@/components/kit";
+import { Area, BottomSheet, Btn, DateRow, SheetFoot, dayText } from "@/components/kit";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 
@@ -93,7 +93,8 @@ export default function DayDietDialog({ patient, day, onClose, onChangePlan }: {
       {/* Away is said, never a dropped meal: the kitchen keeps it aside (#695). */}
       {away ? <p className="mt-2 text-sm font-semibold">{away}</p> : null}
       {meals.map((meal) => (
-        <Text key={meal} label={mealTitle[meal]} value={texts[meal]} maxLength={500} placeholder={plan[mealTitle[meal]] || "Nothing on the plan"}
+        // As tall as what it holds, so a long meal, typed or from the plan, is read whole; `rows` is for a browser that cannot size a box by its words.
+        <Area key={meal} label={mealTitle[meal]} rows={Math.ceil((texts[meal] || plan[mealTitle[meal]] || "").length / 32) || 1} className="min-h-12 [field-sizing:content]" value={texts[meal]} maxLength={500} placeholder={plan[mealTitle[meal]] || "Nothing on the plan"}
           onChange={(e) => setTexts((t) => ({ ...t, [meal]: e.target.value }))} />
       ))}
       {/* The plan itself is one step further in (#178): the day is the daily job. */}
