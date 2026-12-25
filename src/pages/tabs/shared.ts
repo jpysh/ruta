@@ -41,6 +41,9 @@ export const fetchJsonWithTimeout = async <T = unknown>(url: string, ms = 6000, 
     const timer = setTimeout(() => controller.abort(), ms);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+      // A refusal's body ({ error }) is not the list asked for: strict callers say the read failed. The others keep
+      // getting the body, as some read it ("no stay" on the diet sheet is a 404).
+      if (strict && !res.ok) throw new Error(String(res.status));
       return await res.json();
     } finally {
       clearTimeout(timer);
@@ -54,7 +57,7 @@ export const fetchJsonWithTimeout = async <T = unknown>(url: string, ms = 6000, 
     try {
       return await attempt();
     } catch (e) {
-      // strict: a screen that already has data keeps it rather than being handed an empty list (#931).
+      // strict: a screen keeps what it has, or says the read failed, rather than being handed an empty list (#931).
       if (strict) throw e;
       return [] as T;
     }
