@@ -110,3 +110,13 @@ test('a list where only some lines have dates gives the rest the usual stay', as
   await expect(page.getByText(/^Woman · \d+ \w+ \d{4} – \d+ \w+ \d{4}$/)).toHaveCount(2);
   await expect(page.getByText('Dates could not be read')).toHaveCount(1);
 });
+
+test('a person with no therapy ticked is said to give every one, or none if they do the morning check', async ({ page }) => {
+  await page.route(/\/api\/settings$/, async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), morning_check: true } }));
+  await page.goto('/admin/team');
+  await page.getByRole('button', { name: /^Add a therapist/ }).click();
+  const gives = page.getByRole('dialog').getByRole('group', { name: 'Therapies they give (optional)' });
+  await expect(gives).toContainText('None ticked: gives every therapy.');
+  await page.getByRole('switch', { name: /^Does the morning check/ }).click();
+  await expect(gives).toContainText('None ticked: gives no treatments. Tick what they give.');
+});
