@@ -178,7 +178,7 @@ try {
   const row = round.find((r: { patient_id: string }) => r.patient_id === guest.id);
   assert.ok(row, 'a patient with no review in the last week is on the round');
   // What the doctor decides the week from (#530): the last readings, the week's treatments by therapy, the diet.
-  assert.deepEqual(row.facts, { readings: [], treatments: '', diet: null, meals: [] }, 'nothing yet: the fields are there and empty');
+  assert.deepEqual(row.facts, { about: [], readings: [], treatments: '', diet: null, meals: [] }, 'nothing yet: the fields are there and empty');
   const weekAgo = await prisma.appointment.create({ data: { patient_id: guest.id, therapy_id: therapy.id, staff_id: therapist.id, scheduled_date: iso(-2), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual', record: { vitals: { bp: '124/82' } } } });
   extra.push(weekAgo.id);
   const again = (await (await call(`/public/link/${d}/round`)).json()).find((r: { patient_id: string }) => r.patient_id === guest.id);
