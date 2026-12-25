@@ -252,7 +252,7 @@ export default function MakeItMine() {
         <div className="mt-5 grid gap-1">
           {n ? <Btn kind="primary" disabled={busy} onClick={() => void print(first)}>{soon ? "Print tomorrow's sheets" : `Print the sheets for ${dayText(first)}`}</Btn> : null}
           {/* A full load: the app still holds the example. */}
-          <Btn kind={n ? "quiet" : "primary"} disabled={busy} onClick={() => window.location.replace(`/admin/schedule?date=${first}`)}>{soon ? "Open tomorrow" : `Open ${dayText(first)}`}</Btn>
+          <Btn kind={n ? "quiet" : "primary"} disabled={busy} onClick={() => window.location.replace(`/admin/schedule?date=${encodeURIComponent(first)}`)}>{soon ? "Open tomorrow" : `Open ${dayText(first)}`}</Btn>
         </div>
       </FullPage>
     );
