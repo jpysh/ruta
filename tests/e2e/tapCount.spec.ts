@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { centreTime } from './centre';
+import { TZ, centreTime } from './centre';
 
 /**
  * The admin's daily jobs from #143, walked on a phone the way the app makes
@@ -161,7 +161,7 @@ async function job(page: Page, rows: Row[], name: string, walk: Walk) {
 test('tap count for the daily jobs, against the phone design', async ({ page, request }) => {
   test.setTimeout(300000);
   const call = await api(request);
-  const tz = ((await call.get('/settings')).timezone as string) || 'Asia/Kolkata';
+  const tz = TZ;
   const ymd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const today = ymd(new Date());
   // Jobs that depend on the hour (what is still missable, "from now") run on

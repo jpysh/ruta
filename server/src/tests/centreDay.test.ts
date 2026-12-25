@@ -16,4 +16,9 @@ const found = files(root).flatMap((p) => readFileSync(p, 'utf8').split('\n')
   .map((line, i) => (machineDay.test(line) ? `${p.slice(root.length + 1)}:${i + 1}` : null))
   .filter((x): x is string => x !== null));
 assert.deepEqual(found, [], `the machine's date read as the centre's day; use centreClock(settings.timezone):\n${found.join('\n')}`);
+// The other way round: a stored day is midnight UTC, so read through the centre's zone it is the day before
+// anywhere west of Greenwich. The seed put today's leave on yesterday there.
+const seeded = readFileSync(join(root, 'seed.ts'), 'utf8').split('\n')
+  .flatMap((line, i) => (/centreYmd\((?!new Date\()/.test(line) ? [`seed.ts:${i + 1}`] : []));
+assert.deepEqual(seeded, [], `centreYmd is for a moment, new Date(...); a stored day takes dayKey:\n${seeded.join('\n')}`);
 console.log(`ok   nothing reads the machine's date as today (${files(root).length} files)`);
