@@ -75,12 +75,33 @@ try {
   // Corrected: the later one stands and what the first said is taken back.
   assert.equal((await put(nurse.link_token, asha.id, { bp: '115/75', pulse: '63', weight: '61.5', feeling: 'well' })).status, 200);
   assert.deepEqual([await count(), (await alerts()).length], [1, 0]);
-  // Unwell is told with normal readings, and named on the row; the doctor's own check tells nobody.
+  // Unwell is told with normal readings, and named on the row.
   await put(nurse.link_token, asha.id, { bp: '115/75', feeling: 'unwell' });
   assert.deepEqual((await alerts()).map((a) => a.kind), ['unwell']);
   assert.deepEqual((await ours(nurse.link_token, [asha.id]))[0].told, { seen: false });
-  await put(doctor.link_token, bina.id, { pulse: '43', feeling: 'unwell', sure: true });
-  assert.equal(await prisma.linkIssue.count({ where: { patient_id: bina.id } }), 0);
+  // A doctor's unusual reading tells nobody: they have seen it. Their "unwell" tells the admin, once, however it is said.
+  const told = () => prisma.linkIssue.findMany({ where: { patient_id: bina.id } });
+  const tell = (token: string | null, body: object) => fetch(`${API}/public/link/${token}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  await put(doctor.link_token, bina.id, { pulse: '43', feeling: 'well', sure: true });
+  assert.equal((await told()).length, 0);
+  await put(doctor.link_token, bina.id, { feeling: 'unwell', note: 'Dizzy' });
+  assert.deepEqual((await told()).map((i) => [i.kind, i.note, i.staff_id]), [['unwell', 'Dizzy', doctor.id]]);
+  // Bina leaves today, so they are on the round only while someone else says they are unwell; Asha is in house.
+  await tell(doctor.link_token, { kind: 'unwell', patient_id: asha.id, note: 'Keep in bed' });
+  assert.deepEqual((await alerts()).map((a) => [a.kind, a.note, a.treatment]), [['unwell', 'Keep in bed', null]], 'the doctor\'s words replace the nurse\'s: one card');
+  await put(nurse.link_token, asha.id, { bp: '115/75', feeling: 'unwell', note: 'Still dizzy' });
+  const both = await alerts();
+  assert.ok(both.length === 1 && /^Still dizzy · Also said by .*: Keep in bed$/.test(both[0].note), `one card a guest, nobody's words lost: ${JSON.stringify(both)}`);
+  await put(nurse.link_token, asha.id, { bp: '115/75', feeling: 'well' });
+  assert.deepEqual((await alerts()).map((a) => a.note), ['Keep in bed'], 'a nurse never takes back what a doctor said');
+  await put(doctor.link_token, asha.id, { feeling: 'well' });
+  assert.equal((await alerts()).length, 0, 'the doctor does');
+  assert.equal((await tell(nurse.link_token, { kind: 'unwell', patient_id: asha.id })).status, 400, 'only a doctor names a guest');
+  assert.equal((await tell(doctor.link_token, { kind: 'unwell', patient_id: people[3].id })).status, 404, 'and only one on the round');
+  // Before the week is planned: why they came and what they must not eat, and nothing where nothing is written.
+  await prisma.patient.update({ where: { id: asha.id }, data: { food_limits: 'No dairy' } });
+  const facts = (await (await get(doctor.link_token, '/round')).json()) as { patient_id: string; facts: { about: string[] } }[];
+  assert.deepEqual([asha, people[2]].map((p) => facts.find((r) => r.patient_id === p.id)!.facts.about), [['Food limits: No dairy'], []]);
   // A check decides nothing: the diet is as it was.
   assert.equal(await prisma.dietPlanSegment.count({ where: { patient_id: asha.id, start_date: at(-2), end_date: at(5), template_id: fast.id } }), 1);
   console.log('PASS morningCheck');
