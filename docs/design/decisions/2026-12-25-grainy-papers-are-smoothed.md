@@ -11,7 +11,18 @@ before the picture is sent. Any other picture is sent as it was.
 That was taken for a line to show a person, so the phone stopped turning and the real lines were never seen. It now goes on
 through all six turns until one fills a line. A page where nothing can be filled takes up to three turns longer.
 
-**Measured** with `scripts/uat-1428-read.mjs` on the maintainer's Mac: TO FILL AFTER THE LAST RUN
+**Measured** with `scripts/uat-1428-read.mjs` on the maintainer's Mac, phone and server together. No line was wrong, before or after.
+
+| | Before | After |
+|---|---|---|
+| The slow paper | 23.4 s | 6.6 s |
+| The slow paper, three other patterns of grain | 28 to 33 s | 2 to 5 s |
+| 15 papers: lines right, of 43 | 37 | 38 |
+| Four grainy papers, three other patterns: right, of 30 | 21 | 26 |
+| The same: printed lines never shown | 3 | 0 |
+
+Other papers take as long as before. A grainy one on its side still takes 9 to 11 seconds, because it needs five turns. One
+line of the grainy small print, filled before with one of the patterns, is now left for a person.
 
 **Not chosen.**
 - Skipping the second reading when the first finds nothing. The slow paper's first reading always finds something, and on one
