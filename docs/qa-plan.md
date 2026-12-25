@@ -22,6 +22,7 @@ While no centre has real users of its own, a release goes out when there is some
    `scripts/check-version.mjs` fails CI on main once a tag is newer than the files (#1352).
 2. On that commit: `scripts/migration-test.sh` on a copy of a real backup, the full browser set, and a walk at phone
    size as an admin (`hosting/tuesday-walk.md`, steps 1 to 5). Anything red stops it.
+   The full browser set and the server tests after closing time also run on each merge (`release.yml`), so look there first.
 3. `touch ~/ruta-data/update-now`. The host tests the version once more, backs up each centre, updates it and checks
    `/api/health`. If one fails, every centre goes back to the old app version, never the database.
 4. Check every centre, then publish the version they run as a GitHub release: self-hosted installs update to the newest
