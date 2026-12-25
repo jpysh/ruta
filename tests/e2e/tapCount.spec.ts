@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { centreTime } from './centre';
 
 /**
  * The admin's daily jobs from #143, walked on a phone the way the app makes
@@ -293,7 +294,7 @@ test('tap count for the daily jobs, against the phone design', async ({ page, re
     // Not a no-show: its card has no "Something wrong?" (#211).
     const upcoming = () => activePanel(page).getByRole('button', { name: /^\d\d:\d\d/ }).filter({ hasNotText: "didn't come" }).first();
     // Only a day that has come can be missed (#1414), so this one job runs on that day's own morning.
-    await page.clock.setFixedTime(new Date(`${day}T08:00:00+05:30`));
+    await page.clock.setFixedTime(centreTime(day, '08:00'));
     await page.reload();
     await job(page, rows, "Patient didn't come", async (tap) => {
       await showDay(page, day);

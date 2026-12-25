@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { TZ, centreDay, centreTime } from './centre';
 
 /** Sheets and new days leave from the phone (#1427): the app opens the share sheet or WhatsApp, and sends nothing itself. */
-test.use({ viewport: { width: 375, height: 812 }, timezoneId: 'Asia/Kolkata' });
+test.use({ viewport: { width: 375, height: 812 }, timezoneId: TZ });
 
 async function signedIn(page: Page, request: import('@playwright/test').APIRequestContext) {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
@@ -46,8 +47,8 @@ const markOut = async (page: Page) => {
     ? r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'e2e', replan: [{ batch_id: '00000000-0000-4000-8000-000000000001', moved: [{}] }] }) }) : r.continue()));
   await page.route('**/api/replan/tell', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(NEWS) }));
   // Morning at the centre: "On leave" is offered only while treatments are still ahead, so an evening run found no button.
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  await page.clock.setFixedTime(new Date(`${today}T08:00:00+05:30`));
+  const today = centreDay();
+  await page.clock.setFixedTime(centreTime(today, '08:00'));
   await page.goto('/admin/schedule');
   await page.getByRole('button', { name: /^Show the day by/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Therapist', exact: true }).click();

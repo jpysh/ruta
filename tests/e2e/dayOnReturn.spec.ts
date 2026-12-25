@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -17,7 +18,7 @@ test('coming back to the app re-reads the day', async ({ page, request }) => {
   const first = page.getByRole('button', { name: /^\d\d:\d\d/ }).first();
   await expect(first).toBeVisible();
   const label = (await first.innerText()).replace(/\s+/g, ' ');
-  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const day = centreDay();
   const rows = (await (await request.get(`/api/appointments?date=${day}`, { headers: { Authorization: `Bearer ${token}` } })).json()) as { id: string; start_time: string }[];
   gone = rows.find((x) => label.startsWith(x.start_time))!.id;
   const before = await page.getByRole('button', { name: /^\d\d:\d\d/ }).count();

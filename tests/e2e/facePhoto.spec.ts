@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -6,7 +7,7 @@ test.use({ viewport: { width: 375, height: 812 } });
 test("a patient's face is chosen, shown on the card, removed and put back", async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   const headers = { Authorization: `Bearer ${token}` };
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = centreDay();
   const made = await (await request.post('/api/patients', { headers, data: { name: 'E2E Face Lopez', gender: 'female', stay: { start_date: today, end_date: today } } })).json();
   try {
     await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -13,7 +14,7 @@ test('a refused Undo on the treatment card says why', async ({ page, request }) 
     : r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Undo refused here' }) }));
   await page.goto('/admin/schedule');
   // Tomorrow, so every treatment is still to come and its card offers "Something wrong".
-  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const tomorrow = centreDay(1);
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Change day/ }).click();
   await page.getByRole('dialog').locator('input[type=date]').fill(tomorrow);

@@ -255,6 +255,14 @@ try {
       const said = (await (await call(`/public/link/${t2}`)).json()).said as { kind: string; seen: boolean }[];
       assert.ok(said.some((s) => s.kind === 'unwell' && s.seen) && said.some((s) => s.kind === 'sos' && !s.seen), 'and the therapist\'s page says which was seen');
       assert.ok((await above()).pop()?.unwell, 'the doctor still has to look');
+      // After closing the link opens on tomorrow, but not for a doctor with someone unwell still to see.
+      const shuts = (await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).closing_time;
+      await prisma.settings.update({ where: { id: 'singleton' }, data: { closing_time: '00:00' } });
+      try {
+        const opensOn = async (link: string) => ((await (await call(`/public/link/${link}`)).json()) as { date: string }).date;
+        assert.equal(await opensOn(d), today, 'the round is where the doctor is needed');
+        assert.notEqual(await opensOn(t2), today, 'a therapist\'s day is over');
+      } finally { await prisma.settings.update({ where: { id: 'singleton' }, data: { closing_time: shuts } }); }
       assert.equal((await see(d, calm, { seen: true })).status, 200);
       assert.equal((await sickRow()).find((r) => r.patient_id === calm)?.unwell, null, 'then it is an ordinary row again');
       // An unusual reading a therapist confirms is told the same way, and does not hide an unwell report; corrected, it goes.

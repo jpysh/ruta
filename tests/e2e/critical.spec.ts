@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { TZ, centreDay } from './centre';
 
 /**
  * The paths a centre cannot work without: signing in, reaching every tab, and
@@ -110,7 +111,7 @@ test('@smoke day sheet PDF prints for today', async ({ page, request }) => {
   await passSetupIfShown(page);
   const token = await page.evaluate(() => localStorage.getItem('authToken'));
   // The centre's today, not UTC's: after 18:30 UTC that is still yesterday in India, an unseeded day (#208).
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = centreDay();
   const res = await request.get(`/api/daily-schedule-pdf?date=${today}`, { headers: { Authorization: `Bearer ${token}` } });
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toContain('application/pdf');
@@ -320,7 +321,8 @@ test('a room out for some hours reads as those hours on Rooms (#189)', async ({ 
   // "27 Sept 2026, 05:30 am": UTC midnight on an Indian clock, with the hours lost.
   const line = activePanel(page).getByRole('button').filter({ hasText: /Out of use/ }).first();
   await expect(line).toContainText(/Out of use (from )?14:00/, { timeout: 15000 });
-  await expect(line).not.toContainText('05:30');
+  // No other time on the row, whatever zone the centre is in.
+  expect((await line.innerText()).match(/\d\d:\d\d/g)!.filter((t) => t !== '14:00' && t !== '20:00')).toEqual([]);
   // Its sheet reads the same hours, not the phone's clock (#214).
   await line.click();
   await expect(page.getByRole('dialog').getByRole('button', { name: /^Available again/ })).toContainText(/14:00/);
@@ -405,7 +407,7 @@ test("a resident's details show the stay under way, not the first one on file (#
   // Someone arriving today: their stay starts today, and they have older and later stays in the seed.
   await activePanel(page).getByRole('button', { name: /day 1 of/i }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click();
-  const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: TZ });
   const details = page.getByRole('dialog').last();
   await expect(details.getByRole('button', { name: new RegExp(`${today} to`) })).toBeVisible();
   // The old per-resident meal list is gone; the card's plan is the one place meals are read.
@@ -544,7 +546,7 @@ test('a therapist\'s private link opens their own day with no sign-in, and a tic
   const { token } = await (await request.post('/api/auth/login', { data: ADMIN })).json();
   const headers = { Authorization: `Bearer ${token}` };
   const staff = await (await request.get('/api/staff', { headers })).json();
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = centreDay();
   // Someone with a treatment today, so the page has a checklist to tick.
   let link = '';
   for (const s of staff.filter((x: { role: string }) => x.role !== 'doctor')) {
@@ -627,14 +629,14 @@ test("a treatment's History reads on the centre's clock, not the phone's (#304)"
   try {
     const { token } = await (await request.post('/api/auth/login', { data: ADMIN })).json();
     const headers = { Authorization: `Bearer ${token}` };
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = centreDay();
     const all = (await (await request.get(`/api/appointments?date=${today}`, { headers })).json()) as { id: string; patient_id: string; notes: string | null }[];
     // A patient with one treatment today, so tapping their name opens this one and not an older card.
     const a = all.find((x) => all.filter((y) => y.patient_id === x.patient_id).length === 1)!;
     const patient = ((await (await request.get('/api/patients', { headers })).json()) as { id: string; name: string }[]).find((p) => p.id === a.patient_id)!;
     // Any change leaves a History line stamped now.
     await request.put(`/api/appointments/${a.id}`, { headers, data: { notes: `tz check ${Date.now()}` } });
-    const centreNow = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    const centreNow = () => new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     await signIn(page);
     await passSetupIfShown(page);
     await page.getByText(patient.name, { exact: true }).first().click();
