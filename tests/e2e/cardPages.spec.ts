@@ -18,6 +18,9 @@ test('a waiting guest is not the one on leave, one fix is one button, and a card
   });
   // A room out of use moved a treatment: nobody is on leave, so no name is missing from the note.
   await page.route(/\/api\/replan\/summary/, (r) => r.fulfill({ json: [{ batch_id: 'b', staff_name: '', moved: [{ appointment_id: 'x', from: { staff_name: 'Asha Rao' }, to: { staff_name: 'Asha Rao' } }], proposed: [], unplaced: [] }] }));
+  // Morning at the centre: "Something wrong?" is offered only while treatments are still ahead, so an evening run found no button.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  await page.clock.setFixedTime(new Date(`${today}T08:00:00+05:30`));
   await page.goto('/admin/schedule');
   const row = page.getByRole('button', { name: /^\d\d:\d\d.*Ravi on leave/s });
   await expect(row).toBeVisible();

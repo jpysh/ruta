@@ -45,6 +45,9 @@ const markOut = async (page: Page) => {
   await page.route('**/api/timeoff', (r) => (r.request().method() === 'POST'
     ? r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'e2e', replan: [{ batch_id: '00000000-0000-4000-8000-000000000001', moved: [{}] }] }) }) : r.continue()));
   await page.route('**/api/replan/tell', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(NEWS) }));
+  // Morning at the centre: "On leave" is offered only while treatments are still ahead, so an evening run found no button.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  await page.clock.setFixedTime(new Date(`${today}T08:00:00+05:30`));
   await page.goto('/admin/schedule');
   await page.getByRole('button', { name: /^Show the day by/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Therapist', exact: true }).click();
