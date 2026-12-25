@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 import { confirmSheet } from "@/components/ConfirmSheet";
-import { BottomSheet, Empty, Foot, ListGroup, LinkRow, Loading, Row, SectionHead, Text, noteText, money, Btn, EXAMPLE_PRICE, ownNote } from "@/components/kit";
+import { BottomSheet, Empty, ErrorLine, Foot, ListGroup, LinkRow, Loading, Row, SectionHead, Text, noteText, money, Btn, EXAMPLE_PRICE, ownNote } from "@/components/kit";
 import { ManageGuestRooms } from "@/components/GuestRoomManage";
 
 type Item = { id: string; name: string; notes: string | null; is_active: boolean; patients: number } & Record<string, unknown>;
@@ -16,9 +16,10 @@ type Fields = { key: string; label: string; number?: boolean; optional?: boolean
 
 function CatalogueEditor({ path, noun, fields, facts, trailing, extra }: { path: string; noun: string; fields: Fields; facts: (i: Item) => string; trailing: (i: Item) => string; /** More of the item, below its fields, once it exists. */ extra?: (i: Item, changed: () => void) => ReactNode }) {
   const [items, setItems] = useState<Item[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [edit, setEdit] = useState<{ id: string | null; v: Record<string, string> } | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = () => fetchJsonWithTimeout<Item[]>(`${API_BASE}/${path}`).then((r) => setItems(Array.isArray(r) ? r : []));
+  const load = () => { setFailed(false); return fetchJsonWithTimeout<Item[]>(`${API_BASE}/${path}`, 6000, true).then(setItems).catch(() => setFailed(true)); };
   useEffect(() => { load(); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = (i?: Item) => setEdit({ id: i?.id ?? null, v: Object.fromEntries(fields.map((f) => [f.key, i ? String(i[f.key] ?? "") : ""])) });
   const ok = !!edit && fields.every((f) => f.optional || edit.v[f.key].trim() !== "");
@@ -46,7 +47,7 @@ function CatalogueEditor({ path, noun, fields, facts, trailing, extra }: { path:
   };
   return (
     <div>
-      {items === null ? <Loading rows={3} /> : items.length ? (
+      {failed ? <ErrorLine text={`The ${noun}s could not be read.`} retry={load} /> : items === null ? <Loading rows={3} /> : items.length ? (
         <>{items.some((i) => i.notes === EXAMPLE_PRICE) ? <p className={`mb-2 ${noteText}`}>{path === "accommodations" ? "Example names and prices: change them to yours." : "Example prices: change them to yours."}</p> : null}
         <ListGroup>{items.map((i) => <Row key={i.id} title={i.name} facts={[facts(i), ownNote(i.notes)].filter(Boolean).join(" · ")} trailing={i.is_active ? trailing(i) : "Retired"} onClick={() => open(i)} />)}</ListGroup></>
       ) : <Empty text={`No ${noun}s yet.`} />}

@@ -47,9 +47,10 @@ const page = (body) => `<!doctype html><html lang="en"><meta charset="utf-8"><me
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>${body}</html>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // One screen, phone first (#1270): who it is for, two fields, the price, and a way to look first.
-const form = (msg = '', ref = '', mail = false) => page(`<header><b style="font-size:1.6rem;color:#3d6b50">Ruta</b><p style="margin:.2rem 0 0">Scheduling for residential wellness centres, including Ayurveda, spas and retreats.</p></header>
-${msg && `<p role="alert"><b>${esc(msg)}</b></p>`}<form method="post" action="/signup">${/^[a-z0-9-]{1,40}$/.test(ref || '') ? `<input type="hidden" name="ref" value="${esc(ref)}">` : ''}<label for="c">Centre name</label><input id="c" name="centre" required maxlength="80" autocomplete="organization">
-<label for="e">Your email</label><input id="e" name="email" type="email" required maxlength="120" autocomplete="email">
+// A refused sign-up keeps what was typed (`was`).
+const form = (msg = '', ref = '', mail = false, was = {}) => page(`<header><b style="font-size:1.6rem;color:#3d6b50">Ruta</b><p style="margin:.2rem 0 0">Scheduling for residential wellness centres, including Ayurveda, spas and retreats.</p></header>
+${msg && `<p role="alert"><b>${esc(msg)}</b></p>`}<form method="post" action="/signup">${/^[a-z0-9-]{1,40}$/.test(ref || '') ? `<input type="hidden" name="ref" value="${esc(ref)}">` : ''}<label for="c">Centre name</label><input id="c" name="centre" value="${esc(was.centre ?? '')}" required maxlength="80" autocomplete="organization">
+<label for="e">Your email</label><input id="e" name="email" type="email" value="${esc(was.email ?? '')}" required maxlength="120" autocomplete="email">
 ${env.TURNSTILE_SITEKEY ? `<div class="cf-turnstile" data-sitekey="${env.TURNSTILE_SITEKEY}" data-appearance="interaction-only" style="margin-top:1rem"></div>` : ''}<button>Create my centre</button></form>
 <p style="text-align:center;font-size:.9rem;margin:.6rem 0 0">30 days free · no card · ₹999 a month after</p>
 <a href="https://ruta-demo.${DOMAIN}" style="display:block;text-align:center;margin-top:1.2rem;padding:.8rem;border:1px solid #3d6b50;border-radius:.6rem;text-decoration:none;font-weight:600">Look first: open the demo</a>
@@ -98,15 +99,15 @@ export const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/signup') {
       const f = await body(req);
-      const centre = (f.get('centre') || '').trim().slice(0, 80), to = (f.get('email') || '').trim().toLowerCase();
-      if (!centre || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return send(res, 400, form('Please give a centre name and a working email.', '', st.email));
-      if (!(await human(f.get('cf-turnstile-response'), ip))) return send(res, 400, form('The robot check did not pass. Please try again.', '', st.email));
+      const centre = (f.get('centre') || '').trim().slice(0, 80), to = (f.get('email') || '').trim().toLowerCase(), was = { centre, email: to.slice(0, 120) };
+      if (!centre || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return send(res, 400, form('Please give a centre name and a working email.', f.get('ref'), st.email, was));
+      if (!(await human(f.get('cf-turnstile-response'), ip))) return send(res, 400, form('The robot check did not pass. Please try again.', f.get('ref'), st.email, was));
       const no = refuse(st.signups, st.centres, { ip, email: to }, Date.now());
       if (no === 'waitlist') {
         await ask({ do: 'waitlist', centre, email: to });
         return send(res, 200, page(`<h1>You're on the list</h1><p>All our trial places are full right now. ${st.email ? `We will email ${esc(to)} as soon as one opens.` : 'WhatsApp +420 777 558 262 and we will tell you as soon as one opens.'}</p>`));
       }
-      if (no) return send(res, 429, form(no, '', st.email));
+      if (no) return send(res, 429, form(no, f.get('ref'), st.email, was));
       const ref = /^[a-z0-9-]{1,40}$/.test(f.get('ref') || '') ? f.get('ref') : undefined;
       const s = { centre, email: to, ip, ref, at: Date.now(), key: randomBytes(18).toString('base64url') };
       pending.set(s.key, s); await ask({ do: 'signup', s });
