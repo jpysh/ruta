@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
-import { BottomSheet, Btn, ChangeLine, Chips, Empty, Foot, Group, ItemRow, ListGroup, LinkRow, Loading, Row, Seg, Text, dayText, noteText } from "@/components/kit";
+import { BottomSheet, Btn, ChangeLine, Chips, Empty, ErrorLine, Foot, Group, ItemRow, ListGroup, LinkRow, Loading, Row, Seg, Text, dayText, noteText } from "@/components/kit";
 import { inWords } from '@/lib/words';
 
 type Type = { id: string; name: string; is_active: boolean; price_per_day?: number };
@@ -17,7 +17,7 @@ const TAGS = ["ground floor", "quiet", "step-free", "near the treatment rooms"];
 type Ahead = { stay_id: string; patient_id: string; name: string; from: string; to: string; move_from: string; move_to: { id: string; name: string; type: string } | null };
 const BEDS: [number, string][] = [[1, "1"], [2, "2"], [3, "3"], [4, "4"]];
 const bedsText = (n: number) => `${n} bed${n === 1 ? "" : "s"}`;
-const typesNow = () => fetchJsonWithTimeout<Type[]>(`${API_BASE}/accommodations`).then((r) => (Array.isArray(r) ? r.filter((t) => t.is_active) : []));
+const typesNow = () => fetchJsonWithTimeout<Type[]>(`${API_BASE}/accommodations`, 6000, true).then((r) => r.filter((t) => t.is_active));
 
 async function send(method: string, path: string, body?: unknown) {
   const res = await fetch(`${API_BASE}/guest-rooms${path}`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -56,12 +56,13 @@ export function AddGuestRooms({ open, onOpenChange, typeId, onChanged, openTypes
   /** Settings → Packages and room prices, for a centre with no type yet. */
   openTypes: () => void;
 }) {
-  const [types, setTypes] = useState<Type[] | null>(null);
+  const [types, setTypes] = useState<Type[] | null | false>(null);
   const [type, setType] = useState("");
   const [names, setNames] = useState("");
   const [beds, setBeds] = useState(1);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setNames(""); setBeds(1); typesNow().then((t) => { setTypes(t); setType(t.find((x) => x.id === typeId)?.id ?? t[0]?.id ?? ""); }); } }, [open, typeId]);
+  const readTypes = () => { setTypes(null); typesNow().then((t) => { setTypes(t); setType(t.find((x) => x.id === typeId)?.id ?? t[0]?.id ?? ""); }).catch(() => setTypes(false)); };
+  useEffect(() => { if (open) { setNames(""); setBeds(1); readTypes(); } }, [open, typeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = async () => {
     setBusy(true);
     const out = await send("POST", "", { name: names.trim(), accommodation_id: type, beds });
@@ -71,11 +72,11 @@ export function AddGuestRooms({ open, onOpenChange, typeId, onChanged, openTypes
     onChanged();
     onOpenChange(false);
   };
-  const noTypes = types !== null && !types.length;
+  const noTypes = !!types && !types.length;
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title="Add guest rooms" note={inWords("The rooms patients sleep in. One name, or a range: T1–T6 adds six.")}
-      foot={noTypes ? undefined : <Foot label="Add the guest rooms" ok={!!names.trim() && !!type} busy={busy} save={add} />}>
-      {types === null ? <Loading rows={2} /> : noTypes ? (
+      foot={noTypes || types === false ? undefined : <Foot label="Add the guest rooms" ok={!!names.trim() && !!type} busy={busy} save={add} />}>
+      {types === false ? <ErrorLine text="The types of accommodation could not be read." retry={readTypes} /> : types === null ? <Loading rows={2} /> : noTypes ? (
         <Empty text="A guest room belongs to a type of accommodation, and there is none yet." action={<Btn kind="primary" inline onClick={() => { onOpenChange(false); openTypes(); }}>Add an accommodation type</Btn>} />
       ) : (
         <div className="grid gap-3">
@@ -100,13 +101,14 @@ export function ManageGuestRooms({ open, onOpenChange, typeId, onChanged, openTy
   out?: (roomId: string) => React.ReactNode;
 }) {
   const [rooms, setRooms] = useState<Room[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [types, setTypes] = useState<Type[]>([]);
   const [edit, setEdit] = useState<Room | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ahead, setAhead] = useState<Ahead[] | null>(null);
   useEffect(() => { setAhead(null); }, [edit?.id]);
-  const load = () => Promise.all([fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms`), typesNow()]).then(([r, t]) => { setRooms(Array.isArray(r) ? r.filter((x) => x.is_active) : []); setTypes(t); });
+  const load = () => { setFailed(false); return Promise.all([fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms`, 6000, true), typesNow()]).then(([r, t]) => { setRooms(r.filter((x) => x.is_active)); setTypes(t); }).catch(() => setFailed(true)); };
   useEffect(() => { if (open) load(); }, [open]);
   const changed = () => { load(); onChanged(); };
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? "";
@@ -132,7 +134,7 @@ export function ManageGuestRooms({ open, onOpenChange, typeId, onChanged, openTy
     <>
       <BottomSheet open={open} onOpenChange={onOpenChange} title="Guest rooms" note={typeId ? `In ${typeName(typeId)}. A tap changes one.` : inWords("The rooms patients sleep in, by type. A tap changes one.")}>
         <ListGroup><LinkRow label="Add guest rooms" value="T1–T6 adds six" onClick={() => setAdding(true)} /></ListGroup>
-        {rooms === null ? <Loading rows={4} /> : groups.length ? groups.map((g) => (
+        {failed ? <ErrorLine text="The guest rooms could not be read." retry={load} /> : rooms === null ? <Loading rows={4} /> : groups.length ? groups.map((g) => (
           <ListGroup key={g.id} title={typeName(g.id)} count={g.rooms.length}>
             {g.rooms.map((r) => <Row key={r.id} title={r.name} facts={[bedsText(r.beds), ...(r.tags ?? [])].join(" · ")} trailing="›" onClick={() => setEdit({ ...r })} />)}
           </ListGroup>

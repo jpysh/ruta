@@ -10,7 +10,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 import PageHead from "@/components/PageHead";
 import { WeekStrip } from "@/components/BottomBar";
-import { Btn, DateRow, datePair, Empty, LinkRow, ListGroup, Loading, Row, SectionHead, Seg, WeekBars, dayText, money, noteText, type WeekBar } from "@/components/kit";
+import { Btn, DateRow, datePair, Empty, ErrorLine, LinkRow, ListGroup, Loading, Row, SectionHead, Seg, WeekBars, dayText, money, noteText, type WeekBar } from "@/components/kit";
 import { AddGuestRooms, ManageGuestRooms } from "@/components/GuestRoomManage";
 import type { GuestRoomNight } from "@/components/CardSheets";
 import { inWords } from '@/lib/words';
@@ -27,7 +27,7 @@ const byType = (rooms: Room[]) => rooms.reduce<[string, Room[]][]>((out, r) => {
   if (last && last[0] === r.type) last[1].push(r); else out.push([r.type, [r]]);
   return out;
 }, []);
-const fetchRooms = (from: string, to: string) => fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms/free?from=${from}&to=${to}`).then((r) => (Array.isArray(r) ? r : []));
+const fetchRooms = (from: string, to: string) => fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms/free?from=${from}&to=${to}`, 6000, true);
 
 export function GuestRooms({ today, openPatient, newPatient, openSettings, adding, setAdding, out }: {
   /** YYYY-MM-DD on the centre's clock. */
@@ -50,15 +50,18 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [range, setRange] = useState<Room[] | null>(null);
+  // A read that fails is said, never shown as a centre with no rooms; a new read, or Try again, clears it.
+  const [failed, setFailed] = useState(false);
+  const read = <T,>(what: Promise<T>, set: (r: T) => void) => { setFailed(false); what.then(set).catch(() => setFailed(true)); };
   // The week at a glance (#1213): who sleeps where for seven nights from the chosen day.
   const [view, setView] = useState<"night" | "week" | "month">("night");
   const [week, setWeek] = useState<Room[] | null>(null);
-  useEffect(() => { if (view !== "week") return; setWeek(null); fetchRooms(day, addDays(day, 7)).then(setWeek); }, [view, day, version]);
+  useEffect(() => { if (view !== "week") return; setWeek(null); read(fetchRooms(day, addDays(day, 7)), setWeek); }, [view, day, version]);
   // A month of nights at a glance (#1257): rooms taken each night, from the server's count.
   const [month, setMonth] = useState<{ date: string; rooms: number; taken: number; free: number; out: number }[] | null>(null);
-  useEffect(() => { if (view !== "month") return; setMonth(null); fetchJsonWithTimeout<typeof month>(`${API_BASE}/guest-rooms/nights?from=${day}&days=31`).then((r) => setMonth(Array.isArray(r) ? r : [])).catch(() => setMonth([])); }, [view, day, version]);
-  useEffect(() => { setNight(null); fetchRooms(day, addDays(day, 1)).then(setNight); }, [day, version]);
-  useEffect(() => { setRange(null); if (from && to > from) fetchRooms(from, to).then(setRange); }, [from, to, version]);
+  useEffect(() => { if (view !== "month") return; setMonth(null); read(fetchJsonWithTimeout<typeof month>(`${API_BASE}/guest-rooms/nights?from=${day}&days=31`, 6000, true), setMonth); }, [view, day, version]);
+  useEffect(() => { setNight(null); read(fetchRooms(day, addDays(day, 1)), setNight); }, [day, version]);
+  useEffect(() => { setRange(null); if (from && to > from) read(fetchRooms(from, to), setRange); }, [from, to, version]);
 
   const free = night?.filter((r) => r.free).length ?? 0;
   const asking = !!from && to > from;
@@ -76,6 +79,13 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
     <ManageGuestRooms open={managing} onOpenChange={setManaging} out={out} onChanged={() => setVersion((v) => v + 1)} openTypes={openSettings} />
   </>;
 
+  if (failed) return (
+    <div>
+      <PageHead title="Guest rooms" />
+      <ErrorLine text="The guest rooms could not be read." retry={() => setVersion((v) => v + 1)} />
+      {sheets}
+    </div>
+  );
   if (night && !night.length) return (
     <div>
       <PageHead title="Guest rooms" />
