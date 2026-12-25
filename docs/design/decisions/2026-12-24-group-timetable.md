@@ -18,4 +18,4 @@ A group had a name on its stays, held rooms, dates that move together, and a "pr
 ## Left out
 - Naming and saving a timetable as a template: the last group is the template.
 - Copying a group's treatments, rooms or food. Those belong to each guest.
-- Checking leaders again when a group's dates move. The day itself still names what clashes with a treatment.
+- Changing a class by itself when a group's dates move. Since 25 Dec (#1526) the move names each class whose leader or room is taken on the new dates; the admin changes it.
