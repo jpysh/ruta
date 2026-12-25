@@ -45,7 +45,7 @@ const step = async (name, f) => { try { await f(); console.log(name, 'pass'); } 
 const button = (name) => p.getByRole('button', { name }).last();
 const open = async (g) => { await p.goto(`${APP}/admin/patients`); await p.getByRole('button', { name: /^Groups/ }).click({ timeout: 20000 }); await p.getByText(g).first().click(); await p.getByText('Programme for everyone').waitFor(); };
 await step('A class of the group with its day, leader and room', async () => {
-  await open(OLD); await button(/^Add to the programme/).click(); await p.getByLabel('What', { exact: true }).fill('Closing circle');
+  await open(OLD); await button(/^Add a class/).click(); await p.getByLabel('What', { exact: true }).fill('Closing circle');
   await p.getByLabel(/^From/).last().selectOption('06:15'); await p.getByLabel(/^To/).last().selectOption('06:45');
   await button('Some days').click(); await p.getByLabel('First day').selectOption('-1');
   await p.getByLabel(/^Led by/).selectOption(other.id); await p.getByLabel(/^Room/).selectOption(hall.id); await see('1-class');
@@ -53,7 +53,7 @@ await step('A class of the group with its day, leader and room', async () => {
   assert.match(t, /Closing circle\s+Last day · 06:15–06:45/);
 });
 await step('Someone not free is refused with the reason', async () => {
-  await button(/^Add to the programme/).click(); await p.getByLabel('What', { exact: true }).fill('Late sitting'); await p.getByLabel(/^From/).last().selectOption('05:30'); await p.getByLabel(/^To/).last().selectOption('06:30');
+  await button(/^Add a class/).click(); await p.getByLabel('What', { exact: true }).fill('Late sitting'); await p.getByLabel(/^From/).last().selectOption('05:30'); await p.getByLabel(/^To/).last().selectOption('06:30');
   await p.getByLabel(/^Led by/).selectOption(lead.id); await button('Add the class').click(); await p.getByText('Not saved').waitFor(); assert.match(await see('3-refused'), /has Morning sitting/);
 });
 await step('The week shown on the new dates before it is saved', async () => {
@@ -79,4 +79,11 @@ if (!big) {
     execFileSync('pdftoppm', ['-png', '-r', '80', '-f', '1', '-l', '1', '-singlefile', f, `${OUT}/sheet-${n}`]);
   });
 }
+await step('Dates moved onto a taken leader: said on the sheet; a removed class comes back whole', async () => {
+  await api('/program-events', 'POST', { activity_name: 'Centre talk', date: at(71), start_time: '05:30', end_time: '06:00', staff_scope: 'custom', staff_ids: [other.id], staff_id: other.id, patients_scope: 'none' });
+  await open(NEW); await p.getByLabel('Group arrives').fill(at(70)); await button(/^Move \d/).click(); await p.getByText(/to check after the move/).waitFor(); assert.match(await see('8-moved'), /has Centre talk on/);
+  const were = (await api('/groups')).find((g) => g.name === NEW).programme;
+  await p.locator('[role=dialog]').last().getByText('Morning sitting', { exact: true }).click(); await button('Remove it from the programme').click(); await p.getByRole('button', { name: 'Undo' }).last().click(); await p.waitForTimeout(1500);
+  assert.deepEqual((await api('/groups')).find((g) => g.name === NEW).programme, were);
+});
 console.log('page errors', errors, failed ? `${failed} FAILED` : 'all pass'); await b.close(); process.exit(failed ? 1 : 0);

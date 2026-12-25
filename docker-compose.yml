@@ -49,6 +49,9 @@ services:
       # Unset in a real install. "lite" seeds the small demo centre the public
       # demo shows (DEMO_MODE does too); unset is the full one tests run on.
       SEED_SIZE: ${SEED_SIZE:-}
+      # The zone a new demo centre is seeded in. Empty means Asia/Kolkata; the
+      # release check sets it to test the evening.
+      ADMIN_TZ: ${ADMIN_TZ:-}
       # Set to true only when Cloudflare is in front, so the rate limiter can
       # trust its cf-connecting-ip header.
       BEHIND_CLOUDFLARE: ${BEHIND_CLOUDFLARE:-}

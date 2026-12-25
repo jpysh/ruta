@@ -11,7 +11,18 @@ import { readStale, writeStale } from "@/lib/staleCache";
 // clear it and bounce to the login screen.
 if (typeof window !== "undefined") {
   let lastFresh = Date.now();
+  // Calls are numbered as they leave. An answer to a call that left before the signal went says nothing about now: it once
+  // cleared the "Offline" line while the phone was still offline. The same the other way round for a late failure.
+  let calls = 0, failed = 0, answered = 0;
   const nativeFetch = window.fetch.bind(window);
+  // One read lost while the rest came through must not leave the line up: once the centre answers, the screen reads again.
+  let waiting = 0;
+  const readAgain = () => {
+    clearTimeout(waiting);
+    waiting = window.setTimeout(() => {
+      nativeFetch(`${API_BASE}/health`, { cache: "no-store" }).then((r) => { if (r.ok) window.dispatchEvent(new Event("focus")); else readAgain(); }).catch(readAgain);
+    }, 10000);
+  };
   window.fetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const isApiCall = url.includes("/api/");
@@ -21,6 +32,7 @@ if (typeof window !== "undefined") {
     }
     const method = (init.method || (typeof input === "object" && "method" in input ? input.method : "GET") || "GET").toUpperCase();
     const cacheable = isApiCall && method === "GET" && !/\/api\/(health|client-errors|auth)/.test(url);
+    const call = ++calls, left = Date.now();
     let res: Response;
     try {
       res = await nativeFetch(input, init);
@@ -29,7 +41,7 @@ if (typeof window !== "undefined") {
       // No signal (#931): a read keeps the last good answer on screen, marked stale, so a lost connection never reads as an empty centre.
       if (cacheable) {
         const hit = readStale(url);
-        window.dispatchEvent(new CustomEvent("stale-data", { detail: hit?.at ?? lastFresh }));
+        if (call > answered) { failed = calls; readAgain(); window.dispatchEvent(new CustomEvent("stale-data", { detail: hit?.at ?? lastFresh })); }
         if (hit) {
           return new Response(hit.body, { status: 200, headers: { "Content-Type": "application/json" } });
         }
@@ -45,8 +57,8 @@ if (typeof window !== "undefined") {
       throw err;
     }
     if (cacheable && res.ok) {
-      lastFresh = Date.now();
-      window.dispatchEvent(new Event("fresh-data"));
+      answered = Math.max(answered, call);
+      if (call > failed) { lastFresh = left; window.dispatchEvent(new Event("fresh-data")); }
       // Answers only: a PDF kept as text came back as a blank sheet.
       if (res.headers.get("Content-Type")?.includes("json")) res.clone().text().then((body) => writeStale(url, body)).catch(() => {});
     }
