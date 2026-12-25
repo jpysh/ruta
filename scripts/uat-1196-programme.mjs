@@ -14,7 +14,7 @@ await p.getByRole('button', { name: /^Groups/ }).click(); await p.waitForTimeout
 await p.getByRole('button', { name: /^Rishikesh Yoga\b/ }).first().click(); await p.waitForTimeout(1200);
 await p.getByText('Programme for everyone').scrollIntoViewIfNeeded();
 await p.screenshot({ path: `${OUT}/group-programme-375.png` });
-await p.getByText('Add to the programme').click(); await p.waitForTimeout(800);
+await p.getByText('Add a class').click(); await p.waitForTimeout(800);
 await p.getByRole('textbox', { name: 'What', exact: true }).fill('Abhyanga in turns');
 await p.screenshot({ path: `${OUT}/add-to-programme-375.png` });
 await b.close();
