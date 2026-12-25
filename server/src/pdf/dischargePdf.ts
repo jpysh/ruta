@@ -120,7 +120,8 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   doc.moveDown(0.2);
   head();
   for (const r of v.table) {
-    const text = r.items.map((i) => i.name).join(', ') || r.note || 'Rest';
+    const names = r.items.map((i) => i.name).join(', ');
+    const text = r.ahead ? (names ? `Planned: ${names}` : r.note || 'Nothing planned') : names || r.note || 'Rest';
     doc.font('Helvetica').fontSize(7.5);
     const h = Math.max(11, doc.heightOfString(text, { width: cols[3] - 6 }) + 3);
     if (doc.y + h > BOTTOM) { doc.addPage(); head(); }
@@ -128,7 +129,7 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
     doc.moveTo(M, y + h).lineTo(M + W, y + h).lineWidth(0.3).strokeColor(LINE).stroke();
     doc.fillColor('#000').text(nice(r.date), xs[0] + 3, y + 2, { width: cols[0] - 6, lineBreak: false });
     doc.text(String(r.day), xs[1] + 3, y + 2, { width: cols[1] - 6, lineBreak: false });
-    if (r.items.some((i) => i.consultation)) {
+    if (!r.ahead && r.items.some((i) => i.consultation)) {
       const cx = xs[2] + 6, cy = y + 5.5;
       doc.polygon([cx, cy - 3.5], [cx + 3.5, cy], [cx, cy + 3.5], [cx - 3.5, cy]).fill('#1d4d33').fillColor('#000');
     }
@@ -143,17 +144,16 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   doc.moveDown(0.6);
 
   section('Investigations', d.investigations);
-  const meds = (title: string, list: Med[]) => {
-    if (!list.length) return;
+  const meds = (title: string, list: Med[], writeIn = false) => {
     const lines = list.map((m, i) => `${i + 1}. ${m.name}${m.dose ? `  ${m.dose}` : ''}${m.timing ? `, ${m.timing}` : ''}${m.from ? `, from ${nice(m.from)}` : ''}${m.days ? `, ${m.days} days` : ''}`);
-    section(title, lines.join('\n'));
+    section(title, lines.join('\n'), writeIn);
   };
   meds('Medication during stay', d.meds_stay);
-  meds(inWords(`Advised medicines at discharge${d.meds_home_for ? `, for ${d.meds_home_for}` : ''}`), d.meds_home);
+  meds(inWords(`Advised medicines at discharge${d.meds_home_for ? `, for ${d.meds_home_for}` : ''}`), d.meds_home, true);
   section('Special instructions', d.instructions);
   section('Follow-up', [d.follow_up_date ? `On ${nice(d.follow_up_date)}.` : '', d.follow_up].filter(Boolean).join(' '), true);
-  section('When to obtain urgent care', d.urgent_when);
-  section('How to obtain urgent care', d.urgent_how);
+  section('When to obtain urgent care', d.urgent_when, true);
+  section('How to obtain urgent care', d.urgent_how, true);
 
   // Signatures side by side.
   room(92);

@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { newLinkToken } from '../links.js';
-import { dischargeOf } from '../discharge.js';
-import { pageLine } from '../pdf/dischargePdf.js';
+import { dischargeOf, letterheadOf } from '../discharge.js';
+import { generateDischargePdf, pageLine } from '../pdf/dischargePdf.js';
 import { requireDemoData } from './demoGuard.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
@@ -23,6 +23,7 @@ async function main() {
   const tidy = async () => {
     const ids = (await prisma.patient.findMany({ where: { name: { startsWith: TAG } }, select: { id: true } })).map((p) => p.id);
     await prisma.appointment.deleteMany({ where: { patient_id: { in: ids } } });
+    await prisma.auditLog.deleteMany({ where: { action: 'check', entity_id: { in: ids } } });
     await prisma.patientStay.deleteMany({ where: { patient_id: { in: ids } } });
     await prisma.patient.deleteMany({ where: { id: { in: ids } } });
   };
@@ -78,6 +79,23 @@ async function main() {
     } finally {
       await prisma.timeOff.delete({ where: { id: shut.id } });
     }
+    // Printed before they leave: a treatment still to come says so, on a paper two people sign. On the leaving day it reads as given.
+    const to = await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: therapy.id, staff_id: therapist.id, room_id: room.id, scheduled_date: new Date('2030-04-02T00:00:00Z'), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'confirmed', assignment_type: 'manual', record: { vitals: { bp: '131/81' } } } });
+    const paper = async (day: string) => execFileSync('pdftotext', ['-layout', '-', '-'], { input: await generateDischargePdf((await dischargeOf(out.id, prisma, at(day)))!, { name: 'Centre', address: null, logo: null }, letterheadOf(null)) }).toString();
+    const [ahead, onDay] = [await paper('2030-04-01'), await paper('2030-04-02')];
+    assert.ok(ahead.includes(`Planned: ${therapy.name}`) && !onDay.includes('Planned'), 'a treatment ahead is not printed as given');
+    // What the form promises: left blank, it is a heading with lines to write on.
+    for (const words of [/MEDICINES AT/, /WHEN TO OBTAIN URGENT CARE/, /HOW TO OBTAIN URGENT CARE/]) assert.match(onDay, words);
+    // The newest reading of the stay, wherever it was taken; what the doctor typed stands.
+    const check = (day: string, bp: string, weight: string) => prisma.auditLog.create({ data: { admin_id: doctor.id, action: 'check', entity_type: 'patient', entity_id: p.id, timestamp: at(day), new_value: { date: day, staff_id: doctor.id, by: 'Test', readings: { bp, weight }, feeling: 'well', note: null } } });
+    const read = async () => { const { bp, weight } = (await dischargeOf(out.id, prisma, at('2030-04-02')))!.draft; return [bp, weight]; };
+    await check('2030-04-01', '140/90', '71.2');
+    assert.deepEqual(await read(), ['131/81', '71.2 kg'], 'the treatment on the 2nd is newer than the check on the 1st');
+    await check('2030-04-02', '125/79', '70.8');
+    assert.deepEqual(await read(), ['125/79', '70.8 kg'], 'and the check that evening newer still');
+    await prisma.patientStay.update({ where: { id: out.id }, data: { discharge: { bp: '120/80', weight: '' } } });
+    assert.deepEqual(await read(), ['120/80', '70.8 kg'], 'typed stands, blank is filled');
+    await prisma.appointment.delete({ where: { id: to.id } });
     await prisma.patientStay.delete({ where: { id: out.id } });
 
     assert.equal(pageLine('Leela Menon', '', 1, 1), 'Leela Menon · page 1 of 1', 'no number, no empty separator (#542)');
