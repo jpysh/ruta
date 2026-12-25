@@ -119,11 +119,13 @@ function createRateLimiter(windowMs: number, max: number) {
   };
 }
 
+// 6,000 reads and writes per address in 15 minutes: every phone on a centre's Wi-Fi shares one address, and opening the
+// day alone is about 38 calls, so 1,200 was some 30 openings for the whole team, and then sign-in stopped too.
 // The test suite (qa, then the browser walk) reads more than an admin ever does; it raises this (scripts/qa.sh).
 // express-rate-limit, not the hand-made one below, so the scanner sees the limit that sits before every route (#574).
 const clientIp = (req: Request) => String((process.env.BEHIND_CLOUDFLARE === 'true' ? req.headers['cf-connecting-ip'] : '') || req.ip || req.socket.remoteAddress || '');
 const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, limit: Number(process.env.RATE_LIMIT_CALLS) || 1200, standardHeaders: false, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, limit: Number(process.env.RATE_LIMIT_CALLS) || 6000, standardHeaders: false, legacyHeaders: false,
   keyGenerator: clientIp, skip: (req) => req.path === '/health', validate: false,
   handler: (_req, res) => { res.status(429).json({ error: 'Too Many Requests' }); },
 });

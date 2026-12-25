@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Area, Btn, Callout, FullPage, Group, Loading, Seg, Text, Tick, TimeList, dayText, noteText, pair, plural, saveError, timesBetween } from "@/components/kit";
+import { Area, Btn, Callout, FullPage, Group, Loading, Seg, Text, Tick, TimeList, dayText, noteText, pair, plural, properNoun, saveError, timesBetween } from "@/components/kit";
 import { API_BASE } from "@/lib/apiBase";
-import { KindPick, useKinds } from "@/components/KindPick";
+import { KindPick, loadKinds, type Kind } from "@/components/KindPick";
 import { FromFile, ResidentRows, checkWithStay, redFirst, type Resident } from "@/components/ResidentImport";
 import { previewWords, inWords } from '@/lib/words';
 import { stayDays } from '@/pages/tabs/shared';
@@ -16,6 +16,9 @@ type Item = { id: string; name: string; on: boolean };
 const names = (text: string, before: Named[], commas = true): Named[] =>
   [...new Set(text.split(commas ? /[\r\n,]+/ : /\r?\n/).map((l) => l.replace(/^[\s\d.)-]+/, "").trim()).filter(Boolean))]
     .map((name) => ({ name, gender: before.find((b) => b.name === name)?.gender ?? "" }));
+
+/** What most such centres give comes first and ticked; the rest follows by name. */
+const tickedFirst = (a: Item, b: Item) => Number(b.on) - Number(a.on) || a.name.localeCompare(b.name);
 
 const centreDay = (tz: string, plusDays = 0) => {
   const d = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -73,7 +76,7 @@ export default function MakeItMine() {
   const [busy, setBusy] = useState(false);
   const [centre, setCentre] = useState(draft.centre ?? "");
   // The example is Ayurveda, and its rooms and therapies are kept by id. Another kind (#1453) brings its own, by name.
-  const kinds = useKinds();
+  const [kinds, setKinds] = useState<Kind[]>([]);
   const [kind, setKind] = useState(draft.kind ?? "ayurveda");
   const [example, setExample] = useState<{ rooms: Item[]; therapies: Item[] }>({ rooms: [], therapies: [] });
   const [classes, setClasses] = useState<string[]>(draft.classes ?? []);
@@ -82,7 +85,7 @@ export default function MakeItMine() {
     if (!k) return;
     setKind(id); setClasses([]); previewWords(k);
     setRooms(id === "ayurveda" ? example.rooms : k.rooms.map((name) => ({ id: name, name, on: true })));
-    setTherapies(id === "ayurveda" ? example.therapies : k.therapies.map((t) => ({ id: t.name, name: t.name, on: t.common })).sort((a, b) => a.name.localeCompare(b.name)));
+    setTherapies(id === "ayurveda" ? example.therapies : k.therapies.map((t) => ({ id: t.name, name: t.name, on: t.common })).sort(tickedFirst));
   };
   const [tz, setTz] = useState("Asia/Kolkata");
   // Asked, not assumed: treatments are only offered inside these (#1418).
@@ -141,12 +144,14 @@ export default function MakeItMine() {
       return true;
     }).catch(() => true);
     // The consultation room is asked for on its own (#1147), so the treatment rooms leave out any a consultation fits.
-    const lists = Promise.all([fetch(`${API_BASE}/rooms`).then((r) => r.json()), fetch(`${API_BASE}/therapies`).then((r) => r.json())]).then(([rl, tl]) => {
+    const lists = Promise.all([fetch(`${API_BASE}/rooms`).then((r) => r.json()), fetch(`${API_BASE}/therapies`).then((r) => r.json()), loadKinds()]).then(([rl, tl, kl]) => {
+      setKinds(kl);
+      const usual = kl.find((k) => k.id === "ayurveda")?.therapies.filter((t) => t.common).map((t) => t.name);
       const list: { id: string; name: string; is_active?: boolean; is_consultation?: boolean; required_amenities?: string[] }[] = Array.isArray(tl) ? tl : [];
       const needs = list.find((t) => t.is_consultation)?.required_amenities ?? [];
       const isOpd = (r: { amenities?: string[] }) => needs.length > 0 && needs.every((a) => r.amenities?.includes(a));
       const mine = (Array.isArray(rl) ? rl : []).filter((r) => r.is_active !== false && !isOpd(r)).map((r) => ({ id: r.id, name: r.name, on: true }));
-      const given = (list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: true })).sort((a, b) => a.name.localeCompare(b.name)));
+      const given = (list.filter((t) => t.is_active !== false && !t.is_consultation).map((t) => ({ id: t.id, name: t.name, on: !usual || usual.includes(t.name) })).sort(tickedFirst));
       setExample({ rooms: mine, therapies: given });
       if (!draft.rooms?.length) setRooms(mine);
       if (!draft.therapies?.length) setTherapies(given);
@@ -252,7 +257,7 @@ export default function MakeItMine() {
         <div className="mt-5 grid gap-1">
           {n ? <Btn kind="primary" disabled={busy} onClick={() => void print(first)}>{soon ? "Print tomorrow's sheets" : `Print the sheets for ${dayText(first)}`}</Btn> : null}
           {/* A full load: the app still holds the example. */}
-          <Btn kind={n ? "quiet" : "primary"} disabled={busy} onClick={() => window.location.replace(`/admin/schedule?date=${first}`)}>{soon ? "Open tomorrow" : `Open ${dayText(first)}`}</Btn>
+          <Btn kind={n ? "quiet" : "primary"} disabled={busy} onClick={() => window.location.replace(`/admin/schedule?date=${encodeURIComponent(first)}`)}>{soon ? "Open tomorrow" : `Open ${dayText(first)}`}</Btn>
         </div>
       </FullPage>
     );
@@ -271,11 +276,11 @@ export default function MakeItMine() {
             <TimeList label="Closes" value={closes} onChange={setCloses} times={timesBetween("12:00", "23:30", 30)} after={opens} />
           </div>
           {seen ? <>
-            <Area label="Doctors" rows={3} value={doctorsText} placeholder={"One name per line"} note={inWords("They see each new patient first.")}
+            <Area label="Doctors" rows={3} {...properNoun} value={doctorsText} placeholder={"One name per line"} note={inWords("They see each new patient first.")}
               onChange={(e) => { setDoctorsText(e.target.value); setDoctors(names(e.target.value, doctors)); }} />
             <WhoIs people={doctors} set={setDoctors} />
           </> : null}
-          <Area label={treats ? inWords("Therapists") : inWords("Therapists (optional)")} rows={10} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
+          <Area label={treats ? inWords("Therapists") : inWords("Therapists (optional)")} rows={10} {...properNoun} value={therapistsText} placeholder={"One name per line, or Asha, Ravi, Meera"}
             note="Each name below gets its own Woman or Man choice."
             onChange={(e) => { setTherapistsText(e.target.value); setTherapists(names(e.target.value, therapists)); }} />
           <WhoIs people={therapists} set={setTherapists} />
@@ -294,11 +299,11 @@ export default function MakeItMine() {
               </div>
             ))}
           </Group> : null}
-          {seen ? <Group label="Consultation room" note="Where the doctor sees residents. Rename it as your centre calls it.">
-            <input aria-label="Consultation room" className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
+          {seen ? <Group label="Consultation room" note={inWords("Where the doctor sees patients. Rename it as your centre calls it.")}>
+            <input aria-label="Consultation room" className="h-11 w-full rounded-xl border border-input bg-background px-3 text-base" value={opd} onChange={(e) => setOpd(e.target.value)} />
           </Group> : null}
           {treats ? <>
-          <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length}. Tick what you give; lengths and prices are in Settings.`}>
+          <Group label="Therapies you give" note={`${therapies.filter((t) => t.on).length} of ${therapies.length} ticked, starting with what most centres give. Tick the others you give; any can be added later from Therapies.`}>
             {therapies.map((t, i) => <Tick key={t.id} label={t.name} on={t.on} set={(on) => setTherapies((all) => all.map((x, j) => (j === i ? { ...x, on } : x)))} />)}
           </Group>
           <Area label="Other therapies you give" rows={4} value={otherText} placeholder={"One per line, or paste a list"} onChange={(e) => setOtherText(e.target.value)}
@@ -313,7 +318,7 @@ export default function MakeItMine() {
 
       {step === 3 && (
         <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
-          <Area label={inWords("Patients")} rows={8} value={residentsText} placeholder={"One name per line, or paste a list"}
+          <Area label={inWords("Patients")} rows={8} {...properNoun} value={residentsText} placeholder={"One name per line, or paste a list"}
             note={`Each gets ${seen ? "a consultation tomorrow and " : ""}a ${treats ? "two-week" : "week's"} stay; change ${seen ? "either" : "it"} on their card. Lines with dates keep their own.`}
             onChange={(e) => void readResidents(e.target.value)} />
           <FromFile onText={(t) => readResidents(t, true)} />
