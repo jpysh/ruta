@@ -428,7 +428,7 @@ test("a resident's card shows the doctor's last and next consultation and a plan
   await expect(page.getByLabel('Plan (optional)')).toHaveCount(0);
 });
 
-test('after a consultation, the note on the day opens the resident\'s meals in one tap (#219)', async ({ page, request }) => {
+test('after a consultation, the note on the day opens the resident\'s diet in one tap (#219)', async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: ADMIN })).json();
   const headers = { Authorization: `Bearer ${token}` };
   const made: string[] = [];
@@ -440,7 +440,7 @@ test('after a consultation, the note on the day opens the resident\'s meals in o
     return body;
   };
   // Its own consultation, over by 09:10. The server asks only once one has ended, on its own clock, so this cannot be a day in 2030.
-  const name = `E2E Seen ${Date.now()}`, today = centreDay();
+  const first = `Seen${Date.now()}`, name = `${first} E2E`, today = centreDay();
   const week = Object.fromEntries(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, { start: '09:00', end: '18:00' }]));
   try {
     const therapy = await add('therapies', { name: `${name} consultation`, duration_minutes: 10, is_consultation: true });
@@ -461,8 +461,8 @@ test('after a consultation, the note on the day opens the resident\'s meals in o
     const note = page.getByRole('dialog').locator('div').filter({ hasText: `09:00 · ${name}` }).filter({ has: page.getByRole('button', { name: 'Diet', exact: true }) }).last();
     await expect(note).toContainText(`Seen by ${name} doctor.`);
     await note.getByRole('button', { name: 'Diet', exact: true }).click();
-    // The meals sheet lived inside the Residents screen, so from the day it never showed.
-    await expect(page.getByRole('dialog').getByText(`${name}'s meals`)).toBeVisible();
+    // The diet sheet lived inside the Residents screen, so from the day it never showed.
+    await expect(page.getByRole('dialog', { name: `Diet for ${first}` })).toBeVisible();
   } finally {
     for (const path of made) await request.delete(`/api/${path}`, { headers });
   }
