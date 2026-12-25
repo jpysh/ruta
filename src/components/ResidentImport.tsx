@@ -98,8 +98,8 @@ export function ResidentRows({ rows, set }: { rows: Resident[]; set: Dispatch<Se
           {open === i || r.problems.includes("no_gender") ? <Seg<Resident["gender"]> options={[["female", "Woman"], ["male", "Man"]]} value={r.gender} onChange={(gender) => void fix(i, { gender })} /> : null}
           {open === i || r.problems.some((p) => p === "bad_date" || p === "leaving_past" || p === "leaving_before_arriving") ? (
             <div className={datePair}>
-              <input type="date" aria-label={`${r.name} arriving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
-              <input type="date" aria-label={`${r.name} leaving`} className="h-11 rounded-xl border border-input bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
+              <input type="date" aria-label={`${r.name} arriving`} className="h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base" value={r.arriving} onChange={(e) => void fix(i, { arriving: e.target.value })} />
+              <input type="date" aria-label={`${r.name} leaving`} className="h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base" value={r.leaving} onChange={(e) => void fix(i, { leaving: e.target.value })} />
             </div>
           ) : null}
           {open === i || r.problems.length ? <Btn kind="destructive" inline className="-ml-1 justify-self-start text-sm" onClick={() => { setOpen(null); set(rows.filter((_, j) => j !== i)); }}>Leave out</Btn> : null}
