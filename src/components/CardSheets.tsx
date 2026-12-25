@@ -429,7 +429,8 @@ export function StaySheet({ patient, target, today, now, cover, onClose, onSaved
   // A late arrival (#1255): the kitchen leaves out the meals served before it; dinner is kept.
   const [arriveAt, setArriveAt] = useState<string | null>(null);
   useEffect(() => setArriveAt(target?.arriving_time ?? null), [target?.id, target?.arriving_time]);
-  if (!patient || !target) return null;
+  // The dates arrive from the effect above, a frame late: nothing is drawn from empty ones, which threw and blanked the app.
+  if (!patient || !target || !start) return null;
   const oldDays = between(target.start, target.end) + 1;
   const days = between(start, end) + 1;
   const delta = days - oldDays;
