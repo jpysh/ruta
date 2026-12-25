@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
+import { TZ, centreTime } from './centre';
 
 /** Before anything is typed, Search opens on who arrives and who leaves today (story s15); a tap opens their card. */
-test.use({ viewport: { width: 375, height: 812 }, timezoneId: 'Asia/Kolkata' });
+test.use({ viewport: { width: 375, height: 812 }, timezoneId: TZ });
 
 test("Search opens with today's arrivals and departures", async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
   const today = '2030-04-09';
-  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  await page.clock.install({ time: centreTime(today, '10:00') });
   // Real guests, so the card opens; the stays are written here, so the demo's own are untouched.
   const [arrives, leaves, visits, stays] = await (await request.get('/api/patients', { headers: { Authorization: `Bearer ${token}` } })).json();
   const stay = (start_date: string, end_date: string, more = {}) => [{ start_date: `${start_date}T00:00:00.000Z`, end_date: `${end_date}T00:00:00.000Z`, on_site: true, arriving_time: null, leaving_time: null, GuestRoom: null, ...more }];

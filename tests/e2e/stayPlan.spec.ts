@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 /**
  * A 14 day stay from the patient's card (#1428): Plan next week, Whole stay, a
  * starter, Book all. Undo takes back every treatment and the diet.
  */
-const day = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + n * 86400000));
 
 test('a whole stay is booked from a starter in four taps, and one Undo takes it all back', async ({ page, request }) => {
   test.setTimeout(90000);
@@ -12,9 +12,9 @@ test('a whole stay is booked from a starter in four taps, and one Undo takes it 
   const headers = { Authorization: `Bearer ${token}` };
   await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
   await page.setViewportSize({ width: 375, height: 812 });
-  const made = await (await request.post('/api/patients', { headers, data: { name: 'Stayplan Browser', gender: 'female', stay: { start_date: day(0), end_date: day(14) } } })).json();
+  const made = await (await request.post('/api/patients', { headers, data: { name: 'Stayplan Browser', gender: 'female', stay: { start_date: centreDay(0), end_date: centreDay(14) } } })).json();
   const booked = async () => ((await (await request.get(`/api/appointments?patient_id=${made.id}`, { headers })).json()) as unknown[]).length;
-  const diet = async () => JSON.stringify((await (await request.get(`/api/patients/${made.id}/diet?date=${day(1)}`, { headers })).json()).entries);
+  const diet = async () => JSON.stringify((await (await request.get(`/api/patients/${made.id}/diet?date=${centreDay(1)}`, { headers })).json()).entries);
   try {
     const dietBefore = await diet();
     const before = await booked();

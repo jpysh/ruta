@@ -43,6 +43,8 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # The centre's morning, whatever the hour here: after closing the app opens on tomorrow.
+      - run: echo "ADMIN_TZ=$(bash tests/e2e/morning.sh)" >> "$GITHUB_ENV"
       - run: RATE_LIMIT_WRITES=1000 RATE_LIMIT_CALLS=10000 docker compose up -d --build --wait
       # --wait returns when the container is healthy; the first seed can still be running.
       - run: until curl -sf http://localhost:8080/api/health >/dev/null; do sleep 3; done

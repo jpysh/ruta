@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -14,7 +15,7 @@ test('Undo anyway at large text leaves the message readable', async ({ page, req
       : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated_at: '2030-01-01T10:00:00.000Z' }) });
   });
   await page.goto('/admin/schedule');
-  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const tomorrow = centreDay(1);
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Change day/ }).click();
   await page.getByRole('dialog').locator('input[type=date]').fill(tomorrow);
