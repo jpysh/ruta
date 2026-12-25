@@ -272,11 +272,18 @@ linkRouter.get('/:token', async (req: Request, res: Response) => {
   // today, only on this person's own treatments, and not their own words, which `said` already shows.
   const heard = who.kind === 'therapist' && date === today ? await unwellNow(settings?.timezone || 'Asia/Kolkata', prisma) : null;
   const told = (patient: string) => (heard?.get(patient) ?? []).filter((u) => !u.yesterday && u.staff_id !== who.id).map(({ time: _, staff_id: _s, ...u }) => u);
+  // The first number on the letterhead is the one to ring when it cannot wait; guests are given it too.
+  // It is free text: "05966 123456 / 98…" is two numbers, and words with no number in them are none.
+  const first = (settings?.letterhead as { phones?: string } | null)?.phones?.split(/[,;/|]| or /)[0].trim();
+  const phone = first && first.replace(/\D/g, '').length >= 5 ? first : null;
+  // A guest in house is told when they go: the current stay only, by the centre's day. A one-day visit has nothing to tell.
+  const leaving = next && !arrives && next.end_date > next.start_date ? next.end_date.toISOString().slice(0, 10) : null;
   res.json({
     who: { kind: who.kind, name: who.name },
+    phone,
+    leaving,
     morning_check: await checksMornings(who, settings?.morning_check),
-    // The first number on the letterhead is the one to ring when it cannot wait.
-    ...(who.kind === 'patient' ? {} : { said, phone: (settings?.letterhead as { phones?: string } | null)?.phones?.split(',')[0].trim() || null }),
+    ...(who.kind === 'patient' ? {} : { said }),
     ...(details ? { details: { ...details, date_of_birth: details.date_of_birth?.toISOString().slice(0, 10) ?? null } } : {}),
     centre: settings?.centre_name || 'Wellness Centre',
     // The centre's clock, so 'over' is decided where the treatment is, not by the phone's timezone (#529).

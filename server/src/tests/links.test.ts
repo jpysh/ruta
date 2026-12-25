@@ -370,6 +370,22 @@ try {
   await prisma.settings.update({ where: { id: 'singleton' }, data: centreSays });
   assert.equal((await (await call(`/public/link/${p}?date=${today}`)).json()).date, today, 'a day they ask for is still that day');
   assert.equal((await (await call(`/public/link/${t2}`)).json()).arrives, null, 'staff are not told about stays');
+  // A guest in house has a number to ring and is told when they go; the first number of the letterhead, read from free text.
+  const inHouse = await prisma.patient.create({ data: { name: `Here ${tag}`, gender: 'female' } });
+  const now = await prisma.patientStay.create({ data: { patient_id: inHouse.id, start_date: iso(0), end_date: iso(1), duration_days: 2 } });
+  const printed = (await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } })).letterhead;
+  try {
+    const token = (await (await call(`/patients/${inHouse.id}/link`, {}, admin)).json()).token;
+    for (const [typed, rung] of [['05966 123456 / 98765 43210', '05966 123456'], ['ask at the desk', null], ['', null]] as const) {
+      await prisma.settings.update({ where: { id: 'singleton' }, data: { letterhead: { phones: typed } } });
+      const seen = await (await call(`/public/link/${token}`)).json();
+      assert.deepEqual([seen.phone, seen.leaving], [rung, iso(1).toISOString().slice(0, 10)], typed);
+    }
+  } finally {
+    await prisma.settings.update({ where: { id: 'singleton' }, data: { letterhead: printed ?? Prisma.DbNull } });
+    await prisma.patientStay.delete({ where: { id: now.id } });
+    await prisma.patient.delete({ where: { id: inHouse.id } });
+  }
   // After closing the link opens on tomorrow (#662); a closing time of 00:00 is always past, whatever the hour of the run.
   const closing = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))!.closing_time;
   await prisma.settings.update({ where: { id: 'singleton' }, data: { closing_time: '00:00' } });
