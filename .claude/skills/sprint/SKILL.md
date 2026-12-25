@@ -2,7 +2,7 @@
 name: sprint
 description: Raise the screens of one part of the day with a lead session and up to three child sessions, score, fix, see, merge, release. Use when the maintainer asks for a long unattended session or a round of improvements.
 ---
-The lead decides, reads and merges. Children score and build. Learned over 24 and 25 Dec 2026.
+The lead decides, reads and merges. Children score and build. Learned over 24 and 25 Dec 2026, in three rounds.
 
 **Before a child starts.** Main folder at `origin/main`. This file and the brief are ready first. Each child gets one part of the day, its own file list, and at most 5 pull requests of 4 fixes. Check the plan's usage; three children at most.
 
@@ -26,6 +26,11 @@ The lead decides, reads and merges. Children score and build. Learned over 24 an
 - A success message followed by a reload is never read. Work that can partly fail ends on a screen that stays.
 - An empty list has one meaning everywhere (`gives()`: no therapies ticked means all of them).
 - A list that cannot be read again never replaces a good one with an empty one.
+- A pull request runs only the `@smoke` browser tests. The others first run in the release: read that run for each new test.
+- A sheet no test opens can be broken for weeks. The first frame draws before an effect has filled its state: never work a date out of "".
+- The example centre closes on Indian holidays, so "yesterday" may hold no treatment.
+- An Undo that puts back half is worse than none.
+- A fault that is live is released alone, before the rest of the round; freeze merges until it is out.
 - If a permission check refuses something, report it and do the rest.
 
 **End.** Release (`docs/qa-plan.md`), roadmap, one line for each lesson: here if children need it, a test or check if it came twice. Archive the children. Report: what is live, scores before and after, what only the maintainer can do.
