@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const dir = new URL('../../../tests/e2e/', import.meta.url);
-// These name India on purpose: a phone there, or midnight there. linkPages has one still to change.
-const allowed = ['centre.ts', 'leaveDay.spec.ts', 'leaveLists.spec.ts', 'stayZone.spec.ts', 'linkPages.spec.ts'];
+// These name India on purpose: a phone there, or midnight there.
+const allowed = ['centre.ts', 'leaveDay.spec.ts', 'leaveLists.spec.ts', 'stayZone.spec.ts'];
 const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !allowed.includes(f));
 assert.ok(files.length > 20, 'the browser tests were not found');
 const found = files.flatMap((f) => readFileSync(new URL(f, dir), 'utf8').split('\n')

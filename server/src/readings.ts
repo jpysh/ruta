@@ -65,3 +65,6 @@ export const notDoneYet = (list: { text: string; required: boolean; done: boolea
   const left = list.filter((c) => c.required && !c.done).map((c) => `"${c.text}"`);
   return left.length ? `First tick ${left.join(' and ')}.` : null;
 };
+
+/** A reading is news on the day of the treatment and the day after, by the centre's own days; written up later it is history. */
+export const isNews = (treatment: Date, today: string) => treatment.getTime() >= Date.parse(`${today}T00:00:00.000Z`) - 86400000;
