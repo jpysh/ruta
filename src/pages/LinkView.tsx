@@ -435,7 +435,7 @@ export default function LinkView() {
         </>) : null}
       </BottomSheet>
 
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
       </BottomSheet>
 

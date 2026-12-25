@@ -3,7 +3,8 @@
  * the doctor's private link. The server fills what the app knows; this edits
  * the rest. The admin can mark it final, which closes it to the doctor's link.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { keepDraft, readDraft } from "@/lib/draft";
 import { Area, ChangeLine, Dropdown, LineDate, Text, dayText, noteText, Btn } from "@/components/kit";
 import { inWords, example } from '@/lib/words';
 
@@ -39,7 +40,15 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
   onSave: (body: Record<string, unknown>) => Promise<DischargeView | null>;
   onPdf: () => void;
 }) {
-  const [d, setD] = useState<DischargeDraft>(view.draft);
+  // Typed and not saved outlives a closed sheet and a reload, as a doctor's plan does. Only what differs from the saved
+  // summary is kept, so an old draft never puts back a line changed since; a final summary is shown as the centre left it.
+  const key = `discharge:${view.stay_id}`;
+  const [saved, setSaved] = useState(view.draft);
+  const [d, setD] = useState<DischargeDraft>(() => ({ ...view.draft, ...(view.draft.final ? {} : readDraft<Partial<DischargeDraft>>(key)) }));
+  useEffect(() => {
+    const typed = Object.entries(d).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k]));
+    keepDraft(key, typed.length ? Object.fromEntries(typed) : null);
+  }, [key, d, saved]);
   const [busy, setBusy] = useState(false);
   const locked = !admin && view.draft.final;
   const set = (k: string, v: unknown) => setD((x) => ({ ...x, [k]: v }));
@@ -52,7 +61,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
     const clean = (list: Med[]) => list.filter((m) => m.name.trim());
     const next = await onSave({ ...rest, meds_stay: clean(d.meds_stay), meds_home: clean(d.meds_home), ...extra });
     setBusy(false);
-    if (next) setD(next.draft);
+    if (next) { setSaved(next.draft); setD(next.draft); keepDraft(key, null); }
     return next;
   };
 
@@ -92,7 +101,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
 
   return (
     <div>
-      <p className={noteText}>{d.no ? `No. ${d.no} · ` : ""}{view.days} days{view.doctor ? ` · ${view.doctor.name}` : ""}{d.final ? " · final" : " · draft"}. Nothing here is required; what is blank prints as a line to fill in by hand.</p>
+      <p className={noteText}>{d.no ? `No. ${d.no} · ` : ""}{view.days} days{view.doctor ? ` · ${view.doctor.name}` : ""}{d.final ? " · final" : admin ? " · draft" : " · draft, the centre makes it final"}. Nothing here is required; what is blank prints as a line to fill in by hand.</p>
       {locked ? <p className="mt-3 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold">The centre has made this summary final. Ask them if something needs changing.</p> : null}
       {LINES.map((group, g) => (
         <Section key={g} title={["The stay", "Where from", "On leaving", "Payment"][g]}>
