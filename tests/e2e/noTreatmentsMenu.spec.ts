@@ -18,5 +18,5 @@ test('a centre with no treatments of its own has no Therapies in the menu or Sea
   await expect(menu.getByRole('button', { name: /^Search/ })).not.toContainText('treatments');
   await menu.getByRole('button', { name: /^Search/ }).click();
   await page.getByRole('searchbox').or(page.getByPlaceholder('Name or room')).first().fill('zzqx');
-  await expect(page.getByText('No upcoming bookings match “zzqx”.')).toBeVisible();
+  await expect(page.getByText('Nothing matches “zzqx”. Try a name, a room, a class or a setting.')).toBeVisible();
 });
