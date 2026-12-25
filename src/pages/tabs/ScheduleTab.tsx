@@ -19,9 +19,11 @@ const flagsFor = (problems: { appointment_id: string | null; kind: string; probl
 /** A therapist out, by name as the menu says it (#829); part of the day said as when (#633): "Anjali leaves at 10:00", "Anjali away until 12:00". */
 const partDay = (p: { kind: string; what?: string; start_time?: string | null }) => {
   if (p.kind !== "STAFF_OFF") return null;
-  const m = p.what?.match(/^(\S+).* is not in from (\d\d:\d\d) to (\d\d:\d\d)/);
+  // Once under way the server's sentence opens with the guest ("Nisha is waiting: Ravi Gupta is not in"): it is Ravi who is away.
+  const what = p.what?.replace(/^.+? is waiting: /, "");
+  const m = what?.match(/^((?:Dr\.? )?\S+).* is not in from (\d\d:\d\d) to (\d\d:\d\d)/);
   if (m) return p.start_time && p.start_time < m[2] ? `${m[1]} leaves at ${m[2]}` : `${m[1]} away until ${m[3]}`;
-  const who = p.what?.match(/^(\S+).* is not in/)?.[1];
+  const who = what?.match(/^((?:Dr\.? )?\S+).* is not in/)?.[1];
   return who ? `${who} on leave` : null;
 };
 
