@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Lock, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -296,6 +296,12 @@ if (typeof window !== "undefined") window.addEventListener("popstate", () => { p
 export function BottomSheet({ open, onOpenChange, title, label, note, help, children, foot, onBack }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; /** The job's help page (docs/help), under the title. */ help?: string; /** The name a screen reader hears when the sheet shows no title. */ label?: string; note?: ReactNode; children: ReactNode; foot?: ReactNode; /** A sheet's second page: Back above the title. */ onBack?: () => void }) {
   const opener = useRef<HTMLElement | null>(null);
   const close = useRef(onOpenChange); close.current = onOpenChange;
+  // A sheet's next page starts at its top; Back returns to where the thumb was. Left alone, the body keeps the last page's scroll and hides the first lines.
+  const scroller = useRef<HTMLDivElement>(null);
+  const places = useRef<Record<string, number>>({});
+  const second = !!onBack;
+  useLayoutEffect(() => { if (!open) places.current = {}; }, [open]);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = (second ? 0 : places.current[title]) ?? 0; }, [title, second]);
   // Back is how a thumb dismisses a sheet on Android: an open sheet owns one history entry, and Back pops it and closes the sheet (#936).
   useEffect(() => {
     if (!open) return;
@@ -330,7 +336,7 @@ export function BottomSheet({ open, onOpenChange, title, label, note, help, chil
           <SheetTitle className={title ? "hyphens-auto break-words text-xl font-bold" : "sr-only"}>{title ? breakable(title) : label || "Dialog"}</SheetTitle>
         </div>
         {/* The fade softens a row sliced by the scroll edge (#975). */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 [mask-image:linear-gradient(to_bottom,#000_calc(100%-14px),transparent)]">
+        <div ref={scroller} onScroll={(e) => { places.current[title] = e.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 [mask-image:linear-gradient(to_bottom,#000_calc(100%-14px),transparent)]">
           {note ? <p className={`-mt-2 mb-3 ${noteText}`}>{note}</p> : null}
           {help ? <div className="-mt-3 mb-1"><HelpLink help={help} /></div> : null}
           {children}
@@ -397,12 +403,13 @@ export const ListGroup = ({ title, count, children }: { title?: string; /** A ba
 );
 
 /** The inbox behind the pill: sections, each a list of rows; empty sections do not show. */
-export function InboxSheet({ open, onOpenChange, title, sections, empty = "Nothing needs you.", children, foot, help }: { foot?: ReactNode; help?: string; open: boolean; onOpenChange: (o: boolean) => void; title: string; sections: { name: string; /** What needs action; information rows are not counted. */ count: number; body: ReactNode }[]; empty?: string; children?: ReactNode }) {
+export function InboxSheet({ open, onOpenChange, title, sections, empty = "Nothing needs you.", children, foot, help, after }: { foot?: ReactNode; /** A quiet line that ends the list. */ after?: ReactNode; help?: string; open: boolean; onOpenChange: (o: boolean) => void; title: string; sections: { name: string; /** What needs action; information rows are not counted. */ count: number; body: ReactNode }[]; empty?: string; children?: ReactNode }) {
   const shown = sections.filter((x) => x.body);
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title={title} foot={foot} help={help}>
       {children}
       {shown.length ? shown.map((x) => <div key={x.name}><div className="pb-1 pt-3 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">{x.name}{x.count > 0 ? ` · ${x.count}` : ""}</div>{x.body}</div>) : <Empty text={empty} />}
+      {after}
     </BottomSheet>
   );
 }

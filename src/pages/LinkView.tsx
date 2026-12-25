@@ -48,6 +48,15 @@ type GuestDay = Day & { leaves?: string | null; advice?: { before: string | null
 const longDay = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const shift = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
+const ends = (i: Item) => hm(toMin(i.start_time) + i.duration_minutes);
+/** Which of a therapist's treatments stand open: the one now or next, and the last one over but not ticked. The rest are a row each, so the day is read at a glance. */
+const inHand = (d: Day) => {
+  const left = d.items.filter((i) => !i.done && i.status !== "no_show");
+  if (left.length < 2) return left.map((i) => i.id);
+  if (d.date !== d.today) return [];
+  return [left.filter((i) => ends(i) <= d.now).pop(), left.find((i) => ends(i) > d.now)].flatMap((i) => (i ? [i.id] : []));
+};
+
 /** One reading: saved on leaving the box when it can be, asked about when it is unusual, refused in words when it cannot be. */
 function Reading({ field, value, save }: { field: string; value: string; save: (value: string, sure?: boolean) => void }) {
   const [typed, setTyped] = useState(value);
@@ -76,6 +85,9 @@ export default function LinkView() {
   const centreName = useCentreName("");
   const [day, setDay] = useState<GuestDay | null>(null);
   const [unfolded, setUnfolded] = useState<string[]>([]);
+  // What has stood open stays open until it is done: folding it as the clock moves on would lose a note half typed in it.
+  const [opened, setOpened] = useState<string[]>([]);
+  useEffect(() => { if (day) setOpened((o) => [...new Set([...o, ...inHand(day)])]); }, [day]);
   const [gone, setGone] = useState(false);
   const [raise, setRaise] = useState<{ appointment_id?: string } | null>(null);
   const [issueNote, setIssueNote] = useState("");
@@ -324,12 +336,19 @@ export default function LinkView() {
       {day.advice?.before ? <div className="mt-3"><ListGroup title="From the centre, for you"><TextRow label="Before treatment">{day.advice.before}</TextRow></ListGroup></div> : null}
       <div className="mt-3">
         {day.items.length === 0 && day.own_treatments === false && !day.off ? (classes.length ? null : <ListGroup><Empty text="No classes on this day." /></ListGroup>) : day.items.length === 0 && day.morning_check && day.date === day.today && !day.off ? null : day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
-          const end = hm(toMin(it.start_time) + it.duration_minutes);
+          const end = ends(it);
           const over = day.date < day.today || (day.date === day.today && end <= hm((toMin(day.now) + Math.floor((Date.now() - loadedAt.current) / 60000)) % 1440));
           const facts = [staff ? it.patient : null, it.room && !staff ? `in ${it.room}` : it.room, it.with.length ? `with ${it.with.join(" & ")}` : null].filter(Boolean).join(" · ");
           // A finished treatment folds to one row, so the next one is on the first screen (#640).
           if (staff && it.done && !unfolded.includes(it.id) && !said(it.id).length) {
             return <Row key={it.id} title={`${it.start_time}–${end} · ${it.therapy}`} facts={`Done · ${facts}`} trailing="Open ›" onClick={() => setUnfolded([...unfolded, it.id])} />;
+          }
+          if (staff && !it.done && !opened.includes(it.id) && !inHand(day).includes(it.id) && !said(it.id).length) {
+            return <Row key={it.id} title={`${it.start_time}–${end} · ${it.therapy}`} trailing="Open ›" onClick={() => setOpened([...opened, it.id])}
+              facts={<>{facts}{it.products?.length ? <span className="block">{it.products.join(", ")}</span> : null}
+                {it.was ? <span className="block font-semibold text-notice">Moved, it was {it.was}</span> : null}
+                {it.told?.map((u, i) => <span key={i} className="block font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</span>)}
+                {it.status === "no_show" ? <span className="block">Didn't come</span> : over ? <span className="block font-semibold text-notice">Not ticked as done</span> : null}</>} />;
           }
           return (
             <ItemRow key={it.id} form

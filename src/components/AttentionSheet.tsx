@@ -262,15 +262,16 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
       </>)];
   };
 
+  // Folded under a shared cause, a lone fix has no button of its own on the list.
+  const ownButton = causes.some((g) => g.includes(fixable[0]) && (g.length < 2 || opened.includes(g[0].what)));
+
   // The sheet opens on whatever day is on screen, so it names that day (#193).
   const dayName = day === today ? "Today" : dayText(day);
   return (
     <InboxSheet open={open} onOpenChange={onOpenChange} title={dayName} empty="Nothing else needs you." help="s1-morning-glance"
-      // The one bulk action sits under the thumb (#1074); the rules link is the quiet line below it.
-      foot={<div className="space-y-1">
-        {fixable.length ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? "Make this change" : `Make these ${fixable.length} changes`}</Btn> : null}
-        <Btn kind="quiet" onClick={() => { onOpenChange(false); openRules(); }}>Choose what shows here ›</Btn>
-      </div>}
+      // The one bulk action sits under the thumb (#1074). A single fix is already on its row, in words; the rules link, rarely wanted, ends the list.
+      foot={fixable.length > 1 || (fixable.length === 1 && !ownButton) ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? "Make this change" : `Make these ${fixable.length} changes`}</Btn> : undefined}
+      after={<div className="mt-4"><Btn kind="quiet" onClick={() => { onOpenChange(false); openRules(); }}>Choose what shows here ›</Btn></div>}
       // The one inbox for the whole app (story 1). Patients and Team come from the rules in Settings, What needs you; empty sections do not show.
       sections={[{
         name: "To fix", count: act.length + urgent.length,

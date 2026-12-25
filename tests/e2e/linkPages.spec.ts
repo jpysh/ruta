@@ -76,3 +76,24 @@ test('how to come to a treatment is said above the treatments, what to do after 
   expect(before).toBeLessThan(treatment);
   expect(treatment).toBeLessThan(after);
 });
+
+test('therapist link: the treatment now stands open, the rest are a row each, and an opened one stays open', async ({ page }) => {
+  const item = (id: string, start_time: string, more = {}) => ({ id, start_time, duration_minutes: 60, status: 'confirmed', therapy: `Therapy ${id}`, description: null, room: 'Ganesha', with: [], patient: `Guest ${id}`, products: [`Oil ${id}`], checklist: [{ text: 'Room prepared', required: false, done: false }], done: null, ...more });
+  const day = { who: { kind: 'therapist', name: 'Lata' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '12:15',
+    items: [item('a', '09:00'), item('b', '10:00', { status: 'no_show' }), item('c', '11:00'), item('d', '12:00'), item('e', '14:00')] };
+  await page.route('**/api/public/link/**', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: day }) : r.fulfill({ json: {} })));
+  await page.clock.install();
+  await page.goto('/l/anylinkanylinkanylinkany');
+  // Now (d), and the last one over but not ticked (c).
+  await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /^09:00.*Not ticked as done/s })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^10:00.*Didn't come/s })).toBeVisible();
+  await page.getByRole('button', { name: /^14:00.*Guest e.*Oil e/s }).click();
+  await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(3);
+  // Two hours on and read again: what stood open is not folded under the hands of whoever is typing in it.
+  day.now = '14:15';
+  await page.clock.fastForward(6000); await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(3);
+  await page.getByRole('checkbox', { name: 'Done' }).last().click();
+  await expect(page.getByRole('button', { name: /^14:00.*Done/s })).toBeVisible();
+});
