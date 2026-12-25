@@ -718,13 +718,14 @@ const AdminDashboard = () => {
         // Still prints with problems open: the admin may be printing on purpose, so the sheet only says so (#134, #1030).
         printProblems={{ count: evening ? tomorrowFix : dayCheck.problems.filter((p) => p.problem_class === 'blocking').length, fix: () => { if (evening) setCurrentDate(dayDate(tomorrowKey)); setShowAttention(true); } }}
         hasGuestRooms={hasGuestRooms}
+        treats={treats}
         plus={plusFor}
         // One search: on Patients it filters that list, anywhere else it searches the day.
         search={['team', 'rooms', 'therapies', 'events'].includes(activeTab)
           ? { query: listQuery, setQuery: setListQuery, on: listSearching, setOn: setListSearching, placeholder: activeTab === 'team' ? 'Search staff' : `Search ${activeTab}`, label: `Search ${activeTab === 'team' ? 'staff' : activeTab}`, start: () => setListSearching(true) }
           : activeTab === 'patients'
           ? { query: patientsScreen.query, setQuery: patientsScreen.setQuery, on: patientsScreen.searching, setOn: patientsScreen.setSearching, placeholder: inWords('Search patients'), label: inWords('Search patients'), start: () => patientsScreen.setSearching(true) }
-          : { query: scheduleScreen.query, setQuery: scheduleScreen.setQuery, on: scheduleScreen.searching, setOn: scheduleScreen.setSearching, placeholder: 'Name, therapy or room', label: 'Search', hint: inWords('Patients, therapists, treatments, any day'), start: () => { go('schedule'); scheduleScreen.setSearching(true); } }}
+          : { query: scheduleScreen.query, setQuery: scheduleScreen.setQuery, on: scheduleScreen.searching, setOn: scheduleScreen.setSearching, placeholder: treats ? 'Name, therapy or room' : 'Name or room', label: 'Search', hint: inWords(treats ? 'Patients, therapists, treatments, any day' : 'Patients, therapists, any day'), start: () => { go('schedule'); scheduleScreen.setSearching(true); } }}
         // A patient with nothing booked is a rest day, not a note (#144).
         attention={{
           fix: dayCheck.problems.filter((p) => p.problem_class === 'blocking' || (p.urgent && !dismissed.includes(p.id))).length + tomorrowFix + needCount(attention.items),
