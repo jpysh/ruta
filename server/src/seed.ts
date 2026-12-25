@@ -38,6 +38,8 @@ function overlaps(aS: number, aE: number, bS: number, bE: number) { return Math.
 // disagree, and the demo opens with the problem it exists to show missing.
 const CENTRE_TZ = process.env.ADMIN_TZ || 'Asia/Kolkata';
 const centreYmd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: CENTRE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// A stored day is midnight UTC, so it is read in UTC: in a zone west of Greenwich centreYmd gives the day before.
+const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 const centreToday = () => new Date(`${centreYmd(new Date())}T00:00:00.000Z`);
 
 async function ensureAdmin() {
@@ -158,14 +160,14 @@ async function main() {
   // reassignment are what the seeded day exists to show, and leave drawn only
   // from weekdays left every Saturday and Sunday without it.
   const onLeaveToday = staff[staff.length - 1];
-  await prisma.timeOff.create({ data: { entity_type: 'staff', entity_id: onLeaveToday.id, date: new Date(centreYmd(startRange)), description: 'Personal leave' } });
+  await prisma.timeOff.create({ data: { entity_type: 'staff', entity_id: onLeaveToday.id, date: startRange, description: 'Personal leave' } });
   for (const s of staff) {
     let count = 0;
-    const used: Set<string> = new Set(s.id === onLeaveToday.id ? [centreYmd(startRange)] : []);
+    const used: Set<string> = new Set(s.id === onLeaveToday.id ? [dayKey(startRange)] : []);
     while (count < 5) {
       const d = new Date(startRange);
       d.setDate(d.getDate() + Math.floor(random() * 90));
-      const key = centreYmd(d);
+      const key = dayKey(d);
       if (!isBusinessDay(d) || used.has(key)) continue;
       used.add(key);
       // Midnight of the day, as the scheduler matches it; the time of day the seed

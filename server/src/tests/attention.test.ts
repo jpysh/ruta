@@ -8,6 +8,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
+import { centreTime } from './centreTime.js';
 
 const API_BASE = process.env.API_BASE || `http://127.0.0.1:${process.env.PORT || 4100}/api`;
 const TAG = 'Attntest';
@@ -84,8 +85,8 @@ async function main() {
     await call('PATCH', `/patients/${clara.id}/stays/${claraStay.id}/form-c`, { filed: true });
     o = await read();
     assert.deepEqual(mine('form_c'), [], 'filed, it is no longer raised');
-    // Filed at 01:30 in India on the 21st is the 21st, not the UTC 20th (#448).
-    await prisma.patientStay.update({ where: { id: claraStay.id }, data: { form_c_filed: new Date('2030-08-20T20:00:00.000Z') } });
+    // Filed at 01:30 on the 21st is the 21st: in India that is still the UTC 20th (#448).
+    await prisma.patientStay.update({ where: { id: claraStay.id }, data: { form_c_filed: await centreTime('2030-08-21', '01:30', prisma) } });
     assert.equal((await call('GET', `/patients/${clara.id}/day?date=${DAY}`)).form_c.filed, '2030-08-21');
     // A guest from France who left yesterday without it filed is still asked (#448).
     const dora = await prisma.patient.create({ data: { name: `${TAG} Dora`, gender: 'female', country: 'France' } });

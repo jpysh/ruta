@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { autoSchedule } from '../scheduler';
 import { requireDemoData } from './demoGuard.js';
+import { centreTime } from './centreTime.js';
 
 async function main() {
   const prisma = new PrismaClient();
@@ -81,26 +82,19 @@ async function main() {
     const sdRoom = await prisma.therapyRoom.create({ data: { name: 'Same Day Room', amenities: ['massage_table'], is_active: true, weekly_schedule: { thursday: { start: '09:00', end: '18:00' }, friday: { start: '09:00', end: '18:00' }, wednesday: { start: '09:00', end: '18:00' }, tuesday: { start: '09:00', end: '18:00' }, monday: { start: '09:00', end: '18:00' }, saturday: { start: '09:00', end: '18:00' }, sunday: { start: '09:00', end: '18:00' } } } });
     const sdStaff = await prisma.staff.create({ data: { name: 'Same Day Staff', gender: 'other', is_active: true, specializations: [sdTherapy.id], weekly_schedule: { thursday: { start: '09:00', end: '18:00' }, friday: { start: '09:00', end: '18:00' }, wednesday: { start: '09:00', end: '18:00' }, tuesday: { start: '09:00', end: '18:00' }, monday: { start: '09:00', end: '18:00' }, saturday: { start: '09:00', end: '18:00' }, sunday: { start: '09:00', end: '18:00' } } } });
     const sdPatient = await prisma.patient.create({ data: { name: 'Same Day Patient', gender: 'other' } });
-    // "Now" is 11:00 on the anchor day, passed in, so the guard is tested at
+    // "Now" is 16:30 on the anchor day at the centre, passed in, so the guard is tested at
     // the same hour on every run instead of whenever CI happens to start.
-    const now = new Date(anchor); now.setHours(11, 0, 0, 0);
-    const nowM = now.getHours() * 60 + now.getMinutes();
     const sdStart = anchor.toISOString().slice(0,10);
-    const toStr = (m: number) => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
-    const prefStart = toStr(Math.max(0, nowM - 60));
-    const prefEnd = toStr(Math.min(23*60+59, nowM + 30));
-    const sdPayload = { patient_id: sdPatient.id, therapy_id: sdTherapy.id, total_sessions: 1, preferred_days: ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'], preferred_time_range: { start: prefStart, end: prefEnd }, start_date: sdStart, end_date: sdStart, preview_only: false, now: now.toISOString() };
+    const now = await centreTime(sdStart, '16:30', prisma);
+    const sdPayload = { patient_id: sdPatient.id, therapy_id: sdTherapy.id, total_sessions: 1, preferred_days: ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'], preferred_time_range: { start: '10:00', end: '11:30' }, start_date: sdStart, end_date: sdStart, preview_only: false, now: now.toISOString() };
     const sdRes = await Promise.race([ autoSchedule(sdPayload, prisma), new Promise((resolve) => setTimeout(() => resolve({ success: false, appointments: [], conflicts: { reason: 'TEST_TIMEOUT', alternatives: [] } }), 6000)) ]) as any;
     if (sdRes.success) { console.error('Expected same-day guard to block scheduling'); process.exit(11); }
     const sdDetails = sdRes.conflicts?.details as any;
     if (!sdDetails?.same_day_guard_applied) { console.error('Expected same_day_guard_applied detail'); process.exit(12); }
-    // 04:00 UTC is 09:30 in Kolkata: a 09:00 start has gone on the centre's clock, though not on the server's (#774).
-    if ((await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone === 'Asia/Kolkata') {
-      const tzPayload = { ...sdPayload, preferred_time_range: { start: '09:00', end: '11:00' }, preview_only: true, now: `${sdStart}T04:00:00.000Z` };
-      const tzRes = await autoSchedule(tzPayload, prisma) as any;
-      const at = (tzRes.suggestions || [])[0]?.start_time;
-      if (!at || at < '09:30') { console.error('A course was offered before now on the centre clock:', at, tzRes.conflicts); process.exit(13); }
-    }
+    // At 09:30 a 09:00 start has gone on the centre's clock, though not on the server's: in India it is 04:00 UTC (#774).
+    const tzRes = await autoSchedule({ ...sdPayload, preferred_time_range: { start: '09:00', end: '11:00' }, preview_only: true, now: (await centreTime(sdStart, '09:30', prisma)).toISOString() }, prisma) as any;
+    const at = (tzRes.suggestions || [])[0]?.start_time;
+    if (!at || at < '09:30') { console.error('A course was offered before now on the centre clock:', at, tzRes.conflicts); process.exit(13); }
     // The first hour of every day is taken: each later day must still get its session (#780).
     const days = ['2030-01-02', '2030-01-03', '2030-01-04', '2030-01-05'];
     const other = (await prisma.therapy.findFirst({ where: { id: { not: sdTherapy.id } } }))!.id;
