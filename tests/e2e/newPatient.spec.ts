@@ -73,6 +73,19 @@ test('a save refused for too many changes says so, not a guess', async ({ page }
   await expect(page.getByText(/consultation time|Could not save/)).toHaveCount(0);
 });
 
+test('a save with no signal says so, and does not blame the consultation time', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'New patient', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Name', { exact: true }).fill('E2E No Signal');
+  await sheet.getByRole('button', { name: 'Female' }).click();
+  await expect(sheet.getByText('First consultation')).toBeVisible({ timeout: 15000 });
+  await page.route('**/api/patients', (route) => route.request().method() === 'POST' ? route.abort() : route.continue());
+  await sheet.getByRole('button', { name: 'Add patient' }).click();
+  await expect(page.getByText(/No signal, so nothing was saved/).first()).toBeVisible();
+  await expect(page.getByText(/Choose another consultation time/)).toHaveCount(0);
+});
+
 test('a double tap on Add on a slow network adds the patient once', async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: ADMIN })).json();
   const headers = { Authorization: `Bearer ${token}` };

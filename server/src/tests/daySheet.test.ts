@@ -246,6 +246,14 @@ async function main() {
       assert.match(execFileSync('pdfinfo', [pdfPath]).toString(), /Pages:\s+1\n/, 'A quiet day runs past one page');
     }
 
+    // On the team's sheet a therapist looks for their own name, so it prints larger than what is in the boxes, on the same one page.
+    const team = await generateTherapistRotaPdf(quietDay, prisma);
+    const box = typeHeight(team);
+    const own = therapists[0].name.split(/\s+/).pop()!.replace(/[^\p{L}]/gu, '');
+    const names = [...execFileSync('pdftotext', ['-bbox', pdfPath, '-']).toString().matchAll(new RegExp(`yMin="([\\d.]+)" xMax="[\\d.]+" yMax="([\\d.]+)">${own}<`, 'g'))].map((m) => Number(m[2]) - Number(m[1]));
+    assert.ok(Math.max(...names) > box, `A therapist's name prints at ${Math.max(...names)}, the boxes at ${box}`);
+    assert.match(execFileSync('pdfinfo', [pdfPath]).toString(), /Pages:\s+1\n/, 'Large names added a page');
+
     console.log(`Day sheet: ${expected.length} people on ${pages} pages, all present, in order, no empty boxes.`);
   } finally {
     await tidy(prisma).catch(() => {});

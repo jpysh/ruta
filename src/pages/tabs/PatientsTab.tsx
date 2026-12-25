@@ -653,7 +653,8 @@ export function usePatientsScreen({ patients, setPatients, staff, therapyNameByI
     });
     if (!res.ok) {
       const why = await res.json().catch(() => ({}));
-      toast.error(why.reason === 'ROOM_TAKEN' || res.status === 429 ? why.message : why.message ? `${why.message} Choose another consultation time.` : inWords('Could not save the patient'), refusalHelp(why.reason));
+      // Only a refused consultation is answered by another time; no signal is not.
+      toast.error(why.reason === 'ROOM_TAKEN' || (why.message && res.status !== 409) ? why.message : why.message ? `${why.message} Choose another consultation time.` : inWords('Could not save the patient'), refusalHelp(why.reason));
       return;
     }
     const created = await res.json();
