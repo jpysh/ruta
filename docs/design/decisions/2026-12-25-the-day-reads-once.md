@@ -7,6 +7,6 @@
   over six seconds, the day opens on the usual hours.
 - **Therapies, staff, rooms and patients are read side by side, once.** A plain change of day keeps them.
   After a save, coming back to the phone, a visit to another screen or a failed read, the next day reads
-  them again.
+  them again. A read that fails keeps what is on screen.
 - **The day check is asked for with the day**, not a second time when the week arrives. Every later change
   to the day still asks again.

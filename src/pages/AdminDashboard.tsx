@@ -224,8 +224,11 @@ const AdminDashboard = () => {
   // The centre's lists, read once and side by side; a change of day keeps them. The next day read asks for them again after a failed read,
   // a save, coming back to the phone or a visit to another screen, since any of those may have changed one.
   const lists = useRef<Promise<void> | null>(null);
+  // The therapies last read, so staff read without them still say what each gives.
+  const lastTherapies = useRef<ApiTherapy[]>([]);
   const readLists = () => (lists.current ??= (async () => {
-      const read = <T,>(path: string) => fetchJsonWithTimeout<T[]>(`${API_BASE}${path}`, 6000, true).catch((): T[] => { lists.current = null; return []; });
+      // A read that fails is null and keeps what is on screen: an empty list would take every name off the day.
+      const read = <T,>(path: string) => fetchJsonWithTimeout<T[]>(`${API_BASE}${path}`, 6000, true).catch(() => { lists.current = null; return null; });
       try {
         const [t, s, r, p] = await Promise.all([
           read<ApiTherapy>('/therapies'),
@@ -233,16 +236,13 @@ const AdminDashboard = () => {
           read<ApiRoom>('/rooms'),
           read<ApiPatient>('/patients'),
         ]);
-        setTherapies(t.map((x) => ({ id: x.id, name: x.name, duration: x.duration_minutes, amenities: x.required_amenities, genderMatch: x.requires_gender_match, staffRequired: x.staff_required ?? 1, once: !!x.once_per_course, purification: !!x.is_purification, before: !!x.before_purification, consultation: !!x.is_consultation, checklist: x.checklist || [], vitals: x.vitals || ["bp"] })));
-        setStaff(s.map((x) => ({ id: x.id, name: x.name, role: x.role, morningCheck: x.morning_check, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", specializations: x.specializations.map((id) => t.find((k) => k.id === id)?.name).filter((n): n is string => !!n), phone: x.phone ?? "", schedule: "", hours: x.weekly_schedule, status: (typeof x.is_active === 'boolean' ? (x.is_active ? 'Active' : 'Inactive') : (x.status === 'Active' ? 'Active' : 'Inactive')) })));
-        setRoomsList(r.map((x) => ({ id: x.id, name: x.name, amenities: x.amenities, schedule: "", status: x.is_active ? "Active" : "Maintenance" })));
-        setPatients(p.map((x) => ({ id: x.id, name: x.name, phone: x.phone ?? "", email: x.email ?? "", gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", dob: x.date_of_birth ? new Date(x.date_of_birth).toISOString().slice(0,10) : "", emergencyContact: x.emergency_contact ?? "", emergencyPhone: x.emergency_phone ?? "", address: (x as { address?: string | null }).address ?? "", country: (x as { country?: string | null }).country ?? "", idNumber: (x as { id_number?: string | null }).id_number ?? "", passportUntil: (x as { passport_valid_until?: string | null }).passport_valid_until ?? "", visaNumber: (x as { visa_number?: string | null }).visa_number ?? "", visaValidUntil: (x as { visa_valid_until?: string | null }).visa_valid_until ?? "", registrationNumber: (x as { registration_number?: string | null }).registration_number ?? "", medicalNotes: x.medical_notes ?? "", actualStart: x.Stays?.[0]?.start_date || "", actualEnd: x.Stays?.[0]?.end_date || "", stays: x.Stays || [], preferredStaffId: (x as { preferred_staff_id?: string | null }).preferred_staff_id ?? null })));
+        if (t) lastTherapies.current = t;
+        if (t) setTherapies(t.map((x) => ({ id: x.id, name: x.name, duration: x.duration_minutes, amenities: x.required_amenities, genderMatch: x.requires_gender_match, staffRequired: x.staff_required ?? 1, once: !!x.once_per_course, purification: !!x.is_purification, before: !!x.before_purification, consultation: !!x.is_consultation, checklist: x.checklist || [], vitals: x.vitals || ["bp"] })));
+        if (s) setStaff(s.map((x) => ({ id: x.id, name: x.name, role: x.role, morningCheck: x.morning_check, gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", specializations: x.specializations.map((id) => lastTherapies.current.find((k) => k.id === id)?.name).filter((n): n is string => !!n), phone: x.phone ?? "", schedule: "", hours: x.weekly_schedule, status: (typeof x.is_active === 'boolean' ? (x.is_active ? 'Active' : 'Inactive') : (x.status === 'Active' ? 'Active' : 'Inactive')) })));
+        if (r) setRoomsList(r.map((x) => ({ id: x.id, name: x.name, amenities: x.amenities, schedule: "", status: x.is_active ? "Active" : "Maintenance" })));
+        if (p) setPatients(p.map((x) => ({ id: x.id, name: x.name, phone: x.phone ?? "", email: x.email ?? "", gender: x.gender === "male" ? "Male" : x.gender === "female" ? "Female" : "Other", dob: x.date_of_birth ? new Date(x.date_of_birth).toISOString().slice(0,10) : "", emergencyContact: x.emergency_contact ?? "", emergencyPhone: x.emergency_phone ?? "", address: (x as { address?: string | null }).address ?? "", country: (x as { country?: string | null }).country ?? "", idNumber: (x as { id_number?: string | null }).id_number ?? "", passportUntil: (x as { passport_valid_until?: string | null }).passport_valid_until ?? "", visaNumber: (x as { visa_number?: string | null }).visa_number ?? "", visaValidUntil: (x as { visa_valid_until?: string | null }).visa_valid_until ?? "", registrationNumber: (x as { registration_number?: string | null }).registration_number ?? "", medicalNotes: x.medical_notes ?? "", actualStart: x.Stays?.[0]?.start_date || "", actualEnd: x.Stays?.[0]?.end_date || "", stays: x.Stays || [], preferredStaffId: (x as { preferred_staff_id?: string | null }).preferred_staff_id ?? null })));
       } catch {
         lists.current = null;
-        setTherapies([]);
-        setStaff([]);
-        setRoomsList([]);
-        setPatients([]);
       }
   })());
   useEffect(() => { void readLists(); }, []);

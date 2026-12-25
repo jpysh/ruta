@@ -40,4 +40,16 @@ test('the day reads each thing once, and still reads again on a change of day an
   calls = [];
   await page.getByRole('button', { name: 'Fri 15 Mar', exact: true }).first().click();
   await expect.poll(() => lists.map(count)).toEqual([1, 1, 1, 1]);
+
+  // A read that fails then keeps the staff already known, it does not empty them.
+  await page.route((u) => u.pathname === '/api/staff', (r) => r.fulfill({ status: 500, json: {} }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const failed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/staff');
+  await page.getByRole('button', { name: 'Thu 14 Mar', exact: true }).first().click();
+  await failed;
+  const person = (await (await request.get('/api/staff', { headers: { Authorization: `Bearer ${token}` } })).json()).find((x: { role: string }) => x.role === 'therapist').name;
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Search/ }).click();
+  await page.getByPlaceholder('Name, therapy or room').fill(person);
+  await expect(page.getByRole('button', { name: new RegExp(`^${person}\\s*Therapist`) })).toBeVisible();
 });
