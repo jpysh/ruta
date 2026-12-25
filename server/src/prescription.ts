@@ -23,6 +23,8 @@ export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toL
 
 /** Words that turn a line into its opposite, or into something the app cannot book as "so many days". */
 const TURNS = /\b(no|not|avoid|stop|stopped|without|except|contra\w*|never|nil|hold|if|unless|until|till|sos|prn|after|before|from|then|alternate|alt|every|twice|thrice|bd|bid|tds|tid|weekly|optional|or|previous|past|earlier|last)\b/i;
+/** Of those, the ones that change the therapy printed above them when they stand on a line of their own. */
+const CHANGES = /\b(if|unless|until|till|sos|prn|alternate|alt|every|twice|thrice|bd|bid|tds|tid|weekly|optional|only|gap)\b/i;
 /** Words that say nothing the app needs: which oil, how long, once a day. */
 const HARMLESS = [
   /\(?\bwith\s+[a-z][a-z -]{2,40}?\s(oil|thailam|tailam|taila|powder|choornam|churna)\b\)?/gi,
@@ -52,10 +54,13 @@ export function readPaper(text: string, therapies: PaperTherapy[], diets: PaperD
   const totals = new Set<number>();
   const dietLines: string[] = [];
   let reading = true, tableOfDays = false;
+  /** How many therapies the line just above filled, so that "on alternate days" printed under it can take them back. */
+  let above = 0, seen = false;
   for (const raw of text.split('\n')) {
     const line = raw.replace(/[|[\]{}_~*•●▪—–]+/g, ' ').replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+/u, '').trim();
     if (!/\p{L}{2}/u.test(line)) continue;
     const name = /^(?:patient(?:'s)?(?:\s*name)?|name(?:\s+of\s+(?:the\s+)?patient)?)\s*[:.-]\s*(?:(?:mr|mrs|ms|miss)\b\.?\s*)?([\p{L}][\p{L} .'-]{1,60})/iu.exec(line);
+    const filled = above; above = 0;
     if (name) { out.named ??= name[1].replace(/\s+(age|sex|gender|date|room|uhid|reg|dob)\b.*$/i, '').trim(); continue; }
     if (/^diet\b/i.test(line)) { dietLines.push(line.replace(/^diet(\s+(plan|advised|advice))?\s*[:.-]?\s*/i, '')); continue; }
     const total = /^(?:(?:total|course|plan|treatment|stay)\s+)?(?:duration|course|plan|stay|total)\s*(?:of\s+(?:treatment|stay|course)\s*)?[:.-]?\s*(\d{1,2})\s*days?\.?$/i.exec(line);
@@ -63,6 +68,11 @@ export function readPaper(text: string, therapies: PaperTherapy[], diets: PaperD
 
     const words = line.replace(/^\(?\d{1,2}(\s*[.)]\s*|\s+(?=\p{L}))/u, '').split(' ');
     const first = starts(words);
+    // "On alternate days" or "stop if fever" under a therapy changes it: neither is filled, and both are shown.
+    if (!first && reading && seen && CHANGES.test(line) && (/\b(if|unless|until|till)\b/i.test(line) || !PAST.test(line))) {
+      out.unread.push(...new Set(out.lines.splice(out.lines.length - filled, filled).map((l) => l.text)), line);
+      continue;
+    }
     if (!first) {
       // A heading says whether what follows is to be booked. "Past treatments" comes before "treatments".
       if (words.length <= 6 && !/\d/.test(line)) {
@@ -70,9 +80,10 @@ export function readPaper(text: string, therapies: PaperTherapy[], diets: PaperD
         else if (NOW.test(line)) { reading = true; tableOfDays = /\b(days|sessions)\b/i.test(line) && !/\b(min|mins|minutes|time|per|week|weekly|month)\b/i.test(line); }
         if (!mentions(line)) continue;
       }
-      if (mentions(line) || /\d\s*(days?|sessions?|sittings?)\b/i.test(line)) out.unread.push(line);
+      if (mentions(line) || /\d\s*(days?|sessions?|sittings?)\b/i.test(line) || (reading && /[x×]\s*\d{1,2}\b/i.test(line))) out.unread.push(line);
       continue;
     }
+    seen = true;
     if (!reading) { out.unread.push(line); continue; }
     // "Abhyanga + Bashpa Sweda 7 days": each named in full, or none is read.
     const given = [first.t];
@@ -90,11 +101,12 @@ export function readPaper(text: string, therapies: PaperTherapy[], diets: PaperD
     const n = said ? +said[1] : 0;
     if (!clear || n < 1 || n > 28) {
       // "Daily" is every day of the plan, once the paper says how long that is.
-      if (clear && /^[\s:.,-]*daily[\s.,]*$/i.test(left)) for (const t of given) out.lines.push({ therapy_id: t.id, sessions: 0, text: line });
+      if (clear && /^[\s:.,-]*daily[\s.,]*$/i.test(left)) { for (const t of given) out.lines.push({ therapy_id: t.id, sessions: 0, text: line }); above = given.length; }
       else out.unread.push(line);
       continue;
     }
     for (const t of given) out.lines.push({ therapy_id: t.id, sessions: n, text: line });
+    above = given.length;
   }
   const days = totals.size === 1 ? [...totals][0] : null;
   if (days && days >= 1 && days <= 28) out.days = days;
