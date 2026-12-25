@@ -182,6 +182,8 @@ export default function MakeItMine() {
       out.added.push(p);
       if (seen && !visit) out.unseen.push(p.name);
     }
+    // The box below says it by name; the app's own "No signal" toast would cover the button at large text.
+    if (out.failed.length) toast.dismiss("not-saved");
     setDone(out);
   };
   const again = async (d: Done) => { setBusy(true); try { await add(d.failed.map((f) => f.who), d); } finally { setBusy(false); } };
@@ -243,7 +245,7 @@ export default function MakeItMine() {
           <div className="mt-4">
             <Callout tone="alert" title={`${plural(done.failed.length, "patient")} not added`} actions={<Btn inline disabled={busy} onClick={() => void again(done)}>{busy ? "Adding…" : "Try again"}</Btn>}>
               {done.failed.map((f, i) => <span key={i} className="mt-1 block break-words"><b>{f.who.name}</b>: {f.why}</span>)}
-              <span className="mt-1 block">{inWords("Try again here, or note the names and add them from Patients.")}</span>
+              <span className="mt-1 block">{inWords("They can also be added later from Patients.")}</span>
             </Callout>
           </div>
         ) : null}
