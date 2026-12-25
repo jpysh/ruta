@@ -257,7 +257,6 @@ async function therapistsFree(date: string, therapyId?: string, residentId?: str
   const open = toMinutes(ctx.settings?.opening_time || '09:00');
   const close = toMinutes(ctx.settings?.closing_time || '18:00');
   const byId = new Map(ctx.staff.map((s) => [s.id, s]));
-  const therapyName = new Map(ctx.therapies.map((t) => [t.id, t.name]));
   return staffDay(ctx)
     .map((d) => ({ d, s: byId.get(d.staff_id)! }))
     .filter(({ s }) => !therapy || gives(s, therapy))
@@ -274,7 +273,7 @@ async function therapistsFree(date: string, therapyId?: string, residentId?: str
         therapist_id: s.id,
         name: s.name,
         gender: s.gender,
-        trained_in: s.specializations.map((id) => therapyName.get(id)).filter(Boolean),
+        trained_in: ctx.therapies.filter((t) => t.is_active && gives(s, t)).map((t) => t.name),
         off: d.off,
         free: d.off ? [] : free.filter((f) => f.from < f.to),
         busy: d.busy.map((b) => ({ from: hhmm(b.s), to: hhmm(b.e), what: b.label })),
@@ -477,7 +476,7 @@ export function buildServer() {
           prisma.therapy.findMany({ where: { is_active: true }, orderBy: { name: 'asc' } }),
         ]);
         return reply(`${plural(staff.length, 'therapist')}.`, {
-          therapists: staff.map((s) => ({ therapist_id: s.id, name: s.name, gender: s.gender, trained_in: s.specializations.map((id) => therapies.find((t) => t.id === id)?.name).filter(Boolean) })),
+          therapists: staff.map((s) => ({ therapist_id: s.id, name: s.name, gender: s.gender, trained_in: therapies.filter((t) => gives(s, t)).map((t) => t.name) })),
           therapies: therapies.map((t) => ({ therapy_id: t.id, name: t.name, minutes: t.duration_minutes, therapists_needed: t.staff_required, same_gender: t.requires_gender_match })),
         });
       }
