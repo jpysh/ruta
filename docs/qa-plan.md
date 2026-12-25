@@ -18,11 +18,12 @@ tests, releases, backups or hosting. How each test runs is in `testing.md`.
 
 While no centre has real users of its own, a release goes out when there is something worth shipping (24 Dec 2026).
 
-1. Number it: `"version"` in both `package.json` files (lockfiles inside `node:24-slim`), merged first;
-   `scripts/check-version.mjs` fails CI on main once a tag is newer than the files (#1352).
-2. On that commit: `scripts/migration-test.sh` on a copy of a real backup, the full browser set, and a walk at phone
-   size as an admin (`hosting/tuesday-walk.md`, steps 1 to 5) and as every role (`scripts/walk-roles.mjs`, then `TEXT=200`). Anything red stops it.
-   The full browser set and the server tests after closing time also run on each merge (`release.yml`), so look there first.
+1. Build one release branch: main, the reviewed pull requests that go out, and the number (`"version"` in both
+   `package.json` files and their lockfiles; `scripts/check-version.mjs` fails CI on main once a tag is newer, #1352).
+2. Test that one commit, all at once: `scripts/migration-test.sh` on a copy of a real backup, the full browser set
+   (`gh workflow run release.yml --ref <branch>`), and a walk at phone size as an admin (`hosting/tuesday-walk.md`, steps
+   1 to 5) and as every role (`scripts/walk-roles.mjs`, then `TEXT=200`). Anything red stops it. Merge the pull requests,
+   then the branch, and go on only if main has the same content as the tested commit (`git diff --quiet`).
 3. `touch ~/ruta-data/update-now`. The host tests the version once more, backs up each centre, updates it and checks
    `/api/health`. If one fails, every centre goes back to the old app version, never the database.
 4. Check every centre, then publish the version they run as a GitHub release: self-hosted installs update to the newest
