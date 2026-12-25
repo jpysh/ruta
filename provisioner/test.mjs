@@ -66,6 +66,11 @@ console.log('provisioner lifecycle ok');
   const kept = JSON.parse(readFileSync(`${process.env.RUTA_DATA}/provisioner.json`, 'utf8')).signups;
   assert.deepEqual(kept.map((s) => s.email), ['a@b.co'], 'the manager kept the sign-up');
   assert.equal((await fetch(`${base}/signup`, { method: 'POST', body: new URLSearchParams({ centre: 'Om', email: 'a@b.co' }) })).status, 429, 'the box sees what the manager kept');
+  // A refused sign-up keeps what was typed, never as markup.
+  const refused = await fetch(`${base}/signup`, { method: 'POST', body: new URLSearchParams({ centre: 'Om "><script>x', email: 'a"<b', ref: 'friend-1' }) });
+  const again = await refused.text();
+  assert.equal(refused.status, 400);
+  assert.ok(again.includes('value="Om &#34;&#62;&#60;script&#62;x"') && again.includes('value="a&#34;&#60;b"') && again.includes('name="ref" value="friend-1"'), 'the form came back empty or unescaped');
   assert.equal((await fetch(`${base}/feedback`, { method: 'POST', body: '{"text":"x"}' })).status, 404, 'feedback needs the key');
   // A box that is not trusted: a forged sign-up past the day's limit is dropped by the manager.
   const { writeFileSync } = await import('node:fs');

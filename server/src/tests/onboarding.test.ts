@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { requireDemoData } from './demoGuard.js';
 import { nextConsultations } from '../cardChoices.js';
+import { gives } from '../availability.js';
 import { autoSchedule } from '../scheduler.js';
 import { NotExample, wipeDemo, makeItMine, EXAMPLE_ADDRESS, exampleLogo } from '../demoData.js';
 
@@ -141,7 +142,8 @@ async function main() {
       assert.equal(active.filter((t) => !t.is_consultation).length, 4, 'An unticked therapy is still offered, or a pasted one is missing');
       assert.ok(active.some((t) => t.is_consultation), 'The consultation was switched off; no resident could be seen');
       const ravi = await tx.staff.findFirst({ where: { name: 'Ravi' } });
-      assert.deepEqual([...(ravi?.specializations ?? [])].sort(), active.filter((t) => !t.is_consultation).map((t) => t.id).sort(), 'A new therapist cannot give the ticked and pasted therapies');
+      const later = await tx.therapy.create({ data: { name: 'Added Later Test', duration_minutes: 60, required_amenities: [] } });
+      assert.deepEqual([...active, later].filter((t) => !t.is_consultation && !gives(ravi!, t)).map((t) => t.name), [], 'A new therapist cannot give a ticked, pasted or later therapy');
       const s = await tx.settings.findUnique({ where: { id: 'singleton' } });
       assert.equal(s?.demo_data, false); assert.equal(s?.setup_complete, true); assert.equal(s?.centre_name, 'Mine Test Centre');
       assert.deepEqual([s?.opening_time, s?.closing_time], ['07:00', '19:00'], 'The hours asked for in setup were not kept (#1418)');

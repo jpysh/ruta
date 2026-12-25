@@ -15,9 +15,10 @@ import { AccommodationEditor, PackagesEditor } from "@/components/Catalogues";
 import { BackupsSheet, HelpSheet, PrintedSheet, ago, type Backups } from "@/components/SettingsMore";
 import { AccountCard, UsersSection } from "@/components/UsersSection";
 import PageHead from "@/components/PageHead";
+import { fetchJsonWithTimeout } from "@/pages/tabs/shared";
 import { needCount, type Attention } from "@/lib/attention";
 import { pair,
-  Area, BottomSheet, ChecklistBar, Days, Dropdown, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
+  Area, BottomSheet, ChecklistBar, Days, Dropdown, ErrorLine, Group, ListGroup, Loading, PickPhoto, Row, Seg, SectionHead, SheetFoot, Switch, Text, TimeList, WEEK, noteText, timesBetween, Btn, Callout, dayText, setCurrency } from "@/components/kit";
 import { inWords, syncWords, example } from '@/lib/words';
 
 const DAY_TIMES = timesBetween("00:00", "23:30", 30);
@@ -80,9 +81,13 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   const [account, setAccount] = useState<{ email: string; demo_password: boolean } | null>(null);
   const loadAccount = useCallback(() => { fetch(`${API_BASE}/account`).then((r) => (r.ok ? r.json() : null)).then(setAccount).catch(() => setAccount(null)).finally(accountChanged); }, [accountChanged]);
   useEffect(loadAccount, [loadAccount]);
-  useEffect(() => {
-    fetch(`${API_BASE}/settings`).then((r) => r.json()).then((s) => { setSettings(s); saved.current = s; }).catch(() => toast.error("Could not load settings"));
+  // A refused read must not be taken for the settings: the screen went blank on it.
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    fetchJsonWithTimeout<Settings>(`${API_BASE}/settings`, 6000, true).then((s) => { setSettings(s); saved.current = s; }).catch(() => setFailed(true));
   }, []);
+  useEffect(load, [load]);
   // Only what was typed since the last save, so a sheet put away unsaved neither shows as saved nor goes out with another sheet's Save.
   const saved = useRef<Settings | null>(null);
   const typed = useRef<Partial<Settings>>({});
@@ -181,7 +186,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
     if (!res.ok) toast.error(`${d.name} was not saved`);
   };
 
-  if (!settings) return <Loading rows={6} />;
+  if (!settings) return failed ? <div><PageHead title="Settings" /><ErrorLine text="The settings could not be read." retry={load} /></div> : <Loading rows={6} />;
 
   const rules = attention.rules;
   // What the Menu says: one row a patient (#370), so five patients with three things each are five, not fifteen (#526).
