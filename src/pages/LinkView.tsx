@@ -23,6 +23,8 @@ type Item = {
   feedback?: "up" | "down" | null; feedback_note?: string | null;
   /** The time this page showed before it moved, while the page stays open. */
   was?: string;
+  /** What another therapist said about this guest today. */
+  told?: Told[];
 };
 type Details = { phone: string | null; email: string | null; date_of_birth: string | null; address: string | null; country: string | null; id_number: string | null; emergency_contact: string | null; emergency_phone: string | null; visa_number: string | null; visa_valid_until: string | null };
 // What a patient fills before arriving (#489), the card's More details in their words.
@@ -147,8 +149,9 @@ export default function LinkView() {
   const saveDischarge = async (body: Record<string, unknown>) => {
     const res = await fetch(`${API_BASE}/public/link/${token}/discharges/${discharge!.stay_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) { toast.error(res?.status === 409 ? "The centre has made this final." : "Not saved. Check the connection and try again."); return null; }
+    const next = (await res.json()) as DischargeView;
     toast.success("Saved");
-    return (await res.json()) as DischargeView;
+    return next;
   };
 
   // The centre's time (#529), kept running from when the page was loaded; never the phone's own zone.
@@ -231,6 +234,7 @@ export default function LinkView() {
   if (!day) return <FullPage>{failed ? <ErrorLine text="Your page could not be read." retry={load} /> : <Loading rows={3} />}</FullPage>;
 
   const staff = day.who.kind !== "patient";
+  const toldLine = (u: Told) => (u.kind === "reading" ? `${u.note}${u.yesterday ? " yesterday" : ""} at ${u.at}, saved by ${u.by}` : `Unwell ${u.yesterday ? "yesterday" : "today"}, said by ${u.by} at ${u.at}`);
   // What they told the centre stays on the page, with whether anyone has seen it (#1474).
   const said = (appointment: string | null) => (day.said ?? []).filter((i) => i.appointment_id === appointment).map((i) => {
     const alert = ["sos", "unwell", "reading"].includes(i.kind) && !i.seen;
@@ -251,7 +255,6 @@ export default function LinkView() {
   const settled = (r: RoundRow) => !!r.seen && !r.booked_plan && !sick(r);
   // Said to be unwell and no doctor since: opened before it can be "no change".
   const sick = (r: RoundRow) => !!r.unwell && !r.unwell.looked;
-  const toldLine = (u: Told) => (u.kind === "reading" ? `${u.note}${u.yesterday ? " yesterday" : ""} at ${u.at}, saved by ${u.by}` : `Unwell ${u.yesterday ? "yesterday" : "today"}, said by ${u.by} ${u.at}`);
   const toldAll = (r: RoundRow) => [r.unwell!, ...(r.unwell!.also ?? [])];
   const roundRow = (r: RoundRow) => (
     <Row key={r.patient_id} title={<span className={theirs(r) ? "text-muted-foreground" : ""}>{r.name}</span>} onClick={() => { setSeeing(r); setPlan(r.plan || ""); setNewer(false); setPicked(""); }}
@@ -317,6 +320,8 @@ export default function LinkView() {
 
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
+      {/* Read before the first treatment, not found under the last one. */}
+      {day.advice?.before ? <div className="mt-3"><ListGroup title="From the centre, for you"><TextRow label="Before treatment">{day.advice.before}</TextRow></ListGroup></div> : null}
       <div className="mt-3">
         {day.items.length === 0 && day.own_treatments === false && !day.off ? (classes.length ? null : <ListGroup><Empty text="No classes on this day." /></ListGroup>) : day.items.length === 0 && day.morning_check && day.date === day.today && !day.off ? null : day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
@@ -330,6 +335,7 @@ export default function LinkView() {
             <ItemRow key={it.id} form
               title={<span aria-label={`${it.start_time} ${it.therapy}`}>{it.start_time}–{end} · {it.therapy}</span>}
               facts={it.was ? <>{facts}<span className="block font-semibold text-notice">Moved, it was {it.was}</span></> : facts}>
+              {it.told?.map((u, i) => <p key={i} className="text-sm font-semibold text-destructive">{toldLine(u)}{u.kind !== "reading" && u.note ? ` · ${u.note}` : ""}</p>)}
               {!staff && it.description ? <p className="text-sm">{it.description}</p> : null}
               {staff && (it.products?.length || it.amenities?.length) ? <p className="text-sm">{[...(it.amenities || []), ...(it.products || [])].join(", ")}</p> : null}
 
@@ -370,12 +376,7 @@ export default function LinkView() {
           );
         })}</ListGroup>}
       </div>
-      {day.advice ? (
-        <ListGroup title="From the centre, for you">
-          {day.advice.before ? <TextRow label="Before treatment">{day.advice.before}</TextRow> : null}
-          {day.advice.after ? <TextRow label="After treatment">{day.advice.after}</TextRow> : null}
-        </ListGroup>
-      ) : null}
+      {day.advice?.after ? <ListGroup title="From the centre, for you"><TextRow label="After treatment">{day.advice.after}</TextRow></ListGroup> : null}
       {day.arrives ? null : classList}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
@@ -435,7 +436,7 @@ export default function LinkView() {
         </>) : null}
       </BottomSheet>
 
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o) setDischarge(null); }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={() => window.open(`${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`, "_blank")} /> : null}
       </BottomSheet>
 

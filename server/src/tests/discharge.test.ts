@@ -50,16 +50,23 @@ async function main() {
       if (i % 7 === 0) await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: consult.id, staff_id: doctor.id, room_id: room.id, scheduled_date: day, start_time: '09:00', duration_minutes: 20, session_number: 1, total_sessions: 1, status: 'completed', assignment_type: 'manual' } });
     }
 
-    // #937: an unsaved draft on the leaving day carries the centre's real time (19:37 in Kolkata), never a made-up 11:00,
+    // #937: an unsaved draft on the leaving day carries the centre's real time, never a made-up 11:00,
     // and the doctor's last visit note is not copied into the instructions.
+    // The moment asked about is 19:37 on the centre's own clock (14:07 UTC in Kolkata), whatever zone it was seeded in.
+    const zone = (await prisma.settings.findFirstOrThrow()).timezone;
+    const at = (day: string) => {
+      const wall = new Date(`${day}T19:37:00Z`);
+      const shown = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' }).format(wall);
+      return new Date(2 * wall.getTime() - Date.parse(`${shown.replace(' ', 'T')}Z`));
+    };
     await prisma.patient.update({ where: { id: p.id }, data: { doctor_plan: 'Add Kati Vasti for 5 days' } });
     const out = await prisma.patientStay.create({ data: { patient_id: p.id, start_date: new Date('2030-04-01T00:00:00Z'), end_date: new Date('2030-04-02T00:00:00Z'), duration_days: 2 } });
-    const live = (await dischargeOf(out.id, prisma, new Date('2030-04-02T14:07:00Z')))!.draft;
+    const live = (await dischargeOf(out.id, prisma, at('2030-04-02')))!.draft;
     assert.equal(live.discharged_time, '19:37');
     assert.equal(live.signed_at, '2030-04-02 19:37');
     assert.equal(live.admitted_time, '', 'an arrival time nobody recorded is not invented');
     assert.equal(live.instructions, '', 'the last visit note is not a discharge instruction');
-    const early = (await dischargeOf(out.id, prisma, new Date('2030-04-01T14:07:00Z')))!.draft;
+    const early = (await dischargeOf(out.id, prisma, at('2030-04-01')))!.draft;
     assert.equal(early.discharged_time, '', 'not the leaving day: no time is invented');
     assert.equal(early.signed_at, '2030-04-02');
     // #1077: a day nothing was given reads why, not "Rest": they did not come, or the centre was shut.

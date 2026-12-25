@@ -1,15 +1,20 @@
 # Roadmap
 
 The one list of what is next. An issue is opened only when work starts. Update this file in the pull request that
-finishes a line. Last reviewed 24 Dec 2026.
+finishes a line. Last reviewed 25 Dec 2026.
 
 **Aim:** the easiest phone app for running a residential wellness centre: admin, therapist, doctor and guest, without training.
 
 ## Now
-Nothing in flight.
+- **Printed paper read faster when the photo is noisy** (22 to 33 seconds today). Nothing read wrong, nothing right lost.
+- **Four small faults:** a paper for another guest with the same surname asks first; a day left open on the desk rereads
+  itself; the warning after a group moves is not hidden by Undo; a guest reads how to come above the day's treatments.
 
 ## Next, in order
-1. **Small faults seen in walks.** Printed paper takes 22 to 33 seconds to read when the photo is noisy.
+1. **Classes that lost their leader or room when a group moved** are said once, on the group's sheet. Closing it loses
+   them. Keep them in "What needs you" until each is changed. Check first what the day check already says.
+2. **Large text:** in the discharge summary at 200% the title and buttons leave two lines to type in.
+3. **Walk the guest's and the therapist's day again** on a slow phone; fix what is found before adding anything.
 
 ## Before each release
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.

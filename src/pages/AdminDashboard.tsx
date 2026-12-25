@@ -26,7 +26,7 @@ import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout, API_TOKEN, type ApiAppointment, type ApiProgramEvent, type Patient, type UiRoom, type UiStaff, type UiTherapy, type UiTimeOff } from "./tabs/shared";
 import PageHead, { BackContext } from "@/components/PageHead";
 import { BottomSheet } from "@/components/BottomBar";
-import { Consequence, Strip, dayText, ListGroup, Row, SheetFoot, saveError, setCurrency, undoBatch } from "@/components/kit";
+import { Btn, Callout, Consequence, Strip, dayText, ListGroup, Row, SheetFoot, saveError, setCurrency, undoBatch } from "@/components/kit";
 import { inWords } from '@/lib/words';
 
 /** Builds the schedule's time rows from the centre's opening hours. */
@@ -418,11 +418,15 @@ const AdminDashboard = () => {
   // that refuses a booking. Two screens used to work this out in the browser and
   // both disagreed with it; #88 deleted them.
   const [dayCheck, setDayCheck] = useState<{ problems: DayProblem[]; headline: string | null; history?: Record<string, string>; closed?: { name: string | null; time_off_id: string | null; booked: number; movable: number } | null }>({ problems: [], headline: null });
+  // A check that failed is not a day with nothing wrong: what was known of the same day stays, and the screen says so.
+  const checkedDay = useRef(''), askedDay = useRef('');
+  const [unchecked, setUnchecked] = useState(false);
   const loadDayCheck = useCallback(() => {
+    askedDay.current = exceptionDayKey;
     fetch(`${API_BASE}/day-check?date=${exceptionDayKey}`)
-      .then((r) => (r.ok ? r.json() : { problems: [], headline: null }))
-      .then((d) => setDayCheck({ problems: Array.isArray(d.problems) ? d.problems : [], headline: d.headline ?? null, history: d.history || {}, closed: d.closed ?? null }))
-      .catch(() => setDayCheck({ problems: [], headline: null }));
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('not checked'))))
+      .then((d) => { if (exceptionDayKey !== askedDay.current) return; checkedDay.current = exceptionDayKey; setUnchecked(false); setDayCheck({ problems: Array.isArray(d.problems) ? d.problems : [], headline: d.headline ?? null, history: d.history || {}, closed: d.closed ?? null }); })
+      .catch(() => { if (exceptionDayKey !== askedDay.current) return; setUnchecked(true); if (checkedDay.current !== exceptionDayKey) setDayCheck({ problems: [], headline: null }); });
   }, [exceptionDayKey]);
   useEffect(() => { loadDayCheck(); }, [loadDayCheck, appointmentsByDate]);
   // Time off saved on another phone or tab, or on another screen here, leaves the
@@ -453,6 +457,16 @@ const AdminDashboard = () => {
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
   }, [dayKeyMemo]);
 
+  // A day left open on the desk is never focused again, so it also rereads by itself. Not under
+  // an open sheet or while something is being typed: a reread must not move what is in use.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible' || document.querySelector('[role="dialog"], [role="alertdialog"]') || document.activeElement?.matches('input, textarea, select')) return;
+      loadDayCheck(); loadReplans(); void refreshDay.current(dayKeyMemo, true);
+    }, 120_000);
+    return () => clearInterval(t);
+  }, [dayKeyMemo, loadDayCheck, loadReplans]);
+
   // After closing, the admin is checking tomorrow (#458): its things to fix count
   // too, so a treatment with no therapist does not wait for the morning to be seen.
   const nowHM = new Date().toLocaleTimeString("en-GB", { timeZone: ADMIN_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -464,9 +478,9 @@ const AdminDashboard = () => {
   useEffect(() => {
     if (!evening) { setTomorrowFix(0); return; }
     fetch(`${API_BASE}/day-check?date=${tomorrowKey}`)
-      .then((r) => (r.ok ? r.json() : { problems: [] }))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('not checked'))))
       .then((d) => setTomorrowFix((Array.isArray(d.problems) ? d.problems : []).filter((p: DayProblem) => p.problem_class === 'blocking').length))
-      .catch(() => setTomorrowFix(0));
+      .catch(() => setUnchecked(true));
   }, [evening, tomorrowKey, dayCheck]);
 
   // The days ahead that still have something to fix, for the inbox (#620); read when it opens and after a change.
@@ -589,6 +603,7 @@ const AdminDashboard = () => {
       {/* No top padding: each screen's own header carries the design's 12–14px (#193). */}
       <div className="mx-auto w-full max-w-xl px-3 pb-3">
         <LinkAlerts onSeen={loadDayCheck} />
+        {unchecked ? <div className="mt-2"><Callout tone="alert" title="Problems could not be checked" actions={<Btn inline onClick={() => { loadDayCheck(); }}>Check again</Btn>}>Something may be wrong with the day that is not shown here.</Callout></div> : null}
         {demoPassword && !passwordLater ? <Strip action="Change it" onLater={() => { try { localStorage.setItem(laterKey, new Date().toDateString()); } catch { /* still hidden for now */ } setPasswordLater(true); }} onAction={() => { setSettingsSheet('account'); go('settings'); }}>Still on the demo password.</Strip> : null}
         <Tabs value={activeTab} onValueChange={go} className="space-y-6 [&>[role=tabpanel]]:mt-0">
           {/* Swipe the day left and right, as the date sheet says (#67). */}

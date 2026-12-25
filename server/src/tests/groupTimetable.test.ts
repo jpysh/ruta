@@ -80,6 +80,22 @@ try {
   // Undo takes back the copy and nothing of March's.
   assert.equal((await raw('DELETE', `/groups/programme/${made.ids.join(',')}`)).status, 204);
   assert.deepEqual([await prisma.programEvent.count({ where: { group_name: NEW } }), await prisma.programEvent.count({ where: { group_name: OLD } })], [0, 4]);
+
+  // The dates move to where the leader and the hall are taken: the move goes through and names the class, which is left as it was.
+  await prisma.appointment.updateMany({ where: { patient_id: bina.id }, data: { scheduled_date: day('05-03') } });
+  const sit = await call('POST', '/groups/programme', { name: NEW, activity_name: `${TAG} sit`, start_time: '05:00', end_time: '06:00', staff_ids: [tara.id], room_id: hall.id });
+  await prisma.programEvent.update({ where: { id: sit.id }, data: { notes: 'Bring a shawl', required_amenities: ['mats'] } });
+  await prisma.programEvent.create({ data: { activity_name: `${TAG} meeting`, date: day('05-01'), start_time: '05:00', end_time: '05:30', staff_scope: 'custom', staff_id: tara.id, staff_ids: [tara.id], required_amenities: [], weekdays: [], patient_ids: [] } });
+  const kept = await prisma.programEvent.findUniqueOrThrow({ where: { id: sit.id } });
+  const move = await call('POST', '/groups/move', { name: NEW, days: 20 });
+  assert.deepEqual(move.taken, [{ id: sit.id, activity_name: `${TAG} sit`, start_time: '05:00', end_time: '06:00', why: [`${TAG} Tara has ${TAG} meeting on Wed 1 May`, `${TAG} Hall has a treatment on Fri 3 May`] }]);
+  assert.deepEqual(await prisma.programEvent.findUniqueOrThrow({ where: { id: sit.id } }), kept);
+
+  // Removed, its leader gone from the team meanwhile: Undo puts back exactly what was there.
+  await prisma.staff.update({ where: { id: tara.id }, data: { is_active: false } });
+  const gone = await call('DELETE', `/groups/programme/${sit.id}?keep=1`);
+  await call('POST', '/groups/programme/restore', gone);
+  assert.deepEqual(await prisma.programEvent.findUniqueOrThrow({ where: { id: sit.id } }), kept);
 } finally {
   await tidy();
   await prisma.$disconnect();

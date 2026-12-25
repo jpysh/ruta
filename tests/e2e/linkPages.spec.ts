@@ -62,3 +62,17 @@ test('an open page reads itself again on coming back: a moved treatment says so,
   await expect(page.getByText('11:30–12:30 · Abhyanga')).toBeVisible();
   await expect(page.getByText('no longer valid')).toHaveCount(0);
 });
+
+test('how to come to a treatment is said above the treatments, what to do after below them', async ({ page }) => {
+  await page.route('**/api/public/link/**', (r) => r.fulfill({ json: {
+    who: { kind: 'patient', name: 'Asha' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', arrives: null,
+    advice: { before: 'Come 10 minutes early.', after: 'Rest for an hour.' },
+    items: [{ id: 'a', start_time: '10:00', duration_minutes: 60, status: 'confirmed', therapy: 'Abhyanga', description: null, room: 'Ganesha', with: ['Lata'] }],
+  } }));
+  await page.goto('/l/anylinkanylinkanylinkany');
+  const y = async (words: string) => (await page.getByText(words).first().boundingBox())!.y;
+  await expect(page.getByText('Rest for an hour.')).toBeVisible();
+  const [before, treatment, after] = [await y('Come 10 minutes early.'), await y('in Ganesha · with Lata'), await y('Rest for an hour.')];
+  expect(before).toBeLessThan(treatment);
+  expect(treatment).toBeLessThan(after);
+});

@@ -3,7 +3,7 @@
  * filling them, and the organiser's new dates applied to everyone not yet here in one move. Whoever could not move
  * is named. Undo moves them back by the same days.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_BASE } from "@/lib/apiBase";
 import { fetchJsonWithTimeout, place, stayDay, stayDays } from "@/pages/tabs/shared";
@@ -14,6 +14,7 @@ import { inWords } from '@/lib/words';
 
 type Hold = { accommodation_id: string; type: string; rooms: number; filled: number; start_date: string; end_date: string; keep_until: string | null; lapsed: boolean };
 type Part = { id: string; activity_name: string; start_time: string; end_time: string; is_optional: boolean; from_day: number | null; to_day: number | null; staff_ids: string[]; room_id: string | null; leader: string | null; room: string | null };
+type Taken = { id: string; activity_name: string; start_time: string; end_time: string; why: string[] };
 type Earlier = { name: string; start_date: string | null; end_date: string | null; classes: number };
 type Copied = Omit<Part, "id"> & { without: string[]; off: string[]; skip: string | null };
 export type Group = { name: string; count: number; start_date: string; end_date: string; holds: Hold[]; programme: Part[]; guests: { stay_id: string; patient_id: string; name: string; start_date: string; end_date: string; room: string | null; started: boolean }[] };
@@ -35,6 +36,13 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
   const [copying, setCopying] = useState(false);
   const [earlier, setEarlier] = useState<Earlier[]>([]);
   useEffect(() => setArrive(group?.start_date ?? ""), [group?.name, group?.start_date]);
+  // Classes whose leader or room the last move of dates ran into.
+  const [taken, setTaken] = useState<Taken[]>([]);
+  useEffect(() => setTaken([]), [group?.name]);
+  // To the top of the sheet: the Undo message sits over its foot and at large text hid the warning.
+  // Only when the list changes, so a later redraw does not pull the admin back.
+  const showTaken = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView({ block: "start" }), []);
+  const settled = (id?: string) => setTaken((t) => t.filter((x) => x.id !== id));
   // Days the group needs more therapist time than is free (#1242), as the server counts it.
   const [short, setShort] = useState<{ date: string; guests: number; needed: number; free: number }[]>([]);
   useEffect(() => {
@@ -54,18 +62,22 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
     const res = await move(days).catch(() => null);
     setBusy(false);
     if (!res?.ok) { toast.error("The group was not moved. Try again."); return; }
-    const out: { moved: string[]; not_moved: { name: string; why: string }[] } = await res.json();
-    toastUndo(`${group.name}: ${plural(out.moved.length, "guest")} moved ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}`, () => undoWrite(() => move(-days), onChanged));
+    const out: { moved: string[]; not_moved: { name: string; why: string }[]; taken: Taken[] } = await res.json();
+    toastUndo(`${group.name}: ${plural(out.moved.length, "guest")} moved ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}`, () => undoWrite(() => move(-days), () => { setTaken([]); onChanged(); }));
     if (out.not_moved.length) toast.warning(`${plural(out.not_moved.length, "guest")} not moved`, { description: out.not_moved.map((n) => `${n.name}: ${n.why}`).join(" · ") });
+    setTaken(out.taken);
     onChanged();
-    onClose();
+    // Left open when a class needs a look: the sheet is where it is said and changed.
+    if (!out.taken.length) onClose();
   };
   const notHere = group.start_date > today;
   const removePart = async (e: Part) => {
-    const res = await fetch(`${API_BASE}/groups/programme/${e.id}`, { method: "DELETE" }).catch(() => null);
+    const res = await fetch(`${API_BASE}/groups/programme/${e.id}?keep=1`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) { toast.error("That was not removed. Try again."); return; }
+    const removed = await res.text();
     setPart(null);
-    toastUndo(`${e.activity_name} removed from ${group.name}`, () => undoWrite(() => savePart(group.name, e), onChanged));
+    settled(e.id);
+    toastUndo(`${e.activity_name} removed from ${group.name}`, () => undoWrite(() => fetch(`${API_BASE}/groups/programme/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: removed }), onChanged));
     onChanged();
   };
   return (
@@ -76,6 +88,7 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
           <ChangeLine label="Group arrives" value={dayText(arrive)} select={<LineDate label="Group arrives" value={arrive} min={today} onChange={setArrive} />} />
         </div> : null}
         {days && (waiting || group.holds.length) ? <Consequence>{`Everyone not yet here moves ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}, with their treatments, meals and held rooms; each room is checked first. Anyone who cannot move is named.`}</Consequence> : null}
+        {taken.length ? <div role="alert" key={taken.map((t) => t.id).join()} className="mt-2" ref={showTaken}><Callout tone="notice" title={`${classes(taken.length)} to check after the move`}>{taken.map((t) => <p key={t.id} className="mt-1">{`${t.activity_name}, ${t.start_time}: ${t.why.join(". ")}.`}</p>)}</Callout></div> : null}
         {short.length ? <div className="mt-2"><Callout tone="notice" title={inWords(`Short of therapists on ${plural(short.length, "day")}`)}>{inWords(`${short.slice(0, 3).map((d) => `${dayText(d.date)}: about ${Math.round(d.needed / 60)} h needed, ${Math.round(d.free / 60)} h free`).join(" · ")}${short.length > 3 ? ` · and ${short.length - 3} more` : ""}. Ask a therapist in, or spread the treatments.`)}</Callout></div> : null}
         <div className="mt-3"><ListGroup title="Held rooms" count={group.holds.reduce((n, h) => n + h.rooms, 0) || undefined}>
           {group.holds.map((h) => <Row key={h.accommodation_id} title={`${plural(h.rooms, "room")} · ${h.type}`} facts={`${dayText(h.start_date)} to ${dayText(h.end_date)} · ${h.filled} named${h.keep_until ? (h.lapsed ? ` · lapsed ${dayText(h.keep_until)}, free again` : ` · kept until ${dayText(h.keep_until)}`) : ""}`} flag={h.lapsed ? "Lapsed" : undefined} />)}
@@ -85,13 +98,13 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
         <div className="mt-3"><ListGroup title="Programme for everyone">
           {[...group.programme].sort((a, b) => place(a.from_day ?? 1) - place(b.from_day ?? 1) || a.start_time.localeCompare(b.start_time)).map((e) => <Row key={e.id} title={e.activity_name} facts={partFacts(e)} trailing="›" onClick={() => setPart(e)} />)}
           {earlier.length ? <Row title="Copy an earlier group's timetable" trailing="›" onClick={() => setCopying(true)} /> : null}
-          <Row title="Add to the programme" facts={group.programme.length ? undefined : inWords("Yoga at 7 for the whole group; each patient's own treatments go on top.")} trailing="›" onClick={() => setPart("new")} />
+          <Row title="Add a class" facts={group.programme.length ? undefined : inWords("Yoga at 7 for the whole group; each patient's own treatments go on top.")} trailing="›" onClick={() => setPart("new")} />
         </ListGroup></div>
         {group.count ? <div className="mt-3"><ListGroup title="Guests" count={group.count}>
           {group.guests.map((g) => <Row key={g.stay_id} title={g.name} facts={`${dayText(g.start_date)} to ${dayText(g.end_date)}${g.room ? ` · ${g.room}` : ""}${g.started ? " · here" : ""}`} trailing="›" onClick={() => openPatient(g.patient_id)} />)}
         </ListGroup></div> : null}
       </BottomSheet>
-      <PartSheet part={part} group={group} onClose={() => setPart(null)} onSaved={onChanged} remove={(p) => void removePart(p)} />
+      <PartSheet part={part} group={group} onClose={() => setPart(null)} onSaved={() => { if (part && part !== "new") settled(part.id); onChanged(); }} remove={(p) => void removePart(p)} />
       <CopySheet open={copying} group={group.name} earlier={earlier} onClose={() => setCopying(false)} onSaved={onChanged} />
       <HoldSheet open={holding} group={group} today={today} onClose={() => setHolding(false)} onSaved={onChanged} />
       <ResidentsFromSheet open={listing} group={group.holds[0] ? { name: group.name, start_date: group.holds[0].start_date, end_date: group.holds[0].end_date } : undefined} onClose={() => setListing(false)} onAdded={() => onChanged()} />
@@ -138,7 +151,7 @@ function PartSheet({ part, group, onClose, onSaved, remove }: { part: Part | "ne
   // Whoever has left the team stays listed on a class they lead, so opening it changes nothing.
   const listed = (l: Named[], id?: string | null) => l.filter((x) => x.is_active !== false || x.id === id);
   return (
-    <BottomSheet open={!!part} onOpenChange={(o) => { if (!o) onClose(); }} title={old ? "Change the class" : "Add to the programme"} note={inWords(`For everyone in ${group.name}. It prints in each patient's row of the day sheet.`)}
+    <BottomSheet open={!!part} onOpenChange={(o) => { if (!o) onClose(); }} title={old ? "Change the class" : "Add a class"} note={inWords(`For everyone in ${group.name}. It prints in each patient's row of the day sheet.`)}
       foot={<SheetFoot busy={busy} ok={!!what && form.end_time > form.start_time} save={() => void save()} label={!what ? "Name it first" : old ? "Save the class" : "Add the class"} remove={old ? () => remove(old) : undefined} removeLabel="Remove it from the programme" />}>
       <div className="grid gap-3">
         <Text label="What" placeholder="Yoga" maxLength={80} value={form.activity_name} onChange={(e) => set({ activity_name: e.target.value })} />
@@ -185,6 +198,7 @@ function CopySheet({ open, group, earlier, onClose, onSaved }: { open: boolean; 
     fetch(`${API_BASE}/groups/programme/copy?name=${encodeURIComponent(group)}&from=${encodeURIComponent(from)}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((l) => { if (!stale) setList(l); }).catch(() => { if (!stale) setList(false); });
     return () => { stale = true; };
   }, [open, from, group]);
+  const chosen = earlier.find((g) => g.name === from);
   const coming = list ? list.filter((c) => !c.skip).length : 0;
   const save = async () => {
     setBusy(true);
@@ -200,7 +214,8 @@ function CopySheet({ open, group, earlier, onClose, onSaved }: { open: boolean; 
   return (
     <BottomSheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title="Copy a timetable" note={`Every class lands on the same day of the stay for ${group}. Change any of them afterwards.`}
       foot={<Btn kind="primary" disabled={busy || !coming} onClick={() => void save()}>{busy ? "Saving…" : coming ? `Copy ${classes(coming)}` : list ? "Nothing new to copy" : "Copy"}</Btn>}>
-      <Dropdown label="From" value={from} onChange={(e) => setFrom(e.target.value)}>
+      {/* The closed list cuts a long name at large text, and two groups then look alike: said in full above it. */}
+      <Dropdown label="From" note={chosen ? `${chosen.name}${chosen.start_date && chosen.end_date ? `, ${dayText(chosen.start_date)} to ${dayText(chosen.end_date)}` : ""}` : undefined} value={from} onChange={(e) => setFrom(e.target.value)}>
         {earlier.map((g) => <option key={g.name} value={g.name}>{`${g.name}${g.start_date ? ` · ${dayText(g.start_date)}` : ""}`}</option>)}
       </Dropdown>
       <div className="mt-3"><ListGroup title="What comes" count={coming || undefined}>
