@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreTime } from './centre';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -9,10 +10,7 @@ test.use({ viewport: { width: 375, height: 812 } });
 test('the day reads each thing once, and still reads again on a change of day and on coming back', async ({ page, request }) => {
   const { token } = await (await request.post('/api/auth/login', { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   await page.addInitScript((t) => { localStorage.setItem('authToken', t); localStorage.setItem('authRole', 'Admin'); localStorage.setItem('authUser', 'admin@example.com'); }, token);
-  const { timezone } = await (await request.get('/api/settings', { headers: { Authorization: `Bearer ${token}` } })).json();
-  const utc = Date.parse('2030-03-12T21:00:00Z');
-  const shown = Date.parse(`${new Date(utc).toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T')}Z`);
-  await page.clock.install({ time: new Date(utc - (shown - utc)) });
+  await page.clock.install({ time: centreTime('2030-03-12', '21:00') });
   let calls: string[] = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) calls.push(u.pathname.slice(4) + u.search); });
   const count = (start: string) => calls.filter((c) => c.startsWith(start)).length;
