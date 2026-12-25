@@ -9,10 +9,13 @@ finishes a line. Last reviewed 25 Dec 2026.
 Nothing in flight.
 
 ## Next, in order
-1. **A doctor with bookings of their own** scrolls past the whole round to reach them. The order was chosen in #990: look
+1. **A second round on the discharge summary.** Complete and incomplete both pass at only 13 and 14 of 16 (25 Dec).
+2. **A doctor with bookings of their own** scrolls past the whole round to reach them. The order was chosen in #990: look
    again only if a real doctor trips on it.
 
 ## Before each release
+A round of improvements follows `.claude/skills/sprint`. The wow bar holds for every job walked on 25 Dec: first hour,
+the admin's day, the doctor's round and discharge.
 The simulated admin, doctor and therapist each do a day by reading only the screen. Two jobs given up block the release.
 
 ## Waits for real users
