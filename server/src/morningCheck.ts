@@ -78,6 +78,22 @@ export const checkBody = z.object({
   sure: z.boolean().optional(),
 }).strict();
 
+/**
+ * What one person says about a guest, to the admin's red alerts and the doctor's round: one row a guest a day, and
+ * saying it again replaces it. A doctor's word also replaces a nurse's; a nurse's never takes away a doctor's.
+ * Both the morning check and "Tell the admin" on the doctor's round come through here. The caller holds the guest's row.
+ */
+export async function tellOf(tx: Prisma.TransactionClient, who: { kind: string; id: string }, patientId: string, zone: string, said: { kind: 'unwell' | 'reading'; note: string | null } | null) {
+  const { date } = centreClock(zone);
+  const today = (await tx.linkIssue.findMany({ where: { patient_id: patientId, created_at: { gte: new Date(Date.now() - 2 * DAY_MS) } } })).filter((i) => centreClock(zone, i.created_at).date === date);
+  const doctors = who.kind === 'doctor' ? [] : (await tx.staff.findMany({ where: { id: { in: today.map((i) => i.staff_id) }, role: 'doctor' }, select: { id: true } })).map((s) => s.id);
+  const earlier = today.filter((i) => !doctors.includes(i.staff_id));
+  // The same words sent twice stand as they are, so a card already marked seen does not come back.
+  const stands = said && earlier.find((i) => i.kind === said.kind && i.note === said.note && (who.kind !== 'doctor' || i.staff_id === who.id));
+  await tx.linkIssue.deleteMany({ where: { id: { in: earlier.filter((i) => i !== stands).map((i) => i.id) } } });
+  if (said && !stands) await tx.linkIssue.create({ data: { staff_id: who.id, patient_id: patientId, ...said } });
+}
+
 export async function saveCheck(who: { kind: string; id: string; name: string }, patientId: string, body: z.infer<typeof checkBody>, prisma: PrismaClient) {
   const { zone, date, today } = await clockOf(prisma);
   const stay = await prisma.patientStay.findFirst({ where: { patient_id: patientId, ...dueCheck(today) } });
@@ -99,12 +115,8 @@ export async function saveCheck(who: { kind: string; id: string; name: string },
     // Saved again: the later one stands, and the first is kept under another name.
     await tx.auditLog.updateMany({ where: { id: { in: before.map((c) => c.id) } }, data: { action: 'check_replaced' } });
     await tx.auditLog.create({ data: { admin_id: who.id, action: 'check', entity_type: 'patient', entity_id: patientId, new_value: check } });
-    const earlier = (await tx.linkIssue.findMany({ where: { patient_id: patientId, created_at: { gte: new Date(Date.now() - 2 * DAY_MS) } } })).filter((i) => centreClock(zone, i.created_at).date === date);
-    // The doctor is the one it would be told to, so only a check by someone else tells.
-    const wanted = who.kind !== 'doctor' && kind;
-    const stands = wanted && earlier.find((i) => i.kind === kind && i.note === said);
-    await tx.linkIssue.deleteMany({ where: { id: { in: earlier.filter((i) => i !== stands).map((i) => i.id) } } });
-    if (wanted && !stands) await tx.linkIssue.create({ data: { staff_id: who.id, patient_id: patientId, kind, note: said } });
+    // An unusual reading a doctor saves tells nobody: they have seen the number. Unwell is told whoever says it.
+    await tellOf(tx, who, patientId, zone, kind && !(who.kind === 'doctor' && kind === 'reading') ? { kind, note: said } : null);
   });
   return { status: 200, row: (await morningList(who, prisma)).find((r) => r.patient_id === patientId) };
 }
