@@ -320,6 +320,8 @@ export default function LinkView() {
 
       {said(null).length ? <div className="mt-3 grid gap-2">{said(null)}</div> : null}
       {day.away?.length ? <div className="mt-3"><ListGroup>{day.away.map((a) => <Row key={a} title={a} />)}</ListGroup></div> : null}
+      {/* Read before the first treatment, not found under the last one. */}
+      {day.advice?.before ? <div className="mt-3"><ListGroup title="From the centre, for you"><TextRow label="Before treatment">{day.advice.before}</TextRow></ListGroup></div> : null}
       <div className="mt-3">
         {day.items.length === 0 && day.own_treatments === false && !day.off ? (classes.length ? null : <ListGroup><Empty text="No classes on this day." /></ListGroup>) : day.items.length === 0 && day.morning_check && day.date === day.today && !day.off ? null : day.items.length === 0 ? <ListGroup><Empty text={day.off ? `Day off${/day off/i.test(day.off) ? "" : ` · ${day.off}`}.` : day.arrives ? (day.date < day.arrives ? "Your stay has not started." : "Your treatments show here once the centre has planned them.") : "Nothing booked."} /></ListGroup> : <ListGroup>{day.items.map((it) => {
           const end = hm(toMin(it.start_time) + it.duration_minutes);
@@ -374,12 +376,7 @@ export default function LinkView() {
           );
         })}</ListGroup>}
       </div>
-      {day.advice ? (
-        <ListGroup title="From the centre, for you">
-          {day.advice.before ? <TextRow label="Before treatment">{day.advice.before}</TextRow> : null}
-          {day.advice.after ? <TextRow label="After treatment">{day.advice.after}</TextRow> : null}
-        </ListGroup>
-      ) : null}
+      {day.advice?.after ? <ListGroup title="From the centre, for you"><TextRow label="After treatment">{day.advice.after}</TextRow></ListGroup> : null}
       {day.arrives ? null : classList}
       {day.details ? (() => {
         const filled = asked(day.details).filter(([k]) => k !== "email" && day.details![k]).length, need = asked(day.details).length - 1;
