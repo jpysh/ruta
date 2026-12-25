@@ -12,6 +12,7 @@ export type LogEntry = { id: string; at: string; who: 'you' | 'the app' | 'the g
 
 type Snap = Record<string, unknown>;
 type Batch = { writes?: { appointment_id: string; before: Snap; after: Snap }[] };
+type StayChange = { patient_id: string; moved: boolean; was: string[]; now: string[] };
 type ReplanSummary = { staff_name?: string; moved?: { to: { staff_name: string } }[]; proposed?: unknown[]; unplaced?: unknown[] };
 
 const plural = (n: number, one: string) => `${n} ${inWords(one)}${n === 1 ? '' : 's'}`;
@@ -36,7 +37,7 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
   });
   const apptIds = [...new Set(rows.filter((r) => r.entity_type === 'appointment').flatMap((r) => [r.entity_id, ...((r.old_value as Batch | null)?.writes || []).map((w) => w.appointment_id)]))];
   const [appts, patients, staff, rooms, therapies] = await Promise.all([
-    prisma.appointment.findMany({ where: { id: { in: apptIds } }, select: { id: true, patient_id: true, therapy_id: true, start_time: true } }),
+    prisma.appointment.findMany({ where: { id: { in: apptIds } }, select: { id: true, patient_id: true, therapy_id: true, start_time: true, cancel_reason: true } }),
     prisma.patient.findMany({ select: { id: true, name: true } }),
     prisma.staff.findMany({ select: { id: true, name: true } }),
     prisma.therapyRoom.findMany({ select: { id: true, name: true } }),
@@ -69,8 +70,20 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
     const undone = r.action === 'replan_undone' || r.action === 'stay_plan_undone' || (!!rest && !still.has(rest));
     const batch = r.action === 'replan' || r.action === 'dayfix' || r.action === 'replan_undone';
     const lighter = batch ? (r.new_value as { lighter?: { patient_id: string; date: string } } | null)?.lighter : undefined;
+    // Treatments cancelled or moved by changing a stay (25 Dec 2026): putting them back from here would leave the stay as changed, so there is no Undo.
+    const writes = batch ? ((r.old_value || {}) as Batch).writes || [] : [];
+    const stayed = batch ? (r.new_value as { stay?: StayChange } | null)?.stay : undefined;
+    // A guest who did not arrive, and rows written before the change was kept with them, are told by the treatments' own reason.
+    const why = writes.length ? apptById.get(writes[0].appointment_id)?.cancel_reason ?? '' : '';
+    const gone = !stayed && ['stay shortened', 'arrived late', 'did not arrive'].includes(why) && writes.every((w) => apptById.get(w.appointment_id)?.cancel_reason === why);
     let text = '';
-    if (lighter) {
+    if (stayed) {
+      const dates = (d: string[]) => `${day(d[0])} to ${day(d[1])}`;
+      text = `${name(patients, stayed.patient_id) || inWords('A patient')}'s stay changed from ${dates(stayed.was)} to ${dates(stayed.now)}: ${plural(writes.length, 'treatment')} ${stayed.moved ? 'moved' : 'cancelled'}`;
+    } else if (gone) {
+      const who = [...new Set(writes.map((w) => name(patients, apptById.get(w.appointment_id)?.patient_id)))].join(' and ');
+      text = `${plural(writes.length, 'treatment')} cancelled for ${who || inWords('a patient')}: ${why}`;
+    } else if (lighter) {
       text = `A lighter day for ${name(patients, lighter.patient_id) || inWords('a patient')} on ${day(lighter.date)}: ${plural(((r.old_value || {}) as Batch).writes?.length ?? 0, 'treatment')} taken off`;
     } else if (r.action.startsWith('stay_plan')) {
       const kept = (r.old_value || {}) as { ids?: string[]; date?: string; to?: string };
@@ -99,13 +112,12 @@ export async function changeLog(days: number, prisma: PrismaClient): Promise<Log
       const left = (s.proposed || []).length + (s.unplaced || []).length;
       text = `${s.staff_name || inWords('A therapist')} not in: ${plural((s.moved || []).length, 'treatment')} given to ${listed(to) || 'nobody'}${left ? `, ${left} left to decide` : ''}`;
     } else {
-      const writes = ((r.old_value || {}) as Batch).writes || [];
       const one = writes[0];
       text = writes.length === 1 && one
         ? `${whose(one.appointment_id)}: ${describe(one.before, one.after).join('; ') || 'changed'} (the day's check)`
         : `${plural(writes.length, 'change')} from the day's check`;
     }
-    const can = !recent(r) || undone ? null
+    const can = !recent(r) || undone || stayed || gone ? null
       : r.action === 'replan' || r.action === 'dayfix' ? { undo: r.id }
       : r.action === 'stay_plan' ? { undo: r.id, how: 'plan' as const, patient_id: r.entity_id }
       : rest ? { undo: rest, how: 'rest' as const } : null;
@@ -194,6 +206,11 @@ function wrote(w: Wrote, lists: { patients: Named; staff: Named; rooms: Named; t
     // The booking sheet sends start_date and a time range; the card's quick book sends date and start_time.
     const on = b.date ?? b.start_date; const at = b.start_time ?? (b.preferred_time_range as { start?: string } | undefined)?.start;
     return `${whose(w.made || '', b)} booked${typeof on === 'string' ? ` for ${day(on)}` : ''}${typeof at === 'string' ? ` at ${at}` : ''}`;
+  }
+  if (kind === 'dietplans' && !id && typeof b.meal_time === 'string' && typeof b.date === 'string') {
+    // One meal of one guest: it read "Diet plan added", naming nobody (25 Dec 2026).
+    const until = typeof b.until === 'string' && b.until !== b.date ? ` to ${day(b.until)}` : '';
+    return `${named(b.patient_id) || inWords('A patient')}'s ${b.meal_time} ${b.description ? 'changed' : 'back to the plan'}, ${day(b.date)}${until}`;
   }
   if (kind === 'patients' && sub) {
     const who = named(id) || inWords('A patient');

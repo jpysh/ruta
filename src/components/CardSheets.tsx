@@ -118,6 +118,8 @@ export function DietSheet({ patient, today, onClose, onChanged, onDayMeals }: { 
             note: e.id ? [e.changed_for_patient ? inWords("Changed for this patient") : "", e.patients > 1 ? inWords(`Used by ${e.patients} patients`) : ""].filter(Boolean).join(" · ") : "Choose a plan below",
           };
         })} />
+        {/* Under what runs now, not below four plans and the day's meals: a change for one day needs no plan. */}
+        <Btn kind="quiet" inline className="-ml-2 mt-2" onClick={() => patient && onDayMeals(patient)}>Change meals for some days</Btn>
         {line.course ? <>
           <Consequence>{`The purification course asks for ${line.course.parts.map((p) => `${p.name} from ${dayText(p.from)}`).join(", then ")}.`}</Consequence>
           <Btn kind="primary" className="mt-2" disabled={busy} onClick={followCourse}>Follow the course</Btn>
@@ -132,7 +134,6 @@ export function DietSheet({ patient, today, onClose, onChanged, onDayMeals }: { 
         {plan ? <ChangeLine label="Edit this plan" value={running ? `${plural(plan.patients, "patient")} on it` : plan.name} onClick={() => setEditing(plan)} /> : null}
         <div className="mt-3"><TextRow label="Food limits and medication" faint={!ownText} onClick={() => setOwn(Object.fromEntries(OWN.map(([k]) => [k, line.own?.[k] ?? ""])) as Record<keyof Own, string>)}>{ownText || "None yet"}</TextRow></div>
         {meals.length ? <ListGroup title="Meals today">{meals.map((m) => <TextRow key={m.meal} label={m.meal}>{m.text}</TextRow>)}</ListGroup> : null}
-        <Btn kind="quiet" inline className="-ml-2 mt-2" onClick={() => patient && onDayMeals(patient)}>Change meals for some days</Btn>
       </>)}
       {editing && patient ? <PlanEditor plan={editing} patient={patient} segmentId={line?.entries.find((e) => e.template_id === editing.id && e.id)?.id || ""} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); onChanged(); }} /> : null}
     </BottomSheet>
@@ -919,7 +920,7 @@ export function NextWeekSheet({ paper = null, patient, review: asked, onClose, o
         {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
         {/* What the paper asked for and nobody has booked is said where the tap is. */}
         {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
-        <Btn kind="primary" disabled={busy || reading || !count} onClick={bookAll}>{busy ? "Saving…" : gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"}</Btn>
+        <Btn kind="primary" disabled={busy || reading || !count} onClick={bookAll}>{busy ? "Saving…" : gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : !starting && plan.lines.every((l) => !l.sessions.length && !l.missing.length) ? "All booked already" : "Nothing ticked"}</Btn>
         </div> : null}
       </>)}
     </BottomSheet>
