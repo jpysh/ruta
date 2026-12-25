@@ -81,8 +81,6 @@ export function RoomSheet({ room, preset = [], open, onClose, amenityOptions, on
 }
 
 // ---- Therapists and doctors ----
-export const personSub = (s: UiStaff) => [s.role === "doctor" ? "Doctor" : s.morningCheck ? "Morning check" : "Therapist", s.status !== "Active" ? "not working here now" : s.morningCheck && !s.specializations.length ? "" : `${s.specializations.length} ${s.specializations.length === 1 ? "therapy" : "therapies"}`].filter(Boolean).join(" · ");
-
 /** One range a weekday (#351): "07:00-15:00", or "" for a day off. */
 type Week = Record<string, string>;
 const short = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
@@ -221,7 +219,7 @@ export function PersonSheet({ person, open, onClose, therapies, onSaved, remove,
       <div className="mt-3"><ChangeLine label="Hours" value={weekText(week)} onClick={() => setHoursPage(true)} /></div>
       {role === "therapist" && many === null && (hasCheck || checks) ? <Switch label="Does the morning check" note="Their private link lists every guest to check. For a nurse, tick no therapies: they are then not booked for any." on={checks} set={setChecks} /> : null}
       {role === "therapist" ? (
-        <Group label="Therapies they give (optional)" note={!therapies.length ? undefined : checks && many === null ? "None ticked means they give none." : "None ticked means they can give every therapy."}>
+        <Group label="Therapies they give (optional)" note={!therapies.length ? undefined : checks && many === null ? "None ticked: gives no treatments. Tick what they give." : "None ticked: gives every therapy."}>
           {therapies.length ? <Chips options={therapies.map((t) => t.name)} value={gives} onChange={setGives} /> : <p className={noteText}>Add therapies first, then tick the ones they give.</p>}
         </Group>
       ) : null}

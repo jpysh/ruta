@@ -213,6 +213,14 @@ async function main() {
     assert.equal((byName.get(ravi.name) as { free: unknown[] }).free.length, 0, 'a therapist on leave shows free time');
     const listed = (await call('therapists', { action: 'list' })).structuredContent;
     assert.ok(listed.therapists.some((t: { name: string; trained_in: string[] }) => t.name === meera.name && t.trained_in.includes(pair.name)));
+    // No therapies ticked means every treatment for a therapist, and none for whoever does the morning check.
+    const untick = (name: string, morning_check: boolean) =>
+      prisma.staff.create({ data: { name: `${TAG} ${name}`, gender: 'female', specializations: [], morning_check, weekly_schedule: allDay } });
+    const [anyTherapy, nurse] = await Promise.all([untick('Any', false), untick('Nurse', true)]);
+    const unticked = (await call('therapists', { action: 'list' })).structuredContent;
+    const trainedIn = (name: string) => unticked.therapists.find((t: { name: string }) => t.name === name).trained_in as string[];
+    assert.ok(trainedIn(anyTherapy.name).includes(pair.name), 'a therapist with nothing ticked reads as trained in nothing');
+    assert.deepEqual(trainedIn(nurse.name), [], 'whoever does the morning check reads as giving treatments');
 
     const after = {
       appointments: await prisma.appointment.count(),

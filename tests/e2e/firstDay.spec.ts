@@ -91,6 +91,16 @@ test('Make it mine ends on who was not added and why, with a way to try again', 
   await expect(page.getByText('not added')).toHaveCount(0);
 });
 
+test('Make it mine ticks what most centres give, and lists it first', async ({ page }) => {
+  await toLastStep(page);
+  await page.goBack();
+  const list = page.getByRole('group', { name: 'Therapies you give' });
+  await expect(list).toContainText(/14 of \d+ ticked/);
+  const on = await list.getByRole('checkbox').evaluateAll((all) => all.map((x) => (x as HTMLInputElement).checked));
+  expect(on.indexOf(false)).toBe(14);
+  expect(on.lastIndexOf(true)).toBe(13);
+});
+
 test('a list where only some lines have dates gives the rest the usual stay', async ({ page }) => {
   await toLastStep(page);
   await page.getByLabel('Patients').fill('Maria F 2 Jan 2040 to 16 Jan 2040\nAnna (F)\nIda F 32/13');
@@ -99,4 +109,14 @@ test('a list where only some lines have dates gives the rest the usual stay', as
   await expect(page.getByText('Woman · 2 Jan 2040 – 16 Jan 2040')).toBeVisible();
   await expect(page.getByText(/^Woman · \d+ \w+ \d{4} – \d+ \w+ \d{4}$/)).toHaveCount(2);
   await expect(page.getByText('Dates could not be read')).toHaveCount(1);
+});
+
+test('a person with no therapy ticked is said to give every one, or none if they do the morning check', async ({ page }) => {
+  await page.route(/\/api\/settings$/, async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), morning_check: true } }));
+  await page.goto('/admin/team');
+  await page.getByRole('button', { name: /^Add a therapist/ }).click();
+  const gives = page.getByRole('dialog').getByRole('group', { name: 'Therapies they give (optional)' });
+  await expect(gives).toContainText('None ticked: gives every therapy.');
+  await page.getByRole('switch', { name: /^Does the morning check/ }).click();
+  await expect(gives).toContainText('None ticked: gives no treatments. Tick what they give.');
 });

@@ -121,7 +121,8 @@ export async function makeItMine(tx: Prisma.TransactionClient, body: Mine) {
   const added = await Promise.all((body.new_therapies ?? []).map((name) => tx.therapy.create({ data: { name, duration_minutes: 60, required_amenities: [] } })));
   await tx.therapy.updateMany({ where: { id: { notIn: [...body.therapy_ids, ...added.map((t) => t.id)] }, is_consultation: false }, data: { is_active: false } });
   const kept = await tx.therapy.findMany({ where: { is_active: true }, select: { id: true, is_consultation: true } });
-  const skills = (doctor: boolean) => kept.filter((t) => t.is_consultation === doctor).map((t) => t.id);
+  // A therapist's empty list means every therapy, so one added later has someone to give it.
+  const skills = (doctor: boolean) => (doctor ? kept.filter((t) => t.is_consultation).map((t) => t.id) : []);
   await tx.staff.createMany({ data: body.team.map((p) => ({ name: p.name, gender: p.gender, role: p.doctor ? 'doctor' : 'therapist', specializations: skills(p.doctor), weekly_schedule: {}, is_active: true })) });
   // The classes and meals ticked, at the hours such a centre keeps, in their room if it was kept. Nobody is named to lead
   // them yet, unless guests share a programme and there is only one teacher.
