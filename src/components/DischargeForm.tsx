@@ -53,10 +53,10 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
   const [busy, setBusy] = useState(false);
   const [office, setOffice] = useState(false);
   const locked = !admin && view.draft.final;
-  const stamp = String(saved.signed_at ?? "");
-  const signedAs = /^$|^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(stamp) ? "datetime-local" : /^\d{4}-\d\d-\d\d$/.test(stamp) ? "date" : "text";
+  const asTyped = !/^(\d{4}-\d\d-\d\d( \d\d:\d\d)?)?$/.test(String(saved.signed_at ?? ""));
   const set = (k: string, v: unknown) => setD((x) => ({ ...x, [k]: v }));
   const str = (k: string) => String(d[k] ?? "");
+  const [signedDay, signedTime = ""] = str("signed_at").split(" ");
   const one = (k: string, t: string, hint?: string) => <Text key={k} label={`${t} (optional)`} placeholder={hint} value={str(k)} disabled={locked} onChange={(e) => set(k, e.target.value)} />;
 
   // What prints as a heading over empty lines, said before it is printed. It stops nothing.
@@ -144,8 +144,13 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
             {doctors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </Dropdown>
         ) : null}
-        {/* A picker where the saved words are a date it can read; anything else stays as typed, never blanked. */}
-        <Text label="Signed on (optional)" type={signedAs} disabled={locked} value={signedAs === "datetime-local" ? str("signed_at").replace(" ", "T") : str("signed_at")} onChange={(e) => set("signed_at", e.target.value.replace("T", " "))} />
+        {/* Pickers where the saved words are a date they can read, one across in large text; anything else stays as typed, never blanked. */}
+        {asTyped ? one("signed_at", "Signed on") : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-3">
+            <Text label="Signed on (optional)" type="date" disabled={locked} value={signedDay} onChange={(e) => set("signed_at", e.target.value ? `${e.target.value} ${signedTime}`.trim() : "")} />
+            <Text label="Signed at (optional)" type="time" disabled={locked || !signedDay} value={signedTime} onChange={(e) => set("signed_at", `${signedDay} ${e.target.value}`.trim())} />
+          </div>
+        )}
       </Section>
       {admin ? null : <div className="mt-5">{office ? [0, 1, 3].map(group) : (
         <ListGroup><Row title="Stay, address and payment" facts="The centre usually fills these" trailing="Open ›" onClick={() => setOffice(true)} /></ListGroup>
