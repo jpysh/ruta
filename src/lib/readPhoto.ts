@@ -55,9 +55,33 @@ export async function readList(file: File): Promise<string> {
   return best.good ? best.text : "";
 }
 
+/** Tesseract's local threshold turns grain in a shadow into thousands of specks and sorts through each: ten seconds a turn. */
+const GRAINY = 6;
+/**
+ * How grainy a grey picture is: how far a dot stands from the four beside it, in the middle one of its squares. Print fills few
+ * squares and grain fills them all, so a page full of words is not taken for a grainy one.
+ */
+export function grain(grey: Uint8Array, w: number, h: number): number {
+  const T = 32, squares: number[] = [];
+  for (let ty = 1; ty + T < h; ty += T) for (let tx = 1; tx + T < w; tx += T) {
+    let off = 0;
+    for (let y = ty; y < ty + T; y += 2) for (let x = tx; x < tx + T; x += 2) { const i = y * w + x; off += Math.abs(grey[i] - (grey[i - 1] + grey[i + 1] + grey[i - w] + grey[i + w]) / 4); }
+    squares.push(off / (T * T / 4));
+  }
+  return squares.sort((a, b) => a - b)[squares.length >> 1] ?? 0;
+}
+/** Each dot the average of the nine around it. The outermost dots stay as they are. */
+function smooth(px: Uint8ClampedArray, w: number, h: number) {
+  const was = px.slice(), row = w * 4;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) for (let c = 0; c < 3; c++) {
+    const i = y * row + x * 4 + c;
+    px[i] = (was[i - row - 4] + was[i - row] + was[i - row + 4] + was[i - 4] + was[i] + was[i + 4] + was[i + row - 4] + was[i + row] + was[i + row + 4]) / 9;
+  }
+}
+
 /**
  * A table's ruled lines painted over (#1428): Tesseract reads a ruled row as one picture and drops its words. A stroke of a
- * letter is short, so only a dark run longer than any letter goes, across and down.
+ * letter is short, so only a dark run longer than any letter goes, across and down. A grainy picture is smoothed as well; any other keeps every dot.
  */
 async function unruled(photo: Blob): Promise<Blob> {
   const bmp = await createImageBitmap(photo), { width: w, height: h } = bmp;
@@ -80,6 +104,7 @@ async function unruled(photo: Blob): Promise<Blob> {
   };
   sweep(h, w, (y, x) => y * w + x, 110); sweep(w, h, (x, y) => y * w + x, 70);
   for (let i = 0; i < gone.length; i++) if (gone[i]) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.min(255, paper(i) * 1.05);
+  if (grain(grey, w, h) > GRAINY) smooth(px, w, h);
   g.putImageData(img, 0, 0);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("No image"))), "image/jpeg", 0.9));
 }
@@ -95,10 +120,11 @@ export async function readPrescription(patientId: string, file: Blob): Promise<P
   const bmp = await createImageBitmap(file);
   let best: PaperRead | null = null;
   // Held a little askew, then on its side: only until one way reads, so handwriting is given up on in a few seconds.
+  // A page on its side can read as gibberish with an "x 3" in it, shown as a line for a person: only a filled line proves a turn right.
   for (const turn of [0, 2, -2, 90, 270, 180]) {
     const r = await ask(await unruled(await turned(bmp, turn, 2200)));
-    if (some(r) && (!best || r.lines.length > best.lines.length)) best = r;
-    if (best && (!best.unread.length || turn === -2 || Math.abs(turn) > 5)) break;
+    if (some(r) && (!best || r.lines.length > best.lines.length || (!r.lines.length && !best.lines.length && r.unread.length > best.unread.length))) best = r;
+    if (best?.lines.length && (!best.unread.length || turn === -2 || Math.abs(turn) > 5)) break;
   }
   return best;
 }

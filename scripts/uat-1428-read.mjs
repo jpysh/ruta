@@ -1,7 +1,7 @@
 // node scripts/uat-1428-read.mjs — made-up printed prescriptions in different layouts, photographed badly, and how many of their lines
 // the reader gets right, leaves blank or gets wrong (#1428). A wrong line is worse than a blank one. E2E_BASE_URL picks the stack.
 // Each turn of the picture the phone sent is timed: phone + server. UAT_SAVE=folder keeps those pictures, to time Tesseract on each alone; UAT_ONLY=grainy
-// reads only the papers with that in their name.
+// reads only the papers with that in their name, UAT_SEED=11 grains them another way: one way of falling proves little.
 import { chromium } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -30,6 +30,8 @@ const PAPERS = [
   ['tilted, blurred and shadowed', 'Arial', `${head()}<p>1) Abhyangam x 10 days</p><p>2) Njavarakizhi x 7 days</p><p>3) Shirovasti x 3 days</p>${sign}`, { Abhyanga: 10, Njavarakizhi: 7, Shirovasti: 3 }, null, { turn: 3, blur: 1, shadow: 1 }],
   ['a handwriting font', 'Bradley Hand, Brush Script MT, cursive', `<p>Abhyanga 7 days</p><p>Shirodhara 5 days</p><p>Kati basti 3 days</p>`, { Abhyanga: 7, Shirodhara: 5, 'Kati Vasti': 3 }, null, { turn: 2 }, 0],
   ['grainy and sideways', 'Arial', `${head()}<h3>Treatment</h3><p>Abhyanga - 9 days</p><p>Shirodhara - 6 days</p><p>Nasya alternate days</p>${sign}`, { Abhyanga: 9, Shirodhara: 6 }, null, { noise: 1, turn: 90 }, 1],
+  // This grain, on its side, reads as gibberish with an "x 3" in it before the right turn comes: it once ended the search.
+  ['grainy, sideways, gibberish first', 'Arial', `${head()}<h3>Treatment</h3><p>Abhyanga - 9 days</p><p>Shirodhara - 6 days</p><p>Nasya alternate days</p>${sign}`, { Abhyanga: 9, Shirodhara: 6 }, null, { noise: 1, turn: 90, seed: 23 }, 1],
   ['grainy small print', 'Georgia', `<div style="font-size:15px">${head()}<h3>Treatment</h3><p>1. Takradhara - 7 days</p><p>2. Kati Vasti - 4 days</p><p>3. Podikizhi - 11 days</p></div>${sign}`, { Takradhara: 7, 'Kati Vasti': 4, Podikizhi: 11 }, null, { noise: 1 }],
 ];
 /** Two lines that are the same but for a misread letter or two: they share most pairs of letters. */
@@ -51,14 +53,14 @@ try {
     const ideal = readPaper(await p.evaluate(() => document.body.innerText), therapies, diets);
     const clean = (await p.screenshot({ type: 'jpeg', quality: 80 })).toString('base64');
     // The app's own code (src/lib/readPhoto.ts) reads it, in a browser, as on the phone.
-    const r = await web.evaluate(async ({ clean, noise, side, id, code, save }) => {
+    const r = await web.evaluate(async ({ clean, noise, side, id, code, save, grains }) => {
       window.lib ??= await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
       let photo = new Blob([Uint8Array.from(atob(clean), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
       if (side) photo = await window.lib.turned(await createImageBitmap(photo), side, 4000);
       if (noise) {
         const bmp = await createImageBitmap(photo), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
         const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); const d = g.getImageData(0, 0, c.width, c.height);
-        let seed = 7; for (let i = 0; i < d.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const n = (seed / 2147483647 - 0.5) * 70; for (const j of [0, 1, 2]) d.data[i + j] += n; }
+        let seed = grains; for (let i = 0; i < d.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const n = (seed / 2147483647 - 0.5) * 70; for (const j of [0, 1, 2]) d.data[i + j] += n; }
         g.putImageData(d, 0, 0); photo = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
       }
       window.sent.length = 0; const t0 = performance.now();
@@ -67,7 +69,7 @@ try {
       const turns = []; let from = t0;
       for (const x of window.sent) { turns.push({ phone: x.from - from, server: x.to - x.from, status: x.status, jpeg: save && await b64(x.body) }); from = x.to; }
       return { ...read, ms: from - t0, turns };
-    }, { save: !!SAVE, clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, id: made.id, code });
+    }, { save: !!SAVE, grains: +(process.env.UAT_SEED ?? bad.seed ?? 7), clean, noise: bad.noise, side: Math.abs(bad.turn ?? 0) > 10 ? bad.turn : 0, id: made.id, code });
     const got = Object.fromEntries(r.lines.map((l) => [therapies.find((t) => t.id === l.therapy_id).name, l.sessions]));
     const gotDiet = diets.find((d) => d.id === r.diet_template_id)?.name ?? null;
     const right = Object.entries(want).filter(([t, n]) => got[t] === n).length + (diet && gotDiet === diet ? 1 : 0);
