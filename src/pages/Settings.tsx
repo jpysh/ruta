@@ -52,13 +52,14 @@ export const daysText = (days: string[]) => {
   return run ? `${SHORT(on[0])}–${SHORT(on[on.length - 1])}` : on.map(SHORT).join(", ") || "Closed";
 };
 
-type Sheet = "centre" | "letterhead" | "hours" | "catalogues" | "people" | "account" | "backups" | "printed" | "help" | "checklist";
+const SHEETS = ["centre", "letterhead", "hours", "catalogues", "people", "account", "backups", "printed", "help", "checklist"] as const;
+type Sheet = (typeof SHEETS)[number];
 /** Opening a sheet counts as looking at its setup items; one sheet can cover two. */
 const REVIEWS: Partial<Record<Sheet, string>> = { centre: "centre", hours: "hours", catalogues: "catalogues", people: "people" };
 
 const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, attention, openRules, openHolidays, accountChanged }: {
   signOut?: () => void; openLog?: () => void; openScreen?: (screen: string) => void;
-  /** A sheet to open at once, from a link on another screen ("Edit the list"). */
+  /** A sheet to open at once, from a link on another screen ("Edit the list") or from Search. */
   initialSheet?: string | null; sheetOpened?: () => void;
   /** So the demo-password line over every screen goes the moment the password changes (#1173). */
   accountChanged?: () => void;
@@ -69,7 +70,7 @@ const Settings = ({ signOut, openLog, openScreen, initialSheet, sheetOpened, att
   // The server's refusal, kept beside the box it is about (#949); the toast alone is gone before it is read.
   const [refused, setRefused] = useState<{ field: string; error: string } | null>(null);
   const why = (field: string) => (refused?.field === field ? refused.error : undefined);
-  const [sheet, setSheet] = useState<Sheet | null>(initialSheet === "packages" || initialSheet === "accommodation" ? "catalogues" : initialSheet === "help" || initialSheet === "account" ? initialSheet : null);
+  const [sheet, setSheet] = useState<Sheet | null>(initialSheet === "packages" || initialSheet === "accommodation" ? "catalogues" : SHEETS.find((s) => s === initialSheet) ?? null);
   useEffect(() => { if (initialSheet) sheetOpened?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The demo-password line can be tapped while Settings is already open (#1173).
   useEffect(() => { if (initialSheet === "account") { setSheet("account"); sheetOpened?.(); } }, [initialSheet]); // eslint-disable-line react-hooks/exhaustive-deps

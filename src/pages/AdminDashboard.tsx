@@ -574,12 +574,15 @@ const AdminDashboard = () => {
 
   // Each screen keeps its own state and dialogs in its own file (#147).
   const newDay = useNewDay();
-  const scheduleScreen = useScheduleScreen({ treats, eventsStamp: events, openEvent: (id: string) => eventsScreen.openEdit(id), tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
+  const scheduleScreen = useScheduleScreen({ treats, eventsStamp: events, openEvent: (id: string) => eventsScreen.openEdit(id), openPerson: (id: string) => staffScreen.openEdit(id),
+    // From Search: the two sheets that open over any screen, a Settings sheet, or a screen.
+    openPlace: (to: string) => { if (to === 'holidays') timeOffScreen.openHolidays(); else if (to === 'rules') setRules({ section: null }); else if (to.startsWith('settings:')) { setSettingsSheet(to.slice(9)); go('settings'); } else go(to); }, tell: newDay.tell, openOut: (id: string) => timeOffScreen.openOne(id), ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKeyMemo, patients, roomsList, staff, therapyNameById, closingTime: centreHours.closing_time, refreshDay: (iso: string) => refreshAppointmentsForDate(iso, true), movedFrom, problems: dayCheck.problems, history: dayCheck.history, closed: dayCheck.closed, openClosedDays: () => timeOffScreen.openHolidays(), showDay, openResident: (id: string) => residentOpener.current?.(id), staffCount: staff.length, addTherapist: (a: { gender?: string; therapy_id?: string }) => staffAdder.current?.(a), addRoom: (a: { amenities?: string[] }) => roomAdder.current?.(a), addPatient: (name: string, arriving: string, done: (p: { id: string; name: string }) => void) => patientAdder.current?.(name, arriving, done) });
   const staffScreen = useStaffScreen({ staff, setStaff, therapies, requestDelete, centre: { opening: centreHours.opening_time, closing: centreHours.closing_time } });
   const roomsScreen = useRoomsScreen({ roomsList, setRoomsList, amenityOptions, requestDelete, out: (id) => timeOffScreen.outFor('Room', id) });
   const therapiesScreen = useTherapiesScreen({ therapies, setTherapies, amenityOptions, requestDelete, q: listQuery, out: (id) => timeOffScreen.outFor('Therapy', id), flag: (id) => notAvailable(timeOffs, 'Therapy', id, ymdInTZ(new Date())) });
   // A day away applies to a guest staying or coming (#695).
   const guests = useMemo(() => patients.filter((p) => (p.stays ?? []).some((st) => st.end_date.slice(0, 10) >= ymdInTZ(new Date()))).map((p) => ({ id: p.id, name: p.name })), [patients]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guestRoomOuts = timeOffs.filter((h) => h.type === 'GuestRoom');
   const timeOffScreen = useTimeOffScreen({ tell: newDay.tell, timeOffs, setTimeOffs, staff, staffNameById, roomNameById, therapyNameById, patientNameById, guests, todayKey, centreToday: ymdInTZ(new Date()), timezone: ADMIN_TZ, closingTime: centreHours.closing_time, timeSlots });
   const eventsScreen = useEventsScreen({ events, setEvents, roomsList, staff, staffNameById, q: listQuery });
   // The treatment card opens the resident card, which the Residents screen holds.
@@ -687,7 +690,9 @@ const AdminDashboard = () => {
           <TabsContent value="guestrooms" data-testid="tabpanel-guestrooms">
             {activeTab === 'guestrooms' ? <GuestRooms today={ymdInTZ(new Date())} openPatient={(id) => patientsScreen.openResident(id)}
               newPatient={(p) => patientsScreen.openAdd(p)} openSettings={() => { setSettingsSheet('accommodation'); go('settings'); }} adding={addingRooms} setAdding={setAddingRooms}
-                out={(id) => timeOffScreen.outFor('GuestRoom', id)} /> : null}
+                out={(id) => timeOffScreen.outFor('GuestRoom', id)}
+                openOut={(id, day) => { const h = guestRoomOuts.find((x) => x.entity === id && (x.startDate || x.date || '').slice(0, 10) <= day && day <= (x.endDate || x.startDate || x.date || '').slice(0, 10)); if (h) timeOffScreen.openOne(h.id); else toast('Its days out of use are still being read. Tap again in a moment.'); }}
+                outs={JSON.stringify(guestRoomOuts)} /> : null}
           </TabsContent>
 
           <TabsContent value="log" data-testid="tabpanel-log">
