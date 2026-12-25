@@ -63,7 +63,8 @@ export function GroupSheet({ group, today, onClose, onChanged, openPatient }: { 
     setBusy(false);
     if (!res?.ok) { toast.error("The group was not moved. Try again."); return; }
     const out: { moved: string[]; not_moved: { name: string; why: string }[]; taken: Taken[] } = await res.json();
-    toastUndo(`${group.name}: ${plural(out.moved.length, "guest")} moved ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}`, () => undoWrite(() => move(-days), () => { setTaken([]); onChanged(); }));
+    // With a class to check, short and at the top: at large text the full line covered that warning.
+    toastUndo(out.taken.length ? "Group moved" : `${group.name}: ${plural(out.moved.length, "guest")} moved ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}`, () => undoWrite(() => move(-days), () => { setTaken([]); onChanged(); }), out.taken.length ? "top-center" : undefined);
     if (out.not_moved.length) toast.warning(`${plural(out.not_moved.length, "guest")} not moved`, { description: out.not_moved.map((n) => `${n.name}: ${n.why}`).join(" · ") });
     setTaken(out.taken);
     onChanged();

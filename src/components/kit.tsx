@@ -486,7 +486,7 @@ export async function undoWrite(send: (anyway: boolean) => Promise<Response | nu
 export const undoBatch = (batchId: string, after?: () => unknown) =>
   undoWrite((anyway) => fetch(`${API_BASE}/replan/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch_id: batchId, anyway }) }), after);
 
-export const toastUndo = (text: string, undo: () => unknown) => toast(text, { duration: 5000, action: { label: "Undo", onClick: () => { void undo(); } } });
+export const toastUndo = (text: string, undo: () => unknown, position?: "top-center") => toast(text, { duration: 5000, position, action: { label: "Undo", onClick: () => { void undo(); } } });
 
 /** A job's help page under docs/help, by its story slug. */
 export const HelpLink = ({ help }: { help: string }) => <QuietLink href={`https://github.com/jpysh/ruta/blob/main/docs/help/${help}.md`} target="_blank" rel="noopener noreferrer">How this works</QuietLink>;
