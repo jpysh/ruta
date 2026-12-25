@@ -9,8 +9,7 @@ finishes a line. Last reviewed 25 Dec 2026.
 Nothing in flight.
 
 ## Next, in order
-1. **Links at large text:** the week and date header take most of the first screen at 200%.
-2. **A doctor with bookings of their own** scrolls past the whole round to reach them. The order was chosen in #990: look
+1. **A doctor with bookings of their own** scrolls past the whole round to reach them. The order was chosen in #990: look
    again only if a real doctor trips on it.
 
 ## Before each release
