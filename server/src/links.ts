@@ -20,7 +20,7 @@ import { owesDischarge, reviewGap } from './attention.js';
 import { planDiet } from './patientDiet.js';
 import { BOOKED_PLAN, starterCourses } from './starters.js';
 import { checkBody, morningList, saveCheck, tellOf } from './morningCheck.js';
-import { checkReading, notDoneYet, READING } from './readings.js';
+import { checkReading, isNews, notDoneYet, READING } from './readings.js';
 import { renderDischarge } from './pdf/dischargePdf.js';
 import { inWords } from './words.js';
 
@@ -337,13 +337,13 @@ linkRouter.post('/:token/appointments/:id', async (req: Request, res: Response) 
     // The phone asks first; a phone still on an older page is stopped here with the same words.
     const wrong = vitals.map(([, c]) => c.error ?? (body.sure ? undefined : c.ask)).find(Boolean);
     if (wrong) { res.status(400).json({ error: wrong }); return; }
-    // A doctor's own reading needs no telling, and one written up days later is history, not news.
-    const news = who.kind === 'therapist' && a.scheduled_date.getTime() > Date.now() - 2 * DAY_MS;
+    const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
+    // A doctor's own reading needs no telling.
+    const news = who.kind === 'therapist' && isNews(a.scheduled_date, centreClock(zone).date);
     readings = vitals.filter(([k, c]) => c.value !== (record.vitals?.[k] ?? '')).map(([k, c]) => ({ name: READING[k] ?? k, tell: news && c.ask ? `${READING[k] ?? k} ${c.value}` : null }));
     if (vitals.length) record.vitals = { ...record.vitals, ...Object.fromEntries(vitals.map(([k, c]) => [k, c.value])) };
     if (body.room_ready !== undefined) record.room_ready = body.room_ready;
     if (body.done !== undefined) {
-      const zone = (await prisma.settings.findUnique({ where: { id: 'singleton' } }))?.timezone || 'Asia/Kolkata';
       if (body.done) {
         const on = a.scheduled_date.toISOString().slice(0, 10);
         const why = on > centreClock(zone).date ? `This treatment is on ${dayName(on)}. Done can be ticked that day.`

@@ -58,15 +58,15 @@ async function main() {
     }],
 
     // #732: yesterday's treatments are over; in UTC a morning east of India is still yesterday.
-    ['an event on yesterday is not refused by what was done yesterday', async () => {
+    ['an event on a past day is not refused by what was done that day', async () => {
       const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
       const centreToday = new Intl.DateTimeFormat('en-CA', { timeZone: settings?.timezone || 'Asia/Kolkata' }).format(new Date());
-      const yesterday = new Date(Date.parse(`${centreToday}T00:00:00Z`) - 86400000);
-      const done = await prisma.appointment.findFirst({ where: { scheduled_date: yesterday, staff_id: { not: null }, status: { notIn: ['cancelled', 'no_show'] } } });
-      if (!done) throw new Error('no treatment yesterday in the demo data');
+      // The last day with treatments: yesterday itself may be a holiday, as the 26th of December found.
+      const done = await prisma.appointment.findFirst({ orderBy: { scheduled_date: 'desc' }, where: { scheduled_date: { lt: new Date(`${centreToday}T00:00:00Z`) }, staff_id: { not: null }, status: { notIn: ['cancelled', 'no_show'] } } });
+      if (!done) throw new Error('no treatment before today in the demo data');
       const res = await post('/program-events', {
         start_time: done.start_time, end_time: '23:00', activity_name: 'Validation Yesterday Event',
-        staff_id: done.staff_id, date: yesterday.toISOString().slice(0, 10),
+        staff_id: done.staff_id, date: done.scheduled_date.toISOString().slice(0, 10),
       });
       if (res.status !== 201) throw new Error(`status ${res.status}: ${await res.text()}`);
       const { id } = await res.json();
