@@ -29,6 +29,12 @@ assert.equal(blank('Past treatments\nAbhyanga 7 days').length, 1, 'what they had
 assert.deepEqual(got('Past treatments:\nAbhyanga 7 days\nTreatment advised:\nNasya 5 days'), ['Nasya 5']);
 assert.deepEqual(blank('Medicines\nDashamoola kashaya 15 ml x 7 days'), ['Dashamoola kashaya 15 ml x 7 days'], 'a medicine is shown, never filled');
 
+// A line of its own that changes the therapy above it: once dropped without a word, and seven daily treatments were filled.
+for (const below of ['on alternate days', '(alternate days)', 'Stop if fever', 'only twice weekly', 'Every third day']) assert.deepEqual(blank(`Abhyanga 7 days\n${below}`), ['Abhyanga 7 days', below.replace(/^\(/, '')], below);
+assert.deepEqual(blank('Abhyanga + Nasya 7 days\non alternate days'), ['Abhyanga + Nasya 7 days', 'on alternate days']);
+assert.deepEqual([got('Nasya 5 days\nAbhyanga 7 days\non alternate days'), got('Nasya 5 days\nPast treatments:\nAbhyanga 7 days'), got('Nasya 5 days\nAdvice on discharge')], [['Nasya 5'], ['Nasya 5'], ['Nasya 5']]);
+assert.deepEqual(blank('Shirodhsra x 5'), ['Shirodhsra x 5'], 'a name that could not be read is shown');
+
 assert.equal(read('Diet: Sattvic diet').diet_template_id, 'sattvic'); assert.equal(read('Diet - Sthaulya').diet_template_id, 'weight');
 const light = read('Diet: light, no dairy'); assert.deepEqual([light.diet_template_id, light.unread], [null, ['Diet: light, no dairy']]);
 assert.equal(read('Patient Name: Mrs. Ida Berg  Age: 44').named, 'Ida Berg');
