@@ -96,7 +96,7 @@ export async function taken(db: Db, group: string, today: Date) {
   const fitted = await fit(db, group, mine.map((x) => x.c), today, mine.map((x) => x.e.id));
   return (fitted ?? []).flatMap((f, i) => {
     const why = [...f.without, ...f.off];
-    return why.length ? [{ id: mine[i].e.id, activity_name: f.activity_name, start_time: f.start_time, end_time: f.end_time, why }] : [];
+    return why.length ? [{ id: mine[i].e.id, activity_name: f.activity_name, start_time: f.start_time, end_time: f.end_time, why, without: f.without }] : [];
   });
 }
 

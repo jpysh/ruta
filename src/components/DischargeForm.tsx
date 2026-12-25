@@ -129,7 +129,8 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
         ) : null}
         {one("signed_at", "Signed on (date and time)", "2026-10-01 11:00")}
       </Section>
-      <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 grid gap-1 border-t bg-card px-4 pb-3 pt-3">
+      {/* At large text a pinned foot left two lines to type in: from 125% it scrolls with the form (the kit's bar-band sum). */}
+      <div className="sticky bottom-[min(0px,calc((19px-1rem)*1000))] -mx-4 -mb-4 mt-4 grid gap-1 border-t bg-card px-4 pb-3 pt-3">
         {locked ? null : <Btn kind="primary" disabled={busy} onClick={() => save()}>{busy ? "Saving…" : "Save the summary"}</Btn>}
         <div className="grid grid-cols-2 gap-2">
           <Btn kind="quiet" disabled={busy} onClick={async () => { if (locked || (await save())) onPdf(); }}>Print summary</Btn>
