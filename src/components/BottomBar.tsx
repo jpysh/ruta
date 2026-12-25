@@ -46,6 +46,8 @@ type Props = {
   /** Blocking problems on the printed day, and where Fix first goes. */
   printProblems: { count: number; fix: () => void };
   hasGuestRooms: boolean;
+  /** Guests have treatments of their own (Settings). Without, there are none to list. */
+  treats: boolean;
   /** The day Print gives: tomorrow once today is closed (#459). */
   printDay: string;
   printing: boolean;
@@ -59,7 +61,7 @@ type Props = {
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
-export function BottomBar({ activeTab, go, day, today, now, setDay, print, share, printProblems, hasGuestRooms, printDay, printing, plus, search, attention }: Props) {
+export function BottomBar({ activeTab, go, day, today, now, setDay, print, share, printProblems, hasGuestRooms, treats, printDay, printing, plus, search, attention }: Props) {
   const [sheet, setSheet] = useState<"menu" | "day" | "print" | null>(null);
   // Leaving Search brings the bar back; the keyboard's place goes to the menu button (#311).
   const menuBtn = useRef<HTMLButtonElement>(null);
@@ -141,7 +143,7 @@ export function BottomBar({ activeTab, go, day, today, now, setDay, print, share
         <div className="mt-3 pb-3">
           <div className="mb-1 pt-2 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">Go to</div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
-            {MENU.filter(([key]) => !(onDay && key === "schedule")).flatMap(([key, name]) => [
+            {MENU.filter(([key]) => !(onDay && key === "schedule") && (treats || key !== "therapies")).flatMap(([key, name]) => [
               <Tile key={key} title={name} facts={hints[key]} onClick={() => { go(key); setSheet(null); }} />,
               key === "settings" && helpWa ? <Tile key="help" title="Help · WhatsApp" facts="Ask us anything" href={`https://wa.me/${helpWa}`} onClick={() => setSheet(null)} /> : null,
             ])}

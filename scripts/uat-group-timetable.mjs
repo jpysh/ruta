@@ -20,7 +20,8 @@ for (const [n, g, a, b] of [['Specimen Nila', OLD, 40, 46], ['Specimen Omar', OL
 const staff = (await api('/staff')).filter((s) => s.is_active && s.role !== 'doctor'), rooms = await api('/rooms');
 const always = (x, days) => days.every((d) => { const w = x.weekly_schedule || {}; return !Object.keys(w).length || w[new Date(at(d)).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }).toLowerCase()]; });
 const span = [40, 41, 42, 43, 44, 45, 46, 60, 61, 62, 63, 64];
-const [lead, other] = staff.filter((s) => always(s, span)), hall = rooms.find((r) => always(r, span));
+const off = await api('/timeoff'), leave = (s) => off.some((o) => o.entity_id === s.id && span.some((d) => [o.date, o.start_date].some((x) => x?.slice(0, 10) === at(d))));
+const [lead, other] = staff.filter((s) => always(s, span) && !leave(s)), hall = rooms.find((r) => always(r, span));
 const add = (activity_name, start_time, end_time, from_day, to_day, staff_ids = [], room_id = null, is_optional = false) => api('/groups/programme', 'POST', { name: OLD, activity_name, start_time, end_time, from_day, to_day, staff_ids, room_id, is_optional });
 await add('Morning sitting', '05:15', '06:00', 1, -1, [lead.id], hall.id);
 await add('Silence begins', '05:00', '05:15', 2, 2, [other.id]);

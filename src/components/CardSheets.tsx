@@ -822,13 +822,7 @@ export function NextWeekSheet({ paper = null, patient, review: asked, onClose, o
   const doctor = plan?.doctors.find((d) => d.id === prescriber);
   return (
     <BottomSheet open={!!patient} onOpenChange={(o) => { if (!o) onClose(); }} title={patient ? `${span} · ${first(patient.name)}` : span}
-      note={plan?.lines.length && !starting ? `${dayText(plan.from)} to ${dayText(plan.to)}, as this week. Untick or swap a line; ${shownGaps.length ? "the days named below are left out." : "all of it is booked or none."}` : starting && weekDays > 0 ? `${used?.by ? "Check what is filled in" : "Pick a starter or tick what they start with"}, ${dayText(plan!.from)} to ${dayText(plan!.to)}; all of it is booked or none.` : undefined}
-      foot={plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <>
-        {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
-        {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
-        {/* What the paper asked for and nobody has booked is said where the tap is. */}
-        {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
-        <Foot label={gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"} ok={count > 0 && !reading} busy={busy} save={bookAll} /></> : undefined}>
+      note={plan?.lines.length && !starting ? `${dayText(plan.from)} to ${dayText(plan.to)}, as this week. Untick or swap a line; ${shownGaps.length ? "the days named below are left out." : "all of it is booked or none."}` : starting && weekDays > 0 ? `${used?.by ? "Check what is filled in" : "Pick a starter or tick what they start with"}, ${dayText(plan!.from)} to ${dayText(plan!.to)}; all of it is booked or none.` : undefined}>
       {plan === null ? <Loading rows={3} /> : (<>
         {gaps ? (
           <div ref={(el) => el?.scrollIntoView({ block: "center" })} role="alert">
@@ -919,6 +913,14 @@ export function NextWeekSheet({ paper = null, patient, review: asked, onClose, o
             {plan.reviews_missing.map((m) => <Row key={m.date} title={long ? `Review ${dayText(m.date)}` : "A week on"} flag={`${m.why}: book it from Next days`} />)}
           </ListGroup>
         ) : long && !plan.consulted ? <ListGroup title="Weekly reviews"><Row title="None planned" flag="They have not seen a doctor this week: book a consultation first, or add the reviews from Next days" /></ListGroup> : null}
+        {/* Pinned, but from 125% text it scrolls with the plan, or it leaves a few lines to read (the discharge form's sum). */}
+        {plan && (plan.lines.length || plan.review || (starting && therapies.length)) ? <div className="sticky bottom-[min(-1rem,calc((19px-1rem)*1000))] -mx-4 -mb-4 mt-4 grid gap-1 border-t bg-card px-4 pb-3 pt-1">
+        {/* Said beside the button, so neither the doctor's name nor a changed diet is booked unseen further down the sheet. */}
+        {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
+        {/* What the paper asked for and nobody has booked is said where the tap is. */}
+        {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
+        <Btn kind="primary" disabled={busy || reading || !count} onClick={bookAll}>{busy ? "Saving…" : gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : "Nothing ticked"}</Btn>
+        </div> : null}
       </>)}
     </BottomSheet>
   );
