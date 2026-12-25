@@ -98,6 +98,14 @@ async function main() {
     await prisma.appointment.delete({ where: { id: to.id } });
     await prisma.patientStay.delete({ where: { id: out.id } });
 
+    // Empty days that read the same print as one row; a day with a treatment called off keeps its own.
+    const quiet = await prisma.patientStay.create({ data: { patient_id: p.id, start_date: new Date('2030-06-03T00:00:00Z'), end_date: new Date('2030-06-09T00:00:00Z'), duration_days: 7 } });
+    const off = await prisma.appointment.create({ data: { patient_id: p.id, therapy_id: therapy.id, staff_id: therapist.id, room_id: room.id, scheduled_date: new Date('2030-06-06T00:00:00Z'), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'cancelled', assignment_type: 'manual' } });
+    const rows = execFileSync('pdftotext', ['-layout', '-', '-'], { input: await generateDischargePdf((await dischargeOf(quiet.id, prisma, at('2030-06-09')))!, { name: 'Centre', address: null, logo: null }, letterheadOf(null)) }).toString();
+    for (const row of [/3–5 Jun 2030\s+1–3\s+Rest/, /6 Jun 2030\s+4\s+Rest/, /7–9 Jun 2030\s+5–7\s+Rest/]) assert.match(rows, row);
+    await prisma.appointment.delete({ where: { id: off.id } });
+    await prisma.patientStay.delete({ where: { id: quiet.id } });
+
     assert.equal(pageLine('Leela Menon', '', 1, 1), 'Leela Menon · page 1 of 1', 'no number, no empty separator (#542)');
     assert.equal(pageLine('Leela Menon', 'DS/2030/0001', 2, 2), 'Leela Menon · DS/2030/0001 · page 2 of 2');
     // The doctor's link writes first; the number is given then and kept.
