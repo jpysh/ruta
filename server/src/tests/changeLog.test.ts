@@ -112,7 +112,7 @@ async function main() {
     // A shortened stay's treatments are not put back from the Log: the stay would stay short.
     await call('PUT', `/patients/${rekha.id}/stays/${stayId}`, { start_date: DAY, end_date: '2030-08-16' });
     await prisma.appointment.create({ data: { patient_id: rekha.id, therapy_id: therapy.id, staff_id: asha.id, room_id: roomA.id, scheduled_date: new Date('2030-08-16T00:00:00.000Z'), start_time: '10:00', duration_minutes: 60, session_number: 1, total_sessions: 1, status: 'pending', assignment_type: 'manual' } });
-    const cut = await call('PUT', `/patients/${rekha.id}/stays/${stayId}`, { end_date: DAY, cancel_after: true });
+    const cut = await call('PUT', `/patients/${rekha.id}/stays/${stayId}`, { start_date: DAY, end_date: DAY, cancel_after: true });
     const line = (await log()).find((e) => e.id === cut.batch_id)!;
     assert.match(line.text, new RegExp(`^${rekha.name}'s stay changed from .* to .*: 1 treatment cancelled$`));
     assert.equal(line.undo, null);
