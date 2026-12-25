@@ -57,7 +57,8 @@ ${env.TURNSTILE_SITEKEY ? `<div class="cf-turnstile" data-sitekey="${env.TURNSTI
 ${mail ? `<h2 style="font-size:1rem;margin-top:2rem">Already have a centre?</h2><form method="post" action="/again"><label for="a">Your email</label><input id="a" name="email" type="email" required autocomplete="email"><button>Email me a sign-in link</button></form>` : ''}
 <p style="font-size:.85rem;margin-top:2rem">Your data is yours, and the code is open (<a href="https://github.com/jpysh/ruta">AGPL-3.0</a>). By starting a trial you accept the <a href="https://ruta.${DOMAIN}/pilot">pilot notice</a>. Questions: <a href="https://wa.me/420777558262">WhatsApp</a> · <a href="mailto:digitalmayasen@gmail.com">digitalmayasen@gmail.com</a> · <a href="https://ruta.${DOMAIN}">ruta.${DOMAIN}</a></p>`);
 
-const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+// The earliest date it is anywhere: the centre's zone is not known here, and a day short is safer than a day too many.
+const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Etc/GMT+12' });
 async function wake(req, res, c) {
   const login = `https://${c.slug}.${DOMAIN}/login`;
   const opening = page(`<meta http-equiv="refresh" content="8;url=${login}"><h1>${esc(c.centre)} is back on</h1><p>Opening it in a few seconds. <a href="${login}">Open it now</a></p>`);

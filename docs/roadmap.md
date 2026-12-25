@@ -6,7 +6,7 @@ finishes a line. Last reviewed 25 Dec 2026.
 **Aim:** the easiest phone app for running a residential wellness centre: admin, therapist, doctor and guest, without training.
 
 ## Now
-Nothing in flight.
+A third round of the wow bar: the guest's card, the guest's private link, and line 1 below.
 
 ## Next, in order
 1. **A second round on the discharge summary.** Complete and incomplete both pass at only 13 and 14 of 16 (25 Dec).
@@ -22,9 +22,6 @@ The simulated admin, doctor and therapist each do a day by reading only the scre
 Off-site backup keys (#1394, #267). Notifications (#1329). Help bot (#1275). AI connector (#100). Screens that need a scroll (#1350).
 Pools and saunas shared by several guests. Reading worn, real passports. Reading real printed prescriptions
 (#1428): 38 of 43 lines right on made-up ones; a newer open reader is a study of its own (#1532). A medicine list. Hourly backups that hold photos once a day, not 48 times.
-
-Before a centre in the Americas: a reading written up late the next evening does not reach the admin (`links.ts`, `news` counts
-two days from UTC midnight), and a switched-off centre's "kept until" day is in the server's zone (`provisioner/public.mjs`).
 
 ## Settled, do not reopen
 No doctor will review: published sources decide. No self-booking, payments, marketing, payroll or GST. No plant medicine,

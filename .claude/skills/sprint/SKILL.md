@@ -12,7 +12,7 @@ The lead decides, reads and merges. Children score and build. Learned over 24 an
 
 **3. See.** Pictures at 100% **and 200%** text before the lead reads the diff; no picture, no merge. On 25 Dec they showed three faults that every test had passed. A printed paper is made for every stay in the example centre, not for one: the lone signature page showed only that way.
 
-**4. Merge.** The lead reads every line, sees the code scan is clean (it is not a required check), then turns auto-merge on.
+**4. Merge.** The lead reads every line, then turns auto-merge on.
 
 **5. Score again** on the merged result. Stop when nothing is under 13.
 

@@ -1,6 +1,6 @@
 /** What a therapist may write down (the three-roles walk, 24 Dec): impossible refused, unusual asked, usual kept. No server needed. */
 import assert from 'node:assert/strict';
-import { checkReading, notDoneYet } from '../readings.js';
+import { checkReading, isNews, notDoneYet } from '../readings.js';
 
 const says = (field: string, typed: string) => { const r = checkReading(field, typed); return r.error ? 'refused' : r.ask ? `asked ${r.value}` : r.value; };
 for (const [field, typed, want] of [
@@ -12,4 +12,6 @@ for (const [field, typed, want] of [
 ]) assert.equal(says(field, typed), want, `${field} "${typed}"`);
 assert.equal(notDoneYet([{ text: 'Oil warmed', required: true, done: false }, { text: 'Asked', required: false, done: false }]), 'First tick "Oil warmed".');
 assert.equal(notDoneYet([{ text: 'Oil warmed', required: true, done: true }]), null);
+// Late on the 5th in New York it is already the 6th in UTC: yesterday's treatment is still news.
+assert.deepEqual(['2030-03-05', '2030-03-04', '2030-03-03'].map((d) => isNews(new Date(`${d}T00:00:00.000Z`), '2030-03-05')), [true, true, false]);
 console.log('readings: ok');
