@@ -270,7 +270,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   return (
     <InboxSheet open={open} onOpenChange={onOpenChange} title={dayName} empty="Nothing else needs you." help="s1-morning-glance"
       // The one bulk action sits under the thumb (#1074). A single fix is already on its row, in words; the rules link, rarely wanted, ends the list.
-      foot={fixable.length > 1 || (fixable.length === 1 && !ownButton) ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? fixAction(suggested(fixable[0])!) : `Fix all ${fixable.length}`}</Btn> : undefined}
+      foot={fixable.length > 1 || (fixable.length === 1 && !ownButton) ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? fixAction(suggested(fixable[0])!) : fixable.length === act.length ? `Fix all ${act.length}` : `Fix ${fixable.length} of ${act.length}`}</Btn> : undefined}
       after={<div className="mt-4"><Btn kind="quiet" onClick={() => { onOpenChange(false); openRules(); }}>Choose what shows here ›</Btn></div>}
       // The one inbox for the whole app (story 1). Patients and Team come from the rules in Settings, What needs you; empty sections do not show.
       sections={[{
@@ -326,17 +326,19 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
         // What counts comes first on the sheet; the day's information follows everything (#661).
         name: "For your information", count: 0,
         body: didForYou.length + notes.length ? <ListGroup>
-            {didForYou.map((b) => item(b.batch_id, `${b.staff_name} is on leave ${day === today ? "today" : `on ${dayName}`}`,
+            {didForYou.map((b) => item(b.batch_id,
+              // A room out of use moves treatments too, and then nobody is on leave.
+              b.staff_name ? `${b.staff_name} is on leave ${day === today ? "today" : `on ${dayName}`}` : `${b.moved.length} treatment${b.moved.length === 1 ? "" : "s"} moved by the app`,
               b.moved.length
-                ? `${first(b.staff_name)}'s ${b.moved.length} treatment${b.moved.length === 1 ? "" : "s"} went to ${listed([...new Set(b.moved.map((m) => first(m.to.staff_name)))])}.`
-                : "Nothing of theirs could be moved by itself.", <>
+                ? `${b.staff_name ? `${first(b.staff_name)}'s ${b.moved.length} treatment${b.moved.length === 1 ? "" : "s"} went to` : "Now with"} ${listed([...new Set(b.moved.map((m) => first(m.to.staff_name)))])}.`
+                : b.staff_name ? "Nothing of theirs could be moved by itself." : "Nothing could be moved by itself.", <>
                 <button type="button" className={tb()} disabled={busy !== null} onClick={async () => {
                   setBusy(b.batch_id);
                   try {
-                    if (await undoReplan(b)) setDone({ text: `${first(b.staff_name)}'s treatments are back on their name.`, undo: null });
+                    if (await undoReplan(b)) setDone({ text: b.staff_name ? `${first(b.staff_name)}'s treatments are back on their name.` : "Put back as it was.", undo: null });
                   } finally { setBusy(null); }
                 }}>Undo</button>
-                {b.moved.length ? <button type="button" className={tb(true)} disabled={busy !== null} onClick={() => { onOpenChange(false); void tell({ text: `${b.staff_name}'s treatments moved`, batches: [b.batch_id] }); }}>Send the new day</button> : null}
+                {b.moved.length ? <button type="button" className={tb(true)} disabled={busy !== null} onClick={() => { onOpenChange(false); void tell({ text: b.staff_name ? `${b.staff_name}'s treatments moved` : "Treatments moved", batches: [b.batch_id] }); }}>Send the new day</button> : null}
                 <button type="button" className={tb()} onClick={() => dismiss(b.batch_id)}>Dismiss</button>
               </>))}
             {notes.map((p) => item(p.id, [p.start_time, p.who].filter(Boolean).join(" · "), p.what, p.kind === "CONSULTED" ? <>
