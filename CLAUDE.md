@@ -56,6 +56,8 @@ npm run build && (cd server && npm run build)
 - Lockfiles are generated on Linux (`node:24-slim`), never on macOS.
 - `npm run lint` has many old `no-explicit-any` errors; add none.
 - A bug fix leaves one test. Test dates are fixed in 2030, never `new Date()`.
+- A change to how a screen or sheet looks is seen on a running copy, at 100% and 200% text, before it merges.
+- A failed test: read its trace, then search every test for the same cause and fix them together. Never only rerun.
 
 ## Conventions
 
