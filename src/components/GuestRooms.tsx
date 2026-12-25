@@ -29,7 +29,7 @@ const byType = (rooms: Room[]) => rooms.reduce<[string, Room[]][]>((out, r) => {
 }, []);
 const fetchRooms = (from: string, to: string) => fetchJsonWithTimeout<Room[]>(`${API_BASE}/guest-rooms/free?from=${from}&to=${to}`, 6000, true);
 
-export function GuestRooms({ today, openPatient, newPatient, openSettings, adding, setAdding, out }: {
+export function GuestRooms({ today, openPatient, newPatient, openSettings, adding, setAdding, out, openOut, outs }: {
   /** YYYY-MM-DD on the centre's clock. */
   today: string;
   openPatient: (id: string) => void;
@@ -42,6 +42,10 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
   setAdding: (o: boolean) => void;
   /** Take a room out of use for some days: the Leave sheet with that room chosen. */
   out: (roomId: string) => React.ReactNode;
+  /** The entry that has this room out of use on this day, to change or end it. */
+  openOut: (roomId: string, day: string) => void;
+  /** Changes whenever a guest room's days out of use do, so the lists are read again. */
+  outs: string;
 }) {
   const [managing, setManaging] = useState(false);
   const [version, setVersion] = useState(0);
@@ -56,15 +60,20 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
   // The week at a glance (#1213): who sleeps where for seven nights from the chosen day.
   const [view, setView] = useState<"night" | "week" | "month">("night");
   const [week, setWeek] = useState<Room[] | null>(null);
-  useEffect(() => { if (view !== "week") return; setWeek(null); read(fetchRooms(day, addDays(day, 7)), setWeek); }, [view, day, version]);
+  useEffect(() => { if (view !== "week") return; setWeek(null); read(fetchRooms(day, addDays(day, 7)), setWeek); }, [view, day, version, outs]);
   // A month of nights at a glance (#1257): rooms taken each night, from the server's count.
   const [month, setMonth] = useState<{ date: string; rooms: number; taken: number; free: number; out: number }[] | null>(null);
-  useEffect(() => { if (view !== "month") return; setMonth(null); read(fetchJsonWithTimeout<typeof month>(`${API_BASE}/guest-rooms/nights?from=${day}&days=31`, 6000, true), setMonth); }, [view, day, version]);
-  useEffect(() => { setNight(null); read(fetchRooms(day, addDays(day, 1)), setNight); }, [day, version]);
-  useEffect(() => { setRange(null); if (from && to > from) read(fetchRooms(from, to), setRange); }, [from, to, version]);
+  useEffect(() => { if (view !== "month") return; setMonth(null); read(fetchJsonWithTimeout<typeof month>(`${API_BASE}/guest-rooms/nights?from=${day}&days=31`, 6000, true), setMonth); }, [view, day, version, outs]);
+  useEffect(() => { setNight(null); read(fetchRooms(day, addDays(day, 1)), setNight); }, [day, version, outs]);
+  useEffect(() => { setRange(null); if (from && to > from) read(fetchRooms(from, to), setRange); }, [from, to, version, outs]);
 
   const free = night?.filter((r) => r.free).length ?? 0;
   const asking = !!from && to > from;
+  // No room for all the nights: the server's first night each room cannot be given says which are free until then, longest first.
+  const part = (range ?? []).flatMap((r) => {
+    const stop = [r.full_on?.date, r.out?.date, r.held?.date].filter((d): d is string => !!d).sort()[0];
+    return stop && stop > from ? [{ r, stop }] : [];
+  }).sort((a, b) => b.stop.localeCompare(a.stop)).slice(0, 3);
   const sleeping = (r: Room) => r.guests.filter((g) => g.start_date <= day && day < g.end_date);
   const leaving = (r: Room) => r.guests.filter((g) => g.end_date === day);
   const arriving = (r: Room) => sleeping(r).filter((g) => g.start_date === day);
@@ -112,7 +121,12 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
             <ListGroup key={type} title={`${type}${rooms[0].price_per_day ? ` · ${money(rooms[0].price_per_day)} a night` : ""}`} count={`${rooms.length} free`}>
               {rooms.map((r) => <Row key={r.id} title={r.name} facts={r.beds > 1 ? `${r.beds} beds` : undefined} trailing={inWords("Add a patient ›")} onClick={() => newPatient({ arriving: from, leaving: to, room: r.id })} />)}
             </ListGroup>
-          )) : <Empty text="Every guest room is taken on at least one of those nights. Try other dates." />}
+          )) : <>
+            <Empty text={part.length ? "Every guest room is taken on at least one of those nights." : "Every guest room is taken on the first night. Try other dates."} />
+            {part.length ? <ListGroup title="Free for part of the stay">
+              {part.map(({ r, stop }) => <Row key={r.id} title={r.name} facts={`${r.type} · ${dayText(from)} to ${dayText(stop)}, ${nights(from, stop)} of ${nights(from, to)} nights`} trailing={inWords("Add a patient ›")} onClick={() => newPatient({ arriving: from, leaving: stop, room: r.id })} />)}
+            </ListGroup> : null}
+          </>}
         </div>
       ) : (<>
         <div className="mt-3"><WeekStrip day={day} today={today} setDay={setDay} /></div>
@@ -169,7 +183,7 @@ export function GuestRooms({ today, openPatient, newPatient, openSettings, addin
               const spare = r.beds - inIt.length;
               return <Row key={r.id} title={r.name} facts={facts.join(" · ") || undefined}
                 trailing={r.out && !inIt.length ? "Out" : r.held && !inIt.length ? "Held" : !inIt.length ? (out.find((g) => g.leaving_time) ? `Free from ${out.find((g) => g.leaving_time)!.leaving_time}` : "Free") : spare > 0 ? `${spare} bed free` : undefined}
-                onClick={r.out && !inIt.length ? undefined : () => (inIt[0] ? openPatient(inIt[0].patient_id) : newPatient({ arriving: day, leaving: addDays(day, 13), room: r.id }))} />;
+                onClick={r.out && !inIt.length ? () => openOut(r.id, day) : () => (inIt[0] ? openPatient(inIt[0].patient_id) : newPatient({ arriving: day, leaving: addDays(day, 13), room: r.id }))} />;
             })}
           </ListGroup>
         ))}
