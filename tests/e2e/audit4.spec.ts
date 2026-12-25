@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { centreDay } from './centre';
 
 /** What the fourth admin audit (#273) found, one check each, at 375px. */
 test.use({ viewport: { width: 375, height: 812 } });
@@ -99,7 +100,7 @@ test("M1: a resident's link offers WhatsApp reception once the centre sets its o
   const headers = { Authorization: `Bearer ${token}` };
   const current = await (await request.get('/api/settings', { headers })).json();
   const set = async (n: string) => expect((await request.put('/api/settings', { headers, data: { ...current, support_whatsapp: '420777558262', patient_support_whatsapp: n } })).ok()).toBe(true);
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = centreDay();
   const resident = (await (await request.get(`/api/patients?resident_on=${today}`, { headers })).json())[0];
   const { token: link } = await (await request.post(`/api/patients/${resident.id}/link`, { headers })).json();
   try {

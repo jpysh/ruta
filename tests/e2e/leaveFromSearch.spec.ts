@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { centreDay } from './centre';
 
 /**
  * A treatment found by Search can be days away from the day on screen. Leave taken from
@@ -8,14 +9,13 @@ test('leave from a searched treatment is saved on that treatment\'s day', async 
   const api = '/api';
   const { token } = await (await request.post(`${api}/auth/login`, { data: { email: 'admin@example.com', password: 'demo1234' } })).json();
   const headers = { Authorization: `Bearer ${token}` };
-  const day = (n: number) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const names = new Map(((await (await request.get(`${api}/patients`, { headers })).json()) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
   // The first later day with a treatment by one therapist, from the day after tomorrow: after closing the app shows tomorrow.
   let found: { who: string; date: string; time: string } | undefined;
   for (let n = 2; n < 8 && !found; n++) {
-    const list = (await (await request.get(`${api}/appointments?date=${day(n)}`, { headers })).json()) as { patient_id: string; staff_id: string | null; start_time: string; status: string; co_staff_ids?: string[] }[];
+    const list = (await (await request.get(`${api}/appointments?date=${centreDay(n)}`, { headers })).json()) as { patient_id: string; staff_id: string | null; start_time: string; status: string; co_staff_ids?: string[] }[];
     const a = list.find((x) => x.staff_id && x.status !== 'cancelled' && x.status !== 'no_show' && !(x.co_staff_ids || []).length);
-    if (a) found = { who: names.get(a.patient_id)!, date: day(n), time: a.start_time };
+    if (a) found = { who: names.get(a.patient_id)!, date: centreDay(n), time: a.start_time };
   }
   expect(found, 'the demo has no treatment later this week').toBeTruthy();
 

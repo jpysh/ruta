@@ -5,7 +5,8 @@ import { test, expect, type Page } from '@playwright/test';
  * after midnight in India, from phones in India, New York and Auckland, a stay arriving
  * on 11 March 2030 is "Arriving" on the 10th and "Arrived", with Leaves today and Did
  * not arrive, on the 11th. New York is still on the 10th and Auckland already on the 11th
- * at both instants, so a sheet that used the phone's date fails one of them.
+ * at both instants, so a sheet that used the phone's date fails one of them. Only a centre in
+ * India has them on either side, so the page is told it is one, wherever the test centre is.
  */
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -41,6 +42,7 @@ for (const zone of ['Asia/Kolkata', 'America/New_York', 'Pacific/Auckland']) {
         expect(made.ok()).toBeTruthy();
         const { id } = await made.json();
         try {
+          await page.route(/\/api\/settings$/, async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), timezone: 'Asia/Kolkata' } }));
           await page.clock.setFixedTime(new Date(at));
           const sheet = await openStay(page, name);
           await expect(sheet.getByText(begun ? 'Arrived' : 'Arriving', { exact: true })).toBeVisible();

@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 // data, so a test passes only if the app, API and database work together.
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './tests/e2e/centre.ts',
   reporter: [['line']],
   workers: 1,
   use: {

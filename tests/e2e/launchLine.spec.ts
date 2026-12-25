@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import { centreDay } from './centre';
 
 /**
  * The launch line: the daily jobs the pilot centre cannot run a week without,
@@ -19,10 +20,9 @@ async function signIn(page: Page, request: APIRequestContext) {
 }
 
 // In house today, not a fixed 2030 day: Patients lists only who is in, and that list is the job's way in.
-const ymd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
 
 async function withPatient(request: APIRequestContext, headers: Record<string, string>, name: string, run: () => Promise<void>) {
-  const stay = { start_date: ymd(new Date()), end_date: ymd(new Date(Date.now() + 13 * 86400000)) };
+  const stay = { start_date: centreDay(), end_date: centreDay(13) };
   const made = await request.post('/api/patients', { headers, data: { name, gender: 'female', stay } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const { id } = await made.json();
