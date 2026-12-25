@@ -1,10 +1,29 @@
 name: Release check
 
-# The full browser set, on demand, before a release (#319). Unlike the nightly
+# The full browser set, before a release (#319) and on every merge that reaches the
+# app, so a fault shows when it lands and not at release time. Unlike the nightly
 # run it fails red: a release waits until every browser test passes.
 # Four parts at once, each on its own fresh centre: together they are the whole set.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'server/**'
+      - 'tests/**'
+      - 'public/**'
+      - 'package*.json'
+      - 'Dockerfile'
+      - 'docker-compose*.yml'
+      - 'scripts/qa.sh'
+      - '.github/workflows/release.yml'
+
+# A run in progress finishes and only the newest one waits. Dispatched runs have
+# their own group: a merge must not cancel a waiting release check.
+concurrency:
+  group: release-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -35,3 +54,25 @@ jobs:
           name: traces-${{ matrix.part }}
           path: test-results
           retention-days: 7
+
+  # Some faults show only after the centre has closed. The server tests, with the
+  # centre's clock at about 21:00 whatever the hour here. Etc/GMT names run backwards:
+  # Etc/GMT-5 is five hours ahead of UTC.
+  evening:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          o=$(( (21 - 10#$(date -u +%H) + 24) % 24 ))
+          [ $o -gt 14 ] && o=$((o-24))
+          export ADMIN_TZ=$(printf 'Etc/GMT%+d' $((-o)))
+          echo "Centre clock: $ADMIN_TZ, $(TZ=$ADMIN_TZ date +%H:%M)"
+          npm run qa
+      - if: failure()
+        run: docker compose logs app | tail -100
