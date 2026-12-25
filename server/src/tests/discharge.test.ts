@@ -105,6 +105,11 @@ async function main() {
     for (const row of [/3–5 Jun 2030\s+1–3\s+Rest/, /6 Jun 2030\s+4\s+Rest/, /7–9 Jun 2030\s+5–7\s+Rest/]) assert.match(rows, row);
     await prisma.appointment.delete({ where: { id: off.id } });
     await prisma.patientStay.delete({ where: { id: quiet.id } });
+    // Across New Year the first year is left out: with both, the dates run into the Day column.
+    const newYear = await prisma.patientStay.create({ data: { patient_id: p.id, start_date: new Date('2030-12-30T00:00:00Z'), end_date: new Date('2031-01-02T00:00:00Z'), duration_days: 4 } });
+    const turn = execFileSync('pdftotext', ['-layout', '-', '-'], { input: await generateDischargePdf((await dischargeOf(newYear.id, prisma, at('2031-01-02')))!, { name: 'Centre', address: null, logo: null }, letterheadOf(null)) }).toString();
+    assert.match(turn, /30 Dec–2 Jan 2031\s+1–4\s+Rest/);
+    await prisma.patientStay.delete({ where: { id: newYear.id } });
 
     assert.equal(pageLine('Leela Menon', '', 1, 1), 'Leela Menon · page 1 of 1', 'no number, no empty separator (#542)');
     assert.equal(pageLine('Leela Menon', 'DS/2030/0001', 2, 2), 'Leela Menon · DS/2030/0001 · page 2 of 2');

@@ -16,11 +16,11 @@ const BOTTOM = 841.89 - M - 18;
 const LINE = '#999';
 
 const nice = (ymd: string) => (ymd ? new Date(`${ymd.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
-/** "21–23 Nov 2026": a run of days says its month and year once. */
+/** "21–23 Nov 2026": a run of days says its month and year once. "30 Dec–2 Jan 2027" too, or it runs into "Day". */
 const span = (a: string, b: string) => {
   const [from, to] = [nice(a), nice(b)];
   if (a === b) return from;
-  return `${a.slice(0, 7) === b.slice(0, 7) ? String(Number(a.slice(8))) : a.slice(0, 4) === b.slice(0, 4) ? from.slice(0, -5) : from}–${to}`;
+  return `${a.slice(0, 7) === b.slice(0, 7) ? String(Number(a.slice(8))) : from.slice(0, -5)}–${to}`;
 };
 const image = (doc: any, uri: string | null | undefined, x: number, y: number, opts: object) => {
   if (!uri?.startsWith('data:image/png') && !uri?.startsWith('data:image/jp')) return false;
