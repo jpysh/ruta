@@ -270,7 +270,7 @@ export function AttentionSheet({ open, onOpenChange, apiBase, day, today, proble
   return (
     <InboxSheet open={open} onOpenChange={onOpenChange} title={dayName} empty="Nothing else needs you." help="s1-morning-glance"
       // The one bulk action sits under the thumb (#1074). A single fix is already on its row, in words; the rules link, rarely wanted, ends the list.
-      foot={fixable.length > 1 || (fixable.length === 1 && !ownButton) ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? "Make this change" : `Make these ${fixable.length} changes`}</Btn> : undefined}
+      foot={fixable.length > 1 || (fixable.length === 1 && !ownButton) ? <Btn kind="primary" disabled={busy !== null} onClick={() => apply(null, ...fixable.map((p) => suggested(p)!))}>{busy === "all" ? "Fixing…" : fixable.length === 1 ? fixAction(suggested(fixable[0])!) : `Fix all ${fixable.length}`}</Btn> : undefined}
       after={<div className="mt-4"><Btn kind="quiet" onClick={() => { onOpenChange(false); openRules(); }}>Choose what shows here ›</Btn></div>}
       // The one inbox for the whole app (story 1). Patients and Team come from the rules in Settings, What needs you; empty sections do not show.
       sections={[{

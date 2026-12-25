@@ -80,7 +80,7 @@ test('how to come to a treatment is said above the treatments, what to do after 
 test('therapist link: the treatment now stands open, the rest are a row each, and an opened one stays open', async ({ page }) => {
   const item = (id: string, start_time: string, more = {}) => ({ id, start_time, duration_minutes: 60, status: 'confirmed', therapy: `Therapy ${id}`, description: null, room: 'Ganesha', with: [], patient: `Guest ${id}`, products: [`Oil ${id}`], checklist: [{ text: 'Room prepared', required: false, done: false }], done: null, ...more });
   const day = { who: { kind: 'therapist', name: 'Lata' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '12:15',
-    items: [item('a', '09:00'), item('b', '10:00', { status: 'no_show' }), item('c', '11:00'), item('d', '12:00'), item('e', '14:00')] };
+    items: [item('a', '09:00'), item('b', '10:00', { status: 'no_show' }), item('c', '11:00'), item('d', '12:00'), item('e', '14:00', { told: [{ kind: 'unwell', by: 'Priya', at: '10:05', yesterday: false, note: 'Dizzy' }] })] };
   await page.route('**/api/public/link/**', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: day }) : r.fulfill({ json: {} })));
   await page.clock.install();
   await page.goto('/l/anylinkanylinkanylinkany');
@@ -88,6 +88,8 @@ test('therapist link: the treatment now stands open, the rest are a row each, an
   await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: /^09:00.*Not ticked as done/s })).toBeVisible();
   await expect(page.getByRole('button', { name: /^10:00.*Didn't come/s })).toBeVisible();
+  // Folded, it still says what the next pair of hands must know.
+  await expect(page.getByRole('button', { name: /^14:00.*Unwell today, said by Priya at 10:05 · Dizzy/s })).toBeVisible();
   await page.getByRole('button', { name: /^14:00.*Guest e.*Oil e/s }).click();
   await expect(page.getByRole('checkbox', { name: 'Done' })).toHaveCount(3);
   // Two hours on and read again: what stood open is not folded under the hands of whoever is typing in it.
