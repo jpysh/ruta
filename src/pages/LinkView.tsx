@@ -467,7 +467,7 @@ export default function LinkView() {
         </>) : null}
       </BottomSheet>
 
-      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge summary · ${discharge?.name ?? ""}`)}>
+      <BottomSheet open={!!discharge} onOpenChange={(o) => { if (!o && discharge) { const id = discharge.stay_id; setDischarge(null); if (readDraft(`discharge:${id}`)) notSent(() => openDischarge(id)); } }} title={inWords(`Discharge · ${discharge?.name.split(" ")[0] ?? ""}`)}>
         {discharge ? <DischargeForm view={discharge} admin={false} onSave={saveDischarge} onPdf={(tab) => { const url = `${API_BASE}/public/link/${token}/discharges/${discharge.stay_id}/pdf`; if (tab) tab.location.href = url; else window.open(url, "_blank"); }} /> : null}
       </BottomSheet>
 
