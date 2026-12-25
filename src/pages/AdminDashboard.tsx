@@ -198,7 +198,7 @@ const AdminDashboard = () => {
     const d = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   };
-  const attention = useAttention(ymdInTZ(currentDate));
+  const attention = useAttention(dayKnown ? ymdInTZ(currentDate) : '');
 
   // A chosen day (YYYY-MM-DD) as the instant of that day's noon on the centre's clock, so reading it back through ymdInTZ gives the same day on a phone in any zone (#599). Local midnight of the phone does not: ahead of the centre it is the evening before there.
   const dayDate = (iso: string) => {

@@ -2,7 +2,7 @@
 
 25 December 2026.
 
-- **The day is read once the centre's hours are in**, because they say which day to open on. It used to
+- **The day and what needs you are read once the centre's hours are in**, because they say which day to open on. It used to
   open on today, then set the day again and read everything twice. If the hours cannot be read, or take
   over six seconds, the day opens on the usual hours.
 - **Therapies, staff, rooms and patients are read side by side, once.** A plain change of day keeps them.
