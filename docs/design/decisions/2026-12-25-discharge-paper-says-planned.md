@@ -8,3 +8,5 @@
   care on every summary.
 - **BP and weight are the newest taken inside the stay,** at a treatment or on the morning check, else the ones from
   arrival. What was typed stands, and a final summary is not touched.
+- **Both urgent-care lines blank share one heading,** so a two-week stay left blank is still one page. When the paper
+  does run over, the last section goes with the signatures: they never stand on a page alone.

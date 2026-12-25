@@ -89,10 +89,10 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   ]);
   doc.moveDown(0.6);
 
-  const section = (title: string, body: string, writeIn = false) => {
+  const section = (title: string, body: string, writeIn = false, /** What must stand on the same page under it. */ under = 0) => {
     if (!body && !writeIn) return;
     doc.font('Helvetica').fontSize(8.5);
-    room(14 + (body ? doc.heightOfString(body, { width: W }) : 24));
+    room(14 + (body ? doc.heightOfString(body, { width: W }) : 24) + under);
     doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#1d4d33').text(title.toUpperCase(), M, doc.y, { width: W });
     if (body) doc.font('Helvetica').fontSize(8.5).fillColor('#000').text(body, { width: W });
     else {
@@ -152,11 +152,13 @@ export async function generateDischargePdf(v: DischargeView, centre: { name: str
   meds(inWords(`Advised medicines at discharge${d.meds_home_for ? `, for ${d.meds_home_for}` : ''}`), d.meds_home, true);
   section('Special instructions', d.instructions);
   section('Follow-up', [d.follow_up_date ? `On ${nice(d.follow_up_date)}.` : '', d.follow_up].filter(Boolean).join(' '), true);
-  section('When to obtain urgent care', d.urgent_when, true);
-  section('How to obtain urgent care', d.urgent_how, true);
+  // Both blank share a heading, or a two-week stay runs to a second page. The signatures never stand on a page alone.
+  const signatures = 92;
+  if (d.urgent_when || d.urgent_how) section('When to obtain urgent care', d.urgent_when, true);
+  section(d.urgent_when || d.urgent_how ? 'How to obtain urgent care' : 'When and how to obtain urgent care', d.urgent_how, true, signatures + 6);
 
   // Signatures side by side.
-  room(92);
+  room(signatures);
   const y = doc.y + 10;
   const [date, time] = d.signed_at.split(' ');
   const signed = `Date: ${nice(date)}${time ? `   Time: ${time}` : ''}`;

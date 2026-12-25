@@ -85,7 +85,7 @@ async function main() {
     const [ahead, onDay] = [await paper('2030-04-01'), await paper('2030-04-02')];
     assert.ok(ahead.includes(`Planned: ${therapy.name}`) && !onDay.includes('Planned'), 'a treatment ahead is not printed as given');
     // What the form promises: left blank, it is a heading with lines to write on.
-    for (const words of [/MEDICINES AT/, /WHEN TO OBTAIN URGENT CARE/, /HOW TO OBTAIN URGENT CARE/]) assert.match(onDay, words);
+    for (const words of [/MEDICINES AT/, /WHEN AND HOW TO OBTAIN URGENT CARE/]) assert.match(onDay, words);
     // The newest reading of the stay, wherever it was taken; what the doctor typed stands.
     const check = (day: string, bp: string, weight: string) => prisma.auditLog.create({ data: { admin_id: doctor.id, action: 'check', entity_type: 'patient', entity_id: p.id, timestamp: at(day), new_value: { date: day, staff_id: doctor.id, by: 'Test', readings: { bp, weight }, feeling: 'well', note: null } } });
     const read = async () => { const { bp, weight } = (await dischargeOf(out.id, prisma, at('2030-04-02')))!.draft; return [bp, weight]; };
