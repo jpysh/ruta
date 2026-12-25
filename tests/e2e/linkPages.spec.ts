@@ -164,3 +164,27 @@ test('doctor link: a summary still to write is one row above the round, and goes
   await expect(page.getByText('Nobody in house today.')).toBeVisible();
   await expect(jump).toHaveCount(0);
 });
+
+/** A guest's page on the day they leave, after closing tomorrow's day: the server's answer is made up, so no clock is read. */
+const leavingDay = (phone: string | null) => ({
+  who: { kind: 'patient', name: 'Asha' }, centre: 'Centre', date: '2030-03-04', today: '2030-03-04', now: '08:00', arrives: null,
+  phone, leaving: '2030-03-04', feedback: { given: null },
+  meals: [{ meal: 'Dinner', text: 'Soup' }, { meal: 'Snacks', text: 'Fruit' }],
+  items: [{ id: 'a', start_time: '10:00', duration_minutes: 60, status: 'confirmed', therapy: 'Abhyanga', description: null, room: 'Ganesha', with: ['Lata'] }],
+});
+
+test('a guest can ring from their link, is asked about the stay above the day, and reads when they leave and what they eat next', async ({ page }) => {
+  let answer: Record<string, unknown> = leavingDay('+91 5966 000000');
+  await page.route('**/api/public/link/**', (r) => r.fulfill({ json: answer }));
+  await page.goto('/l/anylinkanylinkanylinkany');
+  await expect(page.getByRole('link', { name: 'Feeling unwell? Call the centre' })).toHaveAttribute('href', 'tel:+915966000000');
+  const y = async (words: string) => (await page.getByText(words, { exact: true }).first().boundingBox())!.y;
+  expect(await y('How was your stay?')).toBeLessThan(await y('in Ganesha · with Lata'));
+  await expect(page.getByText('You leave today')).toBeVisible();
+  expect(await y('Snacks')).toBeLessThan(await y('Dinner'));
+  // After closing the page stands on tomorrow: leaving is still said by the centre's today. No phone saved: words.
+  answer = { ...leavingDay(null), date: '2030-03-05', now: '21:00', leaving: '2030-03-05', feedback: null, meals: [], items: [] };
+  await page.reload();
+  await expect(page.getByText('You leave tomorrow')).toBeVisible();
+  await expect(page.getByText('Feeling unwell? Tell the nearest member of staff, or reception.')).toBeVisible();
+});

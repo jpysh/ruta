@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { keepDraft, readDraft } from "@/lib/draft";
-import { Area, ChangeLine, Dropdown, LineDate, ListGroup, Row, Text, dayText, noteText, Btn } from "@/components/kit";
+import { Area, ChangeLine, Dropdown, LineDate, ListGroup, Row, Text, dayText, noteText, Btn, plural } from "@/components/kit";
 import { inWords, example } from '@/lib/words';
 
 export type Med = { name: string; dose: string; timing: string; from: string; days: string };
@@ -53,8 +53,10 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
   const [busy, setBusy] = useState(false);
   const [office, setOffice] = useState(false);
   const locked = !admin && view.draft.final;
+  const asTyped = !/^(\d{4}-\d\d-\d\d( \d\d:\d\d)?)?$/.test(String(saved.signed_at ?? ""));
   const set = (k: string, v: unknown) => setD((x) => ({ ...x, [k]: v }));
   const str = (k: string) => String(d[k] ?? "");
+  const [signedDay, signedTime = ""] = str("signed_at").split(" ");
   const one = (k: string, t: string, hint?: string) => <Text key={k} label={`${t} (optional)`} placeholder={hint} value={str(k)} disabled={locked} onChange={(e) => set(k, e.target.value)} />;
 
   // What prints as a heading over empty lines, said before it is printed. It stops nothing.
@@ -131,7 +133,7 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
 
   return (
     <div>
-      <p className={noteText}>{d.no ? `No. ${d.no} · ` : ""}{view.days} days{view.doctor ? ` · ${view.doctor.name}` : ""}{d.final ? " · final" : admin ? " · draft" : " · draft, the centre makes it final"}. Nothing here is required; what is blank prints as a line to fill in by hand.</p>
+      <p className={noteText}>{d.no ? `No. ${d.no} · ` : ""}{plural(view.days, 'day')}{view.doctor ? ` · ${view.doctor.name}` : ""}{d.final ? " · final" : admin ? " · draft" : " · draft, the centre makes it final"}. Nothing here is required; what is blank prints as a line to fill in by hand.</p>
       {locked ? <p className="mt-3 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold">The centre has made this summary final. Ask them if something needs changing.</p> : null}
       {/* A doctor writes the diagnosis and the medicines; the address and the payment are the desk's, one tap away at the end. */}
       {admin ? <>{[0, 1, 2, 3].map(group)}{clinical}</> : <>{clinical}{group(2)}</>}
@@ -142,7 +144,13 @@ export default function DischargeForm({ view, admin, onSave, onPdf, doctors }: {
             {doctors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </Dropdown>
         ) : null}
-        {one("signed_at", "Signed on (date and time)", "2026-10-01 11:00")}
+        {/* Pickers where the saved words are a date they can read, one across in large text; anything else stays as typed, never blanked. */}
+        {asTyped ? one("signed_at", "Signed on") : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-3">
+            <Text label="Signed on (optional)" type="date" disabled={locked} value={signedDay} onChange={(e) => set("signed_at", e.target.value ? `${e.target.value} ${signedTime}`.trim() : "")} />
+            <Text label="Signed at (optional)" type="time" disabled={locked || !signedDay} value={signedTime} onChange={(e) => set("signed_at", `${signedDay} ${e.target.value}`.trim())} />
+          </div>
+        )}
       </Section>
       {admin ? null : <div className="mt-5">{office ? [0, 1, 3].map(group) : (
         <ListGroup><Row title="Stay, address and payment" facts="The centre usually fills these" trailing="Open ›" onClick={() => setOffice(true)} /></ListGroup>
