@@ -146,9 +146,10 @@ export function agree(a: Paper, b: Paper): Paper {
   };
 }
 
-/** Whether a name on the paper could be this patient's: any one name of theirs is enough, for "I. Berg" and "Ida". */
+/** Whether a name on the paper could be this patient's: every word of it is one of their names, or its initial ("I. Berg", "Ida"). One shared surname is another guest. */
 export const couldBe = (paper: string, patient: string) => {
-  const of = (s: string) => s.split(/\s+/).map(fold).filter((w) => w.length > 2);
+  const of = (s: string) => s.split(/[\s.,-]+/).map(fold).filter(Boolean);
   const names = of(patient);
-  return !of(paper).length || of(paper).some((w) => names.includes(w));
+  // A title is not a name.
+  return of(paper.replace(/\b(mr|mrs|ms|miss|mx|dr|prof|shri|sri|smt|kum|kumari|master|mstr|baby)\b/gi, ' ')).every((w) => names.some((n) => (w.length === 1 ? n.startsWith(w) : n === w)));
 };

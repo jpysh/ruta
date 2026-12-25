@@ -457,6 +457,16 @@ const AdminDashboard = () => {
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
   }, [dayKeyMemo]);
 
+  // A day left open on the desk is never focused again, so it also rereads by itself. Not under
+  // an open sheet or while something is being typed: a reread must not move what is in use.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible' || document.querySelector('[role="dialog"], [role="alertdialog"]') || document.activeElement?.matches('input, textarea, select')) return;
+      loadDayCheck(); loadReplans(); void refreshDay.current(dayKeyMemo, true);
+    }, 120_000);
+    return () => clearInterval(t);
+  }, [dayKeyMemo, loadDayCheck, loadReplans]);
+
   // After closing, the admin is checking tomorrow (#458): its things to fix count
   // too, so a treatment with no therapist does not wait for the morning to be seen.
   const nowHM = new Date().toLocaleTimeString("en-GB", { timeZone: ADMIN_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
