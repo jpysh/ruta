@@ -196,6 +196,7 @@ export function useScheduleScreen({ ADMIN_TZ, ymdInTZ, appointmentsByDate, dayKe
   const todayISO = ymdInTZ(new Date());
   const tab = searching ? (
     <SearchScreen
+      treats={treats}
       query={query}
       setQuery={setQuery}
       today={todayISO}

@@ -13,3 +13,5 @@
   longer suggests another consultation time, fewer days or another therapist.
 - Booking and the new patient form were walked from empty to saved and otherwise
   left alone.
+- Search at a centre with no treatments of its own says "No bookings match": a
+  consultation can still be there.
