@@ -66,7 +66,7 @@ return `password_hash` or reset tokens. Commit messages in prose with `Closes #N
 
 ## How a session works
 
-- Skills: `ship` (change to merged), `walk` (exploratory test), `polish-batch` (cosmetics).
+- Skills: `ship` (change to merged), `walk` (exploratory test), `polish-batch` (cosmetics), `sprint` (a lead with child sessions).
 - One theme and one PR per session, small enough to revert. Verify a problem exists before fixing it.
 - What is next: `docs/roadmap.md`; keep it current. Open issues are only work in flight. Two failed attempts at the same fix: stop and report.
 - Record each decision in its own file in `docs/design/decisions/`.
