@@ -147,8 +147,9 @@ export default function LinkView() {
   const saveDischarge = async (body: Record<string, unknown>) => {
     const res = await fetch(`${API_BASE}/public/link/${token}/discharges/${discharge!.stay_id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) { toast.error(res?.status === 409 ? "The centre has made this final." : "Not saved. Check the connection and try again."); return null; }
+    const next = (await res.json()) as DischargeView;
     toast.success("Saved");
-    return (await res.json()) as DischargeView;
+    return next;
   };
 
   // The centre's time (#529), kept running from when the page was loaded; never the phone's own zone.

@@ -30,7 +30,7 @@ test('a discharge summary outlives a closed sheet and a reload, is forgotten onc
   await expect(field).toHaveValue(words);
   await page.getByRole('button', { name: 'Save the summary' }).click();
   await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
-  expect(await drafts()).toEqual([]);
+  await expect.poll(drafts).toEqual([]); // rows behind the sheet say "Saved" too, so the word alone proves nothing
 
   // Made final since: an old draft is neither shown nor kept.
   await page.evaluate((id) => sessionStorage.setItem(`draft:discharge:${id}`, JSON.stringify({ diagnosis: 'Old words' })), stay.stay_id);
