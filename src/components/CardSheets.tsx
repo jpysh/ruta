@@ -920,7 +920,7 @@ export function NextWeekSheet({ paper = null, patient, review: asked, onClose, o
         {treatments && (doctor || diet) ? <p className={`pt-2 text-center ${noteText}`}>{[doctor ? `Prescribed by ${doctor.name}` : "", diet ? `Diet: ${diets.find((x) => x.id === diet)?.name ?? ""}` : ""].filter(Boolean).join(" · ")}</p> : null}
         {/* What the paper asked for and nobody has booked is said where the tap is. */}
         {paper && treatments && (paperRead?.not_theirs || paperRead?.unread.length) ? <p className="pt-1 text-center font-semibold text-destructive">{[paperRead.not_theirs ? `The paper names ${paperRead.not_theirs}` : "", paperRead.unread.length ? `${plural(paperRead.unread.length, "line")} on the paper not filled in` : ""].filter(Boolean).join(" · ")}</p> : null}
-        <Btn kind="primary" disabled={busy || reading || !count} onClick={bookAll}>{busy ? "Saving…" : gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : !starting && plan.lines.every((l) => !l.sessions.length && !l.missing.length) ? "All booked already" : "Nothing ticked"}</Btn>
+        <Btn kind="primary" disabled={busy || reading || !count} onClick={bookAll}>{busy ? "Saving…" : gaps ? `Book the other ${count}` : count > 1 ? `Book all ${count}` : count ? "Book it" : !starting && plan.lines.length && plan.lines.every((l) => !l.sessions.length && !l.missing.length && !l.skipped?.length && plan.booked.some((x) => x.therapy_name === l.therapy_name)) ? "All booked already" : "Nothing ticked"}</Btn>
         </div> : null}
       </>)}
     </BottomSheet>
