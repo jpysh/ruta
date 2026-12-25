@@ -27,7 +27,7 @@ type Form = {
 const blank = (): Form => ({ activity_name: "", start_time: "07:00", end_time: "08:00", days: "daily", weekdays: [], date: "", from_day: 1, to_day: 1, until: "", staff_ids: [], room_id: "", is_optional: false });
 
 const STAY_DAYS = [...Array.from({ length: 30 }, (_, i) => i + 1), -2, -1];
-const daysOf = (ev: ApiProgramEvent) => {
+export const daysOf = (ev: ApiProgramEvent) => {
   if (ev.from_day) return stayDays(ev.from_day, ev.to_day);
   const d = ev.weekdays || [];
   if (ev.recurrence !== "weekly" || d.length === 0) {
